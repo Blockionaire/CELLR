@@ -100,6 +100,8 @@ export function priceCalls(
         return await askPrice(api, vintageId, {
           generation,
           household: householdId,
+          // a round can go on for an hour: nobody waits for one wine of it, and filling the saved copy does not either
+          quiet: true,
           beforeSend: () => {
             if (!here()) throw new SignedOutError();
             if (gate.withdrawals?.(userId) !== since) throw new WithdrawnMeanwhileError();

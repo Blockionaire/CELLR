@@ -6,11 +6,13 @@ import {
   type RackView,
 } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { cellarKey, racksKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -24,7 +26,7 @@ import { WinePicture } from "./picture";
 /**
  * A WINE WHOSE PAGE IS NOT ON THIS PHONE, without a connection: not fetched yet (offline/filler.ts), so the saved copy only knows it from
  * the cellar's list and the places (offline/copy-format.ts). What those say is shown: its picture, who made it, how
- * many there are and where each lies, how ready it is; and that the rest was not saved. Nothing here changes anything.
+ * many there are and where each lies, how ready it is; and first of all that the rest is not saved on this phone. Nothing here changes anything.
  */
 export function useWineBasics(
   { userId, householdId }: Pick<CellarContext, "userId" | "householdId">,
@@ -38,6 +40,26 @@ export function useWineBasics(
     vintageId,
   );
   return item ? { item, spots } : null;
+}
+
+/** How long a page that is saved may take to be read from the phone: longer than that, and it is not there. */
+const READ_WITHIN_MS = 400;
+
+/**
+ * Whether what is known must be shown now: nothing can be fetched (`readOnly`) and the page is still empty a moment later.
+ * Never waits for the request to fail: over a connection that just went it can hang.
+ */
+export function useNotSaved(empty: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!empty) return;
+    const timer = setTimeout(() => setLate(true), READ_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [empty]);
+  return empty && late;
 }
 
 export function WineBasics({
@@ -60,6 +82,7 @@ export function WineBasics({
   const from = placeLine(item.region, item.countryCode, locale);
   return (
     <View style={styles.page}>
+      <Notice message={t("mobile.shell.savedPartly")} tone="info" />
       <WinePicture
         accessToken={accessToken}
         base={base}
@@ -87,9 +110,6 @@ export function WineBasics({
           </Text>
         ))}
       </Card>
-      <Text tone="ink2" variant="small">
-        {t("mobile.shell.savedPartly")}
-      </Text>
       <Button busy={retrying} kind="secondary" label={t("offline.retry")} onPress={onRetry} />
     </View>
   );

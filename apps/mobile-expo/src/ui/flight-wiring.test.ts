@@ -54,7 +54,7 @@ describe("a wine's picture flying from its card to its page (the web's shared el
   it("lands on the stage's bottle, or on its place while the page is still loading", () => {
     expect(wine).toMatch(/<FlightTo id=\{vintageId\}>\s+<TiltStage /);
     expect(wine).toContain(
-      '<FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />',
+      '<FlightTo as="place" failed={failure !== null} id={vintageId} style={STAGE_BOTTLE} />',
     );
     expect(wine).toContain("const flight = useFlightPage(vintageId);");
     // a page that could not be loaded gives up the bottle waiting on its place at once

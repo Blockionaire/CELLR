@@ -185,6 +185,38 @@ export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 /** How long one request may take before it counts as "not reached", unless it names a time of its own. */
 export const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * How long a read goes on while the iPhone says there is no connection. It is still sent, since iOS can be wrong, but a
+ * dead connection does not always fail by itself, and renewing a token keeps trying: nobody looks at an empty page for
+ * that.
+ */
+export const OFFLINE_WAIT_MS = 5_000;
+
+/** What the iPhone says about its connection (offline/connection.ts). */
+export interface PhoneOffline {
+  now(): boolean;
+  subscribe(listener: () => void): () => void;
+}
+
+/** Runs `end` after `ms`, or `OFFLINE_WAIT_MS` after the iPhone lost its connection and did not get it back. */
+function patience(ms: number, end: () => void, offline: PhoneOffline | undefined): () => void {
+  const timer = setTimeout(end, ms);
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  const look = () => {
+    if (offline?.now()) soon ??= setTimeout(end, OFFLINE_WAIT_MS);
+    else {
+      clearTimeout(soon);
+      soon = undefined;
+    }
+  };
+  look();
+  const leave = offline?.subscribe(look);
+  return () => {
+    clearTimeout(timer);
+    clearTimeout(soon);
+    leave?.();
+  };
+}
 
 /** The header the server's `parseBearer` accepts. Built in one place so that every call is sent the same way. */
 export const bearer = (accessToken: string): string => `Bearer ${accessToken}`;
@@ -193,16 +225,17 @@ export const bearer = (accessToken: string): string => `Bearer ${accessToken}`;
 export function deadline(
   ms: number,
   outer?: AbortSignal,
+  offline?: PhoneOffline,
 ): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
+  const stop = patience(ms, () => controller.abort(), offline);
   const onAbort = () => controller.abort();
   if (outer?.aborted) controller.abort();
   else outer?.addEventListener("abort", onAbort);
   return {
     signal: controller.signal,
     done: () => {
-      clearTimeout(timer);
+      stop();
       outer?.removeEventListener("abort", onAbort);
     },
   };
@@ -223,7 +256,8 @@ interface Answer {
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(new Error("aborted"));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new Error("aborted"));
+    // a turn later: work that does listen says itself how it ended
+    const onAbort = () => void setTimeout(() => reject(new Error("aborted")), 0);
     signal.addEventListener("abort", onAbort);
     work.then(
       (value) => {
@@ -275,20 +309,25 @@ export function createApiClient(options: {
   onAnswer?: () => void;
   /** How many requests are under way that someone may be waiting for, whenever that changes. */
   onWaiting?: (count: number) => void;
+  /** While the iPhone says there is no connection, a read waits `OFFLINE_WAIT_MS` at most. */
+  offline?: PhoneOffline;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
-  const { mayWrite = () => true, onAnswer, onWaiting } = options;
+  const { mayWrite = () => true, onAnswer, onWaiting, offline: phone } = options;
   let waiting = 0;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
-  const token = async (get: () => Promise<string>): Promise<string> => {
+  const token = async (
+    get: () => Promise<string>,
+    offline: PhoneOffline | undefined,
+  ): Promise<string> => {
     // A renewal may keep trying for a while when Auth does not answer. The screen stops waiting after the timeout;
     // the renewal itself is NOT abandoned (the session manager still stores its result), because walking away from
     // a refresh token that may have been spent is how a session gets lost.
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop: (() => void) | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ApiError("NETWORK", "", true)), timeoutMs);
+      stop = patience(timeoutMs, () => reject(new ApiError("NETWORK", "", true)), offline);
     });
     try {
       return await Promise.race([get(), late]);
@@ -297,7 +336,7 @@ export function createApiClient(options: {
       if (error instanceof RenewalError) throw new ApiError("NETWORK", "", true);
       throw error; // SignedOutError / SessionEndedError: the app is already on its way to the sign-in screen
     } finally {
-      clearTimeout(timer);
+      stop?.();
     }
   };
 
@@ -314,7 +353,7 @@ export function createApiClient(options: {
     // has moved on (signed out, or someone else signed in): the request is not sent at all, never sent unnamed.
     const person = session.person?.(accessToken) ?? null;
     if (session.person && person === null) throw new SignedOutError();
-    const { signal, done } = deadline(ownMs, outer);
+    const { signal, done } = deadline(ownMs, outer, method === "GET" ? phone : undefined);
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
@@ -329,7 +368,7 @@ export function createApiClient(options: {
       headers["content-length"] = String(payload.body.bytes.byteLength);
     }
     try {
-      const response = await doFetch(`${baseUrl}/api/v1${path}`, {
+      const sent = doFetch(`${baseUrl}/api/v1${path}`, {
         method,
         headers,
         // No cookie is ever sent or stored: the token is the whole of the session (protocol T9).
@@ -338,6 +377,8 @@ export function createApiClient(options: {
         ...(payload.kind === "json" ? { body: payload.text } : {}),
         ...(payload.kind === "bytes" ? { body: payload.body.bytes } : {}),
       });
+      // the wait ends with the deadline, also when the phone's own fetch does not notice that it was stopped
+      const response = await untilAborted(sent, signal);
       // Expo's fetch resolves as soon as the headers are in: the body is read under the same deadline, so a body
       // that never comes ends in a failure, and the generation check after this covers the body too.
       const { status, ok } = response;
@@ -388,14 +429,15 @@ export function createApiClient(options: {
     if (method !== "GET" && !mayWrite()) throw new NotSentError();
     // the household this request is meant for, the same for its retry after a 401
     const household = options.household !== undefined ? options.household : expectedHousehold?.();
-    let accessToken = await token(() => session.accessToken());
+    const offline = method === "GET" ? phone : undefined;
+    let accessToken = await token(() => session.accessToken(), offline);
     stillOurs();
     options.beforeSend?.();
     let answer = await send(method, path, accessToken, payload, household, options);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
-      accessToken = await token(() => session.renew(rejected));
+      accessToken = await token(() => session.renew(rejected), offline);
       stillOurs();
       options.beforeSend?.(); // cancelled while the token was renewed: no second request
       answer = await send(method, path, accessToken, payload, household, options);

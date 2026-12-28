@@ -30,6 +30,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { addBottles } from "../../api/bottles";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
+import { ApiError } from "../../api/client";
 import { fetchExtras } from "../../api/extras";
 import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
 import { unsettled } from "../../api/write-runner";
@@ -66,7 +67,7 @@ import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { useReadOnly } from "../../ui/use-connection";
-import { useWineBasics, WineBasics } from "./wine-basics";
+import { useNotSaved, useWineBasics, WineBasics } from "./wine-basics";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
@@ -143,6 +144,9 @@ export function WineScreen({
   );
 }
 
+/** Nothing came from the phone and nothing can be fetched: to the person the same as CELLR not being reached. */
+const NOT_REACHED = new ApiError("NETWORK", "", true);
+
 type SheetName = "open" | "edit" | "purchase" | "vintage" | "merge" | null;
 
 function Wine({
@@ -165,6 +169,7 @@ function Wine({
   const flight = useFlightPage(vintageId);
   const insets = useSafeAreaInsets();
   const tCellar = useTranslations("mobile.cellar");
+  const tShell = useTranslations("mobile.shell");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
   const household = householdId ?? "none";
@@ -195,6 +200,10 @@ function Wine({
     }
   };
 
+  // without a connection a page is there at once or not at all: it says so, and never goes on loading
+  const readOnly = useReadOnly();
+  const notSaved = useNotSaved(readOnly && !wine.data);
+  const failure = wine.error ?? (notSaved ? NOT_REACHED : null);
   // where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up
   const landing = (
     <View
@@ -204,13 +213,12 @@ function Wine({
         { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
       ]}
     >
-      <FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />
+      <FlightTo as="place" failed={failure !== null} id={vintageId} style={STAGE_BOTTLE} />
     </View>
   );
-  // without a connection a page never opened on this phone still says what the saved list and places know of the wine
-  const readOnly = useReadOnly();
+  // one that is not on this phone still says what the saved list and places know of the wine
   const known = useWineBasics(context, vintageId);
-  if (!wine.data && wine.error && readOnly && known)
+  if (!wine.data && failure && readOnly && known)
     return (
       <View style={[styles.screen, light]}>
         <ScrollView
@@ -236,11 +244,12 @@ function Wine({
   if (!wine.data) {
     return (
       <View style={[styles.screen, light]}>
-        {wine.error ? (
+        {failure ? (
           <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
-              error={wine.error}
-              message={errorMessage(wine.error)}
+              error={failure}
+              message={errorMessage(failure)}
+              notSaved={tShell("notSaved")}
               onRetry={() => void refresh()}
               retrying={pulling}
               title={tCellar("wineFailed")}

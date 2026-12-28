@@ -309,6 +309,27 @@ describe("what a copy cannot say", () => {
   });
 });
 
+describe("a wine's page without a connection", () => {
+  const wine = read("features", "cellar", "wine-screen.tsx");
+  const basics = read("features", "cellar", "wine-basics.tsx");
+  it("is there or says it is not saved, a moment later, whether or not its request ever fails", () => {
+    expect(wine).toContain("const notSaved = useNotSaved(readOnly && !wine.data);");
+    expect(wine).toContain("const failure = wine.error ?? (notSaved ? NOT_REACHED : null);");
+    expect(wine).toContain("if (!wine.data && failure && readOnly && known)");
+    expect(wine).toMatch(
+      /\{failure \? \([\s\S]*?notSaved=\{tShell\("notSaved"\)\}[\s\S]*?<Loading /,
+    );
+    // nor does a picture on its way hang over it
+    expect(wine).toContain("failed={failure !== null}");
+    expect(basics).toMatch(/READ_WITHIN_MS = (\d{1,3});/);
+    expect(basics).toMatch(
+      /<View style=\{styles\.page\}>\s+<Notice message=\{t\("mobile\.shell\.savedPartly"\)\}/,
+    );
+    expect(read("ui", "states.tsx")).toContain('offline ? (notSaved ?? t("body")) : message');
+    expect(read("runtime.ts")).toContain("offline: { now: () => connection.get().phoneOffline,");
+  });
+});
+
 describe("filling the copy", () => {
   it("gives way to the person and to the camera, and Profile says how far it is", () => {
     const runtime = read("runtime.ts");

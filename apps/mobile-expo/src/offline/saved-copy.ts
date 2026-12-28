@@ -1,5 +1,5 @@
 import type { CellarView, Me, RackView } from "@cellr/domain";
-import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { hashKey, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { fetchCellar, fetchMe } from "../api/cellar";
 import { fetchRacks } from "../api/bottles";
 import { ApiError, type ApiClient } from "../api/client";
@@ -51,7 +51,8 @@ import type { CopyVault } from "./vault";
  *
  * 1. THE SERVER FIRST. The copy is opened only when `GET /me` cannot be reached (`NETWORK`, `INTERNAL`), has not
  *    answered after `ASK_FIRST_MS`, or the iPhone says it has no connection; or later, when a page on screen cannot be
- *    loaded and the copy has it. It is put in the cache of API answers, only where that holds nothing, with the time each
+ *    loaded and the copy has it. Once the iPhone says there is no connection such a page is not waited for: a request over
+ *    a connection that just went can hang, and leaving the page stops it before it fails. It is put in the cache of API answers, only where that holds nothing, with the time each
  *    part was fetched: the screens need not know where an answer came from. The list and the places at once, a wine's
  *    page when it is opened: there can be thousands (pages.ts).
  * 2. ONE PERSON, ONE HOUSEHOLD. It is opened only for the person whose session this is. The first real `GET /me` decides:
@@ -61,7 +62,7 @@ import type { CopyVault } from "./vault";
  * 3. READ ONLY WHILE IT IS SHOWN (offline/connection.ts): until `GET /me` has answered AND everything on screen that came
  *    from the copy has been fetched again. On a weak signal the small answer comes and the large one does not: then it is
  *    still a copy, says so, and nothing can be written from it. A copy is never a permission: `aiConsent` is not in it.
- * 4. WRITTEN FROM ANSWERS THE APP GETS ANYWAY, `SAVE_AFTER_MS` after one came and when the app leaves the foreground, only
+ * 4. WRITTEN FROM ANSWERS THE APP GETS ANYWAY, `SAVE_AFTER_MS` after one came (`FIRST_SAVE_AFTER_MS` at a start) and when the app leaves the foreground, only
  *    when they say something new (`SAME_FOR_MS`), and only while the server has confirmed who this is. Who this is,
  *    the list and the places are asked for once more when older than a day, the last two also after a change, and the pages
  *    of all wines are fetched a few at a time (filler.ts). A wine's page that was fetched before a list which says
@@ -78,6 +79,8 @@ export const ASK_FIRST_MS = 4_000;
 /** How long the launch scene waits for the copy to be read from the phone. */
 export const LOOK_AT_MOST_MS = 5_000;
 export const SAVE_AFTER_MS = 10_000;
+/** The first time after a start: the pages of all wines are fetched after it, and the person may go down to the cellar. */
+export const FIRST_SAVE_AFTER_MS = 3_000;
 /** While the copy is shown and the app is in front: how often the server is asked again by itself. */
 export const ASK_AGAIN_MS = 30_000;
 /** The same answers again are not written again within this time: the copy then says it is a little older than it is. */
@@ -126,6 +129,8 @@ interface Visit {
   /** The keys filled from the copy and not fetched since. */
   filled: Map<string, QueryKey>;
   opening: boolean;
+  /** Something was saved, or tried to be, in this session. */
+  begun: boolean;
   /** The copy made a screen crash: not shown again in this session. */
   distrusted: boolean;
   /** When something in the cellar last changed (the answers were called out of date). */
@@ -306,14 +311,25 @@ export function createSavedCopies(deps: {
       if (shown()) fill(mine, entries);
     }).catch(() => undefined);
 
+  /** What the copy may have of a page, and the page itself has not. */
+  const isEmpty = (mine: Visit, { queryKey, state }: Query) =>
+    queryKey[1] === mine.userId &&
+    state.data === undefined &&
+    // a wine's other parts come with its page
+    (queryKey[0] === "wine"
+      ? queryKey.length === 4
+      : queryKey[0] === "cellar" || queryKey[0] === "racks");
+  /** The pages that are open and have nothing. */
+  const emptyPages = (mine: Visit) =>
+    cache.findAll({ type: "active", predicate: (query) => isEmpty(mine, query) });
+
   const show = (mine: Visit, copy: Copy, more: CopyEntry[] = []) => {
     fill(mine, [...listEntries(copy.list), ...more]);
     mine.household = undefined;
     filler.stop();
     connection.showCopy(copyFrom(copy.list));
-    // the pages that are open and have nothing
-    for (const query of cache.findAll({ queryKey: ["wine", mine.userId], type: "active" })) {
-      const id = query.state.data === undefined ? wineOf(query.queryKey) : null;
+    for (const { queryKey } of emptyPages(mine)) {
+      const id = wineOf(queryKey);
       if (id !== null) bring(mine, id);
     }
     tell(mine);
@@ -451,6 +467,7 @@ export function createSavedCopies(deps: {
         // the lists of two households are not held against each other, so nothing says what changed meanwhile
         mine.list = null;
         mine.pagesFrom = now();
+        mine.begun = false; // all of its wines are still to come
       }
       void inOrder(async () => {
         const owner = mine.copy ? ownerOf(mine.copy) : await vault.owner();
@@ -714,15 +731,19 @@ export function createSavedCopies(deps: {
 
   const saveSoon = (mine: Visit) => {
     stop("save");
-    timers.save = setTimeout(() => {
-      delete timers.save;
-      const household = mine.household;
-      if (!alive(mine) || typeof household !== "string") return;
-      void inOrder(() => load(mine))
-        .catch(() => null)
-        .then(() => topUp(mine, household))
-        .then(() => save(mine, household));
-    }, SAVE_AFTER_MS);
+    timers.save = setTimeout(
+      () => {
+        delete timers.save;
+        const household = mine.household;
+        if (!alive(mine) || typeof household !== "string") return;
+        mine.begun = true;
+        void inOrder(() => load(mine))
+          .catch(() => null)
+          .then(() => topUp(mine, household))
+          .then(() => save(mine, household));
+      },
+      mine.begun ? SAVE_AFTER_MS : FIRST_SAVE_AFTER_MS,
+    );
   };
 
   const begin = () => {
@@ -742,6 +763,7 @@ export function createSavedCopies(deps: {
         written: new Map(),
         filled: new Map(),
         opening: false,
+        begun: false,
         distrusted: false,
         changedAt: 0,
         list: null,
@@ -775,9 +797,11 @@ export function createSavedCopies(deps: {
     if (!mine || !alive(mine)) return;
     // a page was closed: perhaps the last one that showed the copy
     if (event.type === "observerRemoved" && mine.filled.has(event.query.queryHash)) settle(mine);
-    if (event.type === "observerAdded" && connection.get().copy === "shown") {
-      const id = event.query.queryKey[1] === mine.userId ? wineOf(event.query.queryKey) : null;
-      if (id !== null && event.query.state.data === undefined) bring(mine, id);
+    if (event.type === "observerAdded" && isEmpty(mine, event.query)) {
+      const id = wineOf(event.query.queryKey);
+      const { copy, phoneOffline } = connection.get();
+      if (copy !== "shown" && phoneOffline) void fallBack(mine, event.query.queryKey);
+      else if (copy === "shown" && id !== null) bring(mine, id);
     }
     if (event.type !== "updated") return;
     const { queryKey, queryHash, state } = event.query;
@@ -823,7 +847,7 @@ export function createSavedCopies(deps: {
         void fallBack(mine, queryKey);
     }
   });
-  /** A page on screen could not be loaded: when the copy has it, the copy is shown after all. */
+  /** A page on screen could not be loaded, or will not be: when the copy has it, the copy is shown after all. */
   const fallBack = async (mine: Visit, key: QueryKey) => {
     if (mine.distrusted) return;
     const id = wineOf(key);
@@ -858,8 +882,10 @@ export function createSavedCopies(deps: {
     if (phoneOffline === wasOffline) return;
     wasOffline = phoneOffline;
     if (!visit) return;
-    if (phoneOffline) void open(visit);
-    else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
+    if (phoneOffline) {
+      void open(visit);
+      for (const { queryKey } of emptyPages(visit)) void fallBack(visit, queryKey);
+    } else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
   });
   session.subscribe(begin);
   begin();

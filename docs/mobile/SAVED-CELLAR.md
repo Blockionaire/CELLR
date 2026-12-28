@@ -14,7 +14,7 @@ kept to be sent later.
 | The pages of all wines in the list                            | `GET /cellar/pages`, or `GET /cellar/:id` and its two companions when a page is opened: the wine, its stored profile and value, and extras (purchase, occasion, who gave a bottle) | Only wines still in the list, at most 16 MB with the list, and see "What someone takes back"         |
 | Label pictures of all wines, and bottle pictures already seen | The picture view's own disk cache, small sizes                                                                                                                                     | 60 MB of label pictures, 150 MB for all; iOS's picture cache drops one a week after it was put there |
 
-Of a wine whose page is not saved yet, the page shows what the list and the places know: the wine, when to drink it, how
+Of a wine whose page is not saved yet, the page says so first, and shows what the list and the places know: the wine, when to drink it, how
 many there are and where they are. Profile says how far it is, in one line: "All 214 wines are available without
 internet", or "Still saving for use without internet: 40 of 214 wines".
 
@@ -96,7 +96,15 @@ be read only on this phone, by this app, unlocked. The pictures lie in iOS's own
 The server is asked first, always. The copy is opened only for the person whose session is on this phone, when:
 
 - `GET /me` cannot be reached, or has not answered after four seconds; or
-- the app is open already, and a page that is in the copy cannot be loaded.
+- the app is open already, and a page that is in the copy cannot be loaded; or
+- the app is open already, the iPhone says there is no connection, and a page is opened (or was still loading).
+
+**A page never goes on loading without a connection.** In the last case the copy is not kept waiting for the request to
+fail: over a connection that just went a request can hang, renewing a token keeps trying, and leaving the page stops both
+before they fail. An app that was opened with a connection and then lost it could so stay on a wine's loading picture
+(until register 1.90.0). Now a saved page is there at once; one that is not saved says
+so after 0.4 seconds; and while the iPhone says there is no connection any read ends after 5 seconds instead of 20, on every
+screen. It is still sent, because iOS can be wrong.
 
 That needs no valid access token: an expired one can only be renewed with a connection, and until Supabase answers
 nobody knows more than that this phone is still signed in. Nobody signed in, no copy: the PIN and the e-mail code are both
@@ -125,7 +133,7 @@ with a connection.
 
 ## Keeping it fresh
 
-It is written from answers the app gets anyway, ten seconds after they change and when the app goes to the background.
+It is written from answers the app gets anyway, ten seconds after they change (three at a start of the app) and when the app goes to the background.
 On top of that the app asks for `GET /me`, the list and the places once when they are older than a day, and for the last
 two also when they are older than the last change made on this phone.
 
@@ -151,6 +159,11 @@ hotspot: `expo-network` does not tell.
 server has said who this is, no request of a screen is under way and no scan or batch of labels is open; it goes on when the
 last of those ends, without looking in between. A question under way when
 the person asks for something gets one second more and is then stopped. At rest no timer runs.
+
+**How soon.** With a server that takes 4 seconds for an answer, a hundred wines are there 17 seconds after the app was opened on
+Wi-Fi and 35 on mobile data (a test holds it to that). The 3D view does not pause it: only requests to CELLR and the camera
+do. Looking up missing prices, which can go on for an hour, does not either (since register 1.90.0; before that nothing was
+saved while it ran). On a real iPhone it has not been measured.
 
 **It steps back.** After a failure, a refusal for asking too much (429) or an error of the server it waits 1, then 5, then
 30 minutes, or as long as the server says; after an answer that took more than 8 seconds, a minute. Wi-Fi that comes
