@@ -1,20 +1,31 @@
 import {
+  AI_SHARE_USED,
   DomainError,
   PRICE_ROUND_WINES,
   type PriceGapBottle,
   type Valuation,
   type VintageDetail,
 } from "@cellr/domain";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { valuationQuestion } from "@/server/ai/prompts/valuation";
-import type { AiResult, LlmProvider } from "@/server/ai";
-import type { PriceMonth } from "@/server/privileged/price-month";
+import { getLlmProvider, type AiResult, type LlmProvider } from "@/server/ai";
+import { recordAiUsage } from "@/server/privileged/ai-usage";
+import {
+  lookUpEstimateUsdMicro,
+  readPriceMonth,
+  type PriceMonth,
+} from "@/server/privileged/price-month";
 import { LIMITS } from "@/server/ratelimit/service";
 import { createInsightsService, type InsightsDeps } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository, StoredPriceMiss } from "./types";
 
 vi.mock("server-only", () => ({}));
+// only "both limits at once" below reaches these two: the paid provider, and the database behind the budget
+const paid = vi.hoisted(() => ({ generateObject: vi.fn() }));
+const database = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock("@/server/ai/openai", () => ({ createOpenAiProvider: () => paid }));
+vi.mock("@/server/privileged/client", () => ({ createServiceClient: () => database.client }));
 
 const NOW = new Date("2026-12-28T12:00:00Z");
 const DAY = 86_400_000;
@@ -305,6 +316,23 @@ describe("one wine of a round", () => {
     });
   });
 
+  it.each([
+    ["day", { why: "budget", until: null }],
+    ["month", { why: "month", until: "2027-01-01T00:00:00.000Z" }],
+  ] as const)(
+    "stops at the person's own %s, says until when, and leaves the wine as it was",
+    async (share, stop) => {
+      const h = household({ answer: { ...failed("budget"), share } as AiResult<unknown> });
+      expect(await h.service.priceStep("v1")).toEqual({ result: "stop", ...stop });
+      expect(h.repo.savePriceMiss).not.toHaveBeenCalled();
+      // a tap on the wine's own page reads whose limit it is
+      await expect(h.service.valuate("v1")).rejects.toMatchObject({
+        code: "AI_UNAVAILABLE",
+        message: AI_SHARE_USED[share],
+      });
+    },
+  );
+
   it("asks for consent before anything else", async () => {
     const refused = household({ answer: failed("consent") });
     expect(await refused.service.priceStep("v1")).toMatchObject({ why: "consent" });
@@ -383,5 +411,160 @@ describe("the month's bound", () => {
     const h = household({ month: { kind: "unset" } });
     await h.service.valuate("v1");
     expect(h.values.get("v1")).toHaveLength(1);
+  });
+});
+
+/**
+ * The household's month (price-month.ts) and the person's share of the AI budget (migration 0092), each as the app wires them
+ * (server/services.ts), over one database in memory that answers as 0092's functions do. What they really do under a lock is
+ * proved in supabase/tests/99_open_signup_guards.test.sql.
+ */
+describe("both limits at once", () => {
+  type Hold = { id: string; user: string; task: string; usd: number };
+  let holds: Hold[];
+  let taken: Hold[];
+  let rows: Array<{
+    user_id: string;
+    household_id: string;
+    task: string;
+    cost_usd_micro: number | null;
+    cost_hold_usd_micro: number | null;
+  }>;
+  const costOfRow = (r: (typeof rows)[number]) => r.cost_usd_micro ?? r.cost_hold_usd_micro ?? 0;
+  const one = lookUpEstimateUsdMicro();
+  const dollars = (lookUps: number) => String((lookUps * one) / 1_000_000);
+
+  beforeEach(() => {
+    [holds, taken, rows] = [[], [], []];
+    vi.stubEnv("OPENAI_API_KEY", "test");
+    vi.stubEnv("AI_BUDGET_DAILY_USD", dollars(100));
+    vi.stubEnv("AI_BUDGET_MONTHLY_USD", "");
+    vi.stubEnv("AI_BUDGET_PERSON_START_USD", "");
+    vi.stubEnv("AI_BUDGET_PERSON_MONTHLY_USD", "");
+    paid.generateObject.mockReset();
+    paid.generateObject.mockImplementation(async (req: { parse: (v: unknown) => unknown }) => {
+      const answer = found();
+      return answer.ok
+        ? { ...answer, usage: { ...usage }, value: req.parse(answer.value) }
+        : answer;
+    });
+    const filter = (text: string) => {
+      const [, household_id, user_id] = /^household_id\.eq\.(.+),user_id\.eq\.(.+)$/.exec(text)!;
+      return rows.filter((r) => r.household_id === household_id || r.user_id === user_id);
+    };
+    let read: typeof rows = [];
+    const query = {
+      select: () => query,
+      eq: () => query,
+      gte: () => query,
+      or: (text: string) => ((read = filter(text)), query),
+      order: () => query,
+      range: async () => ({ data: read, error: null }),
+    };
+    database.client = {
+      from: () => query,
+      rpc: async (
+        name: string,
+        a: {
+          p_user: string;
+          p_task: string;
+          p_estimate: number;
+          p_person_daily: number;
+          p_hold: string;
+          p_usage: (typeof rows)[number];
+        },
+      ) => {
+        if (name === "ai_budget_hold_for") {
+          const used =
+            rows.filter((r) => r.user_id === a.p_user).reduce((n, r) => n + costOfRow(r), 0) +
+            holds.filter((h) => h.user === a.p_user).reduce((n, h) => n + h.usd, 0);
+          if (used + a.p_estimate > a.p_person_daily)
+            return { data: { refused: "person-day" }, error: null };
+          const hold = {
+            id: `hold-${taken.length + 1}`,
+            user: a.p_user,
+            task: a.p_task,
+            usd: a.p_estimate,
+          };
+          holds.push(hold);
+          taken.push(hold);
+          return { data: { hold: hold.id }, error: null };
+        }
+        if (name !== "ai_usage_settle") throw new Error(name);
+        const row = a.p_usage;
+        const hold = holds.find((h) => h.id === a.p_hold);
+        if (!hold || hold.user !== row.user_id || hold.task !== row.task)
+          return { data: null, error: { code: "42501" } };
+        holds = holds.filter((h) => h !== hold);
+        rows.push(row);
+        return { data: "recorded", error: null };
+      },
+    };
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const stock: PriceGapBottle[] = ["v1", "v2", "v3", "v4"].map((vintageId) => ({
+    vintageId,
+    type: "red",
+    year: 2015,
+  }));
+  /** The same household, for one of its people. */
+  const as = (userId: string) =>
+    household({
+      stock,
+      over: {
+        llm: getLlmProvider(async () => true, userId),
+        priceMonth: (householdId) => readPriceMonth({ householdId, userId }, NOW),
+        recordUsage: ({ householdId, task, status, usage: u }) =>
+          recordAiUsage({ userId, householdId, task, status, usage: u }),
+      },
+    });
+
+  it("every look-up takes room in the name of who asks, and settles that same hold for them", async () => {
+    vi.stubEnv("AI_PRICES_HOUSEHOLD_MONTHLY_USD", dollars(50));
+    vi.stubEnv("AI_BUDGET_PERSON_DAILY_USD", dollars(50));
+    const [first, second] = [as("u1"), as("u2")];
+    expect(await first.service.priceStep("v1")).toEqual({ result: "found" });
+    expect(await second.service.priceStep("v2")).toEqual({ result: "found" });
+    await first.service.valuate("v3");
+    expect(taken.map((h) => [h.user, h.task])).toEqual([
+      ["u1", "wine_valuation"],
+      ["u2", "wine_valuation"],
+      ["u1", "wine_valuation"],
+    ]);
+    expect(holds).toEqual([]);
+    expect(rows.map((r) => [r.user_id, r.household_id])).toEqual([
+      ["u1", "h1"],
+      ["u2", "h1"],
+      ["u1", "h1"],
+    ]);
+  });
+
+  it("the person's day stops them while the household has room, and not the others", async () => {
+    vi.stubEnv("AI_PRICES_HOUSEHOLD_MONTHLY_USD", dollars(50));
+    // four fifths of it are for tasks other than labels: room for two
+    vi.stubEnv("AI_BUDGET_PERSON_DAILY_USD", dollars(2.6));
+    const first = as("u1");
+    expect(await first.service.priceStep("v1")).toEqual({ result: "found" });
+    expect(await first.service.priceStep("v2")).toEqual({ result: "found" });
+    expect(await first.service.priceStep("v3")).toMatchObject({ result: "stop", why: "budget" });
+    expect(paid.generateObject).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveLength(2);
+    expect(holds).toEqual([]);
+    expect(await as("u2").service.priceStep("v3")).toEqual({ result: "found" });
+  });
+
+  it("the household's month stops everyone in it while each has room, before anything is held", async () => {
+    vi.stubEnv("AI_PRICES_HOUSEHOLD_MONTHLY_USD", dollars(2));
+    vi.stubEnv("AI_BUDGET_PERSON_DAILY_USD", dollars(50));
+    expect(await as("u1").service.priceStep("v1")).toEqual({ result: "found" });
+    expect(await as("u2").service.priceStep("v2")).toEqual({ result: "found" });
+    for (const person of ["u1", "u2", "u3"])
+      expect(await as(person).service.priceStep("v3")).toMatchObject({
+        result: "stop",
+        why: "month",
+      });
+    expect(taken).toHaveLength(2);
+    expect(paid.generateObject).toHaveBeenCalledTimes(2);
   });
 });

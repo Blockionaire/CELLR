@@ -885,11 +885,16 @@ export function createBatchFlow(deps: {
       patchBatch(batch, { stop: { reason: "consent" } });
       return;
     }
-    if (result.outcome === "unread" && (result.reason === "limit" || result.reason === "budget")) {
+    if (result.outcome === "unread" && result.reason === "budget") {
+      patch(batch, key, { read: "paused", readError: null });
+      patchBatch(batch, { stop: { reason: "budget", share: result.share ?? null } });
+      return;
+    }
+    if (result.outcome === "unread" && result.reason === "limit") {
       const wait = result.limit?.retryAfterSeconds ?? null;
       patch(batch, key, { read: "paused", readError: null });
       patchBatch(batch, {
-        stop: { reason: result.reason, until: wait === null ? null : now() + wait * 1000 },
+        stop: { reason: "limit", until: wait === null ? null : now() + wait * 1000 },
       });
       return;
     }

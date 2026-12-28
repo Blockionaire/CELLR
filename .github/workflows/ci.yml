@@ -198,6 +198,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/db-test.sh
+      # The AI budget: many sessions asking at once, and calls that are settled while another one asks (0092).
+      - name: The AI budget under concurrency
+        run: bash scripts/db-budget-concurrency.sh
       # Smart Cellar 3D: placement, resizing, zones and swaps from many sessions at once (with the two-session
       # reproduction of the zone deadlock), and the migrations on a database that already holds a cellar.
       - name: Placement, zones and swaps under concurrency

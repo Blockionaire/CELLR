@@ -7,6 +7,7 @@ import {
   type CellarItem,
   type WineSummary,
 } from "./cellar";
+import type { AiSharePeriod } from "./ai-share";
 import { MATCH, nameSimilarity, scoreWine, type Confidence, type LabelFacts } from "./scan";
 import { toSommelierBottle, type SommelierBottle } from "./sommelier";
 import type { PurchaseKnowledge } from "./wine-knowledge";
@@ -102,6 +103,8 @@ export interface PurchaseRecognition {
    * the photo to the AI (./ai-consent, purpose `wine`), so nothing was sent. The manual path always works.
    */
   reason: "ai-off" | "ai-down" | "limit" | "budget" | "consent" | "not-a-label" | null;
+  /** With "budget": the person's own share is used up, for the day or the month. Absent: everybody's. */
+  share?: AiSharePeriod;
   /** How legible the model found each field (only for a vision reading). */
   confidence: { producer: Confidence; name: Confidence; year: Confidence } | null;
   /** The reading is exactly one CELLR catalogue wine (its missing kind, country or region filled from it). */
