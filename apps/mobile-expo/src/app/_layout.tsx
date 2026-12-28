@@ -238,13 +238,9 @@ function Navigation({
             the launch scene, which is gone before a card can be tapped */}
         <FlightLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
-        {inHousehold && !covered ? (
-          <>
-            {/* someone who said in onboarding that there is a list to bring over: the import, before the PIN's offer */}
-            <BringList />
-            <PinOfferSheet />
-          </>
-        ) : null}
+        {inHousehold && !covered ? <PinOfferSheet /> : null}
+        {/* the import, for someone who said in onboarding that there is a list to bring over; the PIN's offer waits for it */}
+        {inHousehold && !covered ? <BringList /> : null}
       </View>
     </ThemeProvider>
   );

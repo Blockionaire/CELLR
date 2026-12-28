@@ -22,10 +22,12 @@ describe("the answer that there is a list to bring over", () => {
     expect(wish.take("ann")).toBe(false);
   });
 
-  it("is wiped by the runtime, and opened over the tabs before the PIN is offered", () => {
+  it("is wiped by the runtime, and opened only once there is a household and the launch scene has gone", () => {
     const source = (...path: string[]) =>
       readFileSync(join(__dirname, "..", "..", ...path), "utf8");
     expect(source("runtime.ts")).toMatch(/wipeCleaners\(\{[^}]*\blistWish,/);
-    expect(source("app", "_layout.tsx")).toMatch(/<BringList \/>\s+<PinOfferSheet \/>/);
+    expect(source("app", "_layout.tsx")).toContain(
+      "{inHousehold && !covered ? <BringList /> : null}",
+    );
   });
 });
