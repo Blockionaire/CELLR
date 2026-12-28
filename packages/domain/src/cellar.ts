@@ -519,6 +519,11 @@ export interface AddBottlesResult {
    * bottles as they WERE added the first time, so the screen can say "these bottles were already added, as shown".
    */
   replayedDifferent?: boolean;
+  /**
+   * The server asks for this wine's AI profile by itself after the add (CELLR_AUTO_PROFILE, docs/AUTO-PROFILE.md):
+   * the client then does not ask too. Absent: the client decides, as before.
+   */
+  autoProfile?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------

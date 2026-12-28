@@ -385,7 +385,14 @@ export function createInsightsService(deps: InsightsDeps) {
     key: AiSpendKey,
     arrived: () => Promise<boolean>,
     pay: (leftMs: () => number) => Promise<void>,
-    { wait = true }: { wait?: boolean } = {},
+    {
+      wait = true,
+      deadline = Number.POSITIVE_INFINITY,
+    }: {
+      wait?: boolean;
+      /** An absolute moment (ms) by which every paid call must be done (the automatic profile's route deadline). */
+      deadline?: number;
+    } = {},
   ): Promise<void> {
     // From before the claim was asked, so the time it is counted to have left is never more than it really has.
     const asked = now().getTime();
@@ -416,7 +423,7 @@ export function createInsightsService(deps: InsightsDeps) {
         waiter.leave();
       }
     }
-    const until = asked + claim.seconds * 1_000 - CLAIM_RESERVE_MS;
+    const until = Math.min(asked + claim.seconds * 1_000 - CLAIM_RESERVE_MS, deadline);
     try {
       if (await arrived()) return;
       await pay(() => until - now().getTime());
@@ -481,8 +488,14 @@ export function createInsightsService(deps: InsightsDeps) {
      * still missing is researched. A stored profile is given back as it is, also an older one that `generate`
      * would fill in or research again: upgrading is the wine page's explicit "write it again", not a batch's job.
      */
-    async reuse(vintageId: string): Promise<VintageInsightView> {
+    async reuse(
+      vintageId: string,
+      { householdId }: { householdId?: string } = {},
+    ): Promise<VintageInsightView> {
       const { id, currency } = await deps.household();
+      // For the automatic profile (A5): only for the household that received the bottles.
+      if (householdId !== undefined && id !== householdId)
+        throw new DomainError("CONFLICT", "The household changed.");
       const detail = await deps.vintage(vintageId);
       const found = await deps.repo.getInsight(id, vintageId);
       // Not switched on (the database step was not taken), or a profile is already there: nothing to look up.
@@ -518,13 +531,28 @@ export function createInsightsService(deps: InsightsDeps) {
      * `automatic`: nobody asked, the wine was just added (A5, ./auto-profile.ts). Then only a wine without any
      * profile is looked at (an older one is never written again by itself), and it never waits for a request that
      * is already making this profile, for this household or as the shared one: it stops, and that one makes it.
-     * Everything else is the same: the person's consent, the claim, the per-person limit, the budget hold.
+     * Everything else is the same: the person's consent, the claim, the per-person limit, the budget hold, except that
+     * every call then needs a held personal and platform budget (`requireHold`).
+     *
+     * `householdId` (automatic only): the household that received the bottles. Everything is read, claimed and
+     * written for that one; when it is no longer the person's active household (they switched, or left), it stops
+     * (CONFLICT), at the start and again before the profile is kept. `deadline`: no paid call may still run then.
      */
     async generate(
       vintageId: string,
-      { automatic = false }: { automatic?: boolean } = {},
+      {
+        automatic = false,
+        householdId,
+        deadline,
+      }: { automatic?: boolean; householdId?: string; deadline?: number } = {},
     ): Promise<VintageInsightView> {
+      const stillThere = async () => {
+        if (householdId !== undefined && (await deps.household()).id !== householdId)
+          throw new DomainError("CONFLICT", "The household changed.");
+      };
       const { id, currency } = await deps.household();
+      if (householdId !== undefined && id !== householdId)
+        throw new DomainError("CONFLICT", "The household changed.");
       const detail = await deps.vintage(vintageId);
       // A profile is written once. Asking again only fills in what an older kind of profile lacked, or, once,
       // rewrites an older profile that was never sure of itself; a current profile is simply given back,
@@ -616,7 +644,7 @@ export function createInsightsService(deps: InsightsDeps) {
               await deps.releaseShared(vintageId, language, token).catch(() => {});
           }
         },
-        { wait: !automatic },
+        { wait: !automatic, ...(deadline !== undefined ? { deadline } : {}) },
       );
       // read again: the profile may have filled in the wine's region or country, which a value lookup asks with
       return view(id, currency, vintageId, await deps.vintage(vintageId));
@@ -701,6 +729,8 @@ export function createInsightsService(deps: InsightsDeps) {
             ? mergeInsight(stored, fresh)
             : { ...fresh, value: stored?.value ?? null };
         const generatedAt = new Date().toISOString();
+        // Paid for; kept only for the household it was asked for, while the person is still in it.
+        await stillThere();
         const saved = await deps.repo.saveInsight(id, vintageId, {
           output,
           model: result.usage.model,
