@@ -1,6 +1,7 @@
 -- Migration 0089: a profile photo cannot be put on a profile while its owner's account deletion runs, the deletion
--- takes the photo off the profile and lists its file (waiting for an assignment under way), and an upload that could
--- not be assigned nor removed is listed too, and so is a photo replaced or taken off; merging two wines both wished for the same year never drops a wish's
+-- takes the photo off the profile and lists its file (waiting for an assignment under way), every fresh upload is
+-- reserved before it is stored (refused while a deletion runs, waited for by its last check, for 10 minutes at most),
+-- and a photo replaced or taken off is listed; merging two wines both wished for the same year never drops a wish's
 -- note unseen. One transaction. Races between sessions: scripts/db-avatar-and-merge-concurrency.sh.
 begin;
 create function test.m_wine(h uuid, name text) returns uuid language plpgsql as $$
@@ -26,7 +27,7 @@ begin
   -- each one, per role: the server may, a signed-in session and a visitor may not
   perform test.su();
   foreach fn in array array['public.account_avatar_take(uuid)', 'public.account_avatar_done(uuid, text[])',
-                            'public.avatar_file_unassigned(uuid, text)', 'public.avatar_files_listed(uuid)']::regprocedure[] loop
+                            'public.avatar_file_reserve(uuid, text)', 'public.avatar_files_listed(uuid)']::regprocedure[] loop
     perform test.rec(fn::text || ': the server may call it',
       has_function_privilege('service_role', fn, 'execute'));
     perform test.rec(fn::text || ': a signed-in session may not',
@@ -34,10 +35,15 @@ begin
     perform test.rec(fn::text || ': a visitor may not',
       not has_function_privilege('anon', fn, 'execute'));
   end loop;
-  perform test.rec('the two trigger functions are no one''s to call',
+  perform test.rec('the three trigger functions are no one''s to call',
     not has_function_privilege('service_role', 'private.list_replaced_avatar()', 'execute')
     and not has_function_privilege('authenticated', 'private.list_replaced_avatar()', 'execute')
-    and not has_function_privilege('service_role', 'private.refuse_avatar_while_deleting()', 'execute'));
+    and not has_function_privilege('service_role', 'private.refuse_avatar_while_deleting()', 'execute')
+    and not has_function_privilege('service_role', 'private.resolve_avatar_reservation()', 'execute')
+    and not has_function_privilege('authenticated', 'private.resolve_avatar_reservation()', 'execute'));
+  perform test.rec('the reservation runs as its owner with a pinned search path',
+    (select prosecdef and proconfig = array['search_path=""', 'lock_timeout=5s'] from pg_proc
+      where oid = 'public.avatar_file_reserve(uuid, text)'::regprocedure));
   -- and a call is refused for its rights (42501), not for its arguments
   perform test.as_user(3);
   perform test.rec('a session that takes a profile photo for a deletion is refused: 42501',
@@ -109,34 +115,94 @@ begin
     test.error_of(format('select public.account_avatar_take(%L)', gen_random_uuid())) like '22023:%');
   perform test.rec('...and so is none', test.error_of('select public.account_avatar_take(null)') like '22023:%');
 
-  -- ---- an upload that could not be assigned nor removed ------------------------------------------------------------
+  -- ---- every fresh upload is reserved before it is stored ----------------------------------------------------------
+  -- user 5: an upload reserved, then put on the profile: the reservation is resolved in that transaction
   p2 := test.m_photo(5);
-  perform test.rec('an upload of mine my profile does not name is listed', public.avatar_file_unassigned(test.uid(5), p2));
-  perform test.rec('...and again, without an error', public.avatar_file_unassigned(test.uid(5), p2));
+  perform test.rec('a fresh upload of mine is reserved before it is stored', public.avatar_file_reserve(test.uid(5), p2));
+  perform test.rec('...a second reservation of the same path reserves nothing new, without an error',
+    not public.avatar_file_reserve(test.uid(5), p2));
   perform test.su();
-  perform test.rec('...listed once, for me', (select count(*) from private.storage_deletions where path = p2) = 1
-    and (select user_id from private.storage_deletions where path = p2) = test.uid(5));
-  update public.profiles set avatar_path = test.m_photo(5) where id = test.uid(5);
+  perform test.rec('...reserved once, for me, for at most 10 minutes',
+    (select count(*) from private.storage_deletions where path = p2) = 1
+    and (select user_id from private.storage_deletions where path = p2) = test.uid(5)
+    and (select reserved_until from private.storage_deletions where path = p2)
+        between clock_timestamp() + interval '9 minutes' and clock_timestamp() + interval '10 minutes');
   perform test.as_service();
-  perform test.rec('the photo my profile names is not listed',
-    not public.avatar_file_unassigned(test.uid(5), (select avatar_path from public.profiles where id = test.uid(5))));
-  perform test.rec('a file in someone else''s folder is refused',
-    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.m_photo(4))) like '22023:%');
+  perform test.rec('a young reservation is not handed out to remove (another device may be assigning it)',
+    public.avatar_files_listed(test.uid(5)) = '{}'::text[]);
+  perform test.as_user(5);
+  perform test.rec('the upload goes on my profile',
+    test.affected(format('update public.profiles set avatar_path = %L where id = %L', p2, test.uid(5))) = 1);
+  perform test.su();
+  perform test.rec('...and its reservation is resolved with it: nothing is listed for that file',
+    not exists (select 1 from private.storage_deletions where path = p2));
+  -- an upload the server removed again (it failed before it was assigned): crossed off with the removal
+  p3 := test.m_photo(5);
+  perform test.as_service();
+  perform public.avatar_file_reserve(test.uid(5), p3);
+  perform test.rec('an upload removed again is crossed off, reserved or not',
+    public.account_avatar_done(test.uid(5), array[p3]) = 1);
+  perform test.rec('the arguments: a file in someone else''s folder is refused',
+    test.error_of(format('select public.avatar_file_reserve(%L, %L)', test.uid(5), test.m_photo(4))) like '22023:%');
   perform test.rec('...and so is a name the server never makes',
-    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.uid(5) || '/x.jpg')) like '22023:%');
+    test.error_of(format('select public.avatar_file_reserve(%L, %L)', test.uid(5), test.uid(5) || '/x.jpg')) like '22023:%');
   perform test.rec('...and a path that only ends like one',
-    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), 'x/' || test.m_photo(5))) like '22023:%');
-  -- a listed upload is taken with the account: the last check waits until it is gone
+    test.error_of(format('select public.avatar_file_reserve(%L, %L)', test.uid(5), 'x/' || test.m_photo(5))) like '22023:%');
+  perform test.rec('...and an unknown person',
+    test.error_of(format('select public.avatar_file_reserve(%L, %L)', '00000000-0000-4000-8000-00000000abcd',
+      '00000000-0000-4000-8000-00000000abcd/' || gen_random_uuid()::text || '.jpg')) like '22023:%');
+
+  -- ---- an upload under way when the deletion begins: its assignment refused, its removal failing ------------------
+  -- a second device of user 5 reserves an upload and stores it; then the deletion begins
+  q1 := test.m_photo(5);
+  perform test.rec('the second device''s upload is reserved', public.avatar_file_reserve(test.uid(5), q1));
   perform test.su();
   insert into private.account_deletions (user_id) values (test.uid(5));
   perform test.as_service();
+  perform test.rec('while the deletion runs, no upload is reserved (so none is stored)',
+    test.error_of(format('select public.avatar_file_reserve(%L, %L)', test.uid(5), test.m_photo(5))) = 'P0001:account_deleting');
+  perform test.as_user(5);
+  perform test.rec('the upload stored before cannot go on the profile',
+    test.error_of(format('update public.profiles set avatar_path = %L where id = %L', q1, test.uid(5))) = 'P0001:account_deleting');
+  -- its removal fails: the server crosses nothing off, so the reservation stays
+  perform test.su();
+  perform test.rec('...a refused assignment leaves its reservation in place',
+    exists (select 1 from private.storage_deletions where path = q1 and reserved_until is not null and user_id = test.uid(5)));
+  perform test.as_service();
   got := public.account_avatar_take(test.uid(5));
-  perform test.rec('the deletion answers the listed upload and the photo on the profile',
-    cardinality(got) = 2 and p2 = any (got));
+  perform test.rec('the deletion takes the photo on the profile, not the upload that may still be landing',
+    got = array[p2]);
+  perform test.rec('...and removes and crosses it off', public.account_avatar_done(test.uid(5), got) = 1);
   r := public.account_deletion_ready(test.uid(5));
-  perform test.rec('...and is not ready until both are crossed off', (r -> 'left' ->> 'files')::int = 2);
-  perform public.account_avatar_done(test.uid(5), got);
-  perform test.rec('...then it is', (public.account_deletion_ready(test.uid(5)) ->> 'ready')::boolean);
+  perform test.rec('the last check is not ready while the upload is reserved: the sign-in cannot go',
+    not (r ->> 'ready')::boolean and (r -> 'left' ->> 'files')::int = 1);
+  -- the device that reserved it died: after 10 minutes the reservation is an ordinary listed file
+  perform test.su();
+  update private.storage_deletions set reserved_until = clock_timestamp() - interval '1 second' where path = q1;
+  perform test.as_service();
+  perform test.rec('a reservation that ran out is handed out to the deletion (never a wait without end)',
+    public.account_avatar_take(test.uid(5)) = array[q1]);
+  perform test.rec('...and to a change of photo', public.avatar_files_listed(test.uid(5)) = array[q1]);
+  perform test.rec('...the last check still waits for it', not (public.account_deletion_ready(test.uid(5)) ->> 'ready')::boolean);
+  perform test.rec('...until it is removed and crossed off', public.account_avatar_done(test.uid(5), array[q1]) = 1);
+  perform test.rec('...then it is ready', (public.account_deletion_ready(test.uid(5)) ->> 'ready')::boolean);
+  -- a photo once reserved and then replaced is listed to remove now, as any replaced photo
+  perform test.su();
+  delete from private.account_deletions where user_id = test.uid(5);
+  q2 := test.m_photo(5); q3 := test.m_photo(5);
+  perform test.as_service();
+  perform public.avatar_file_reserve(test.uid(5), q2);
+  perform test.as_user(5);
+  update public.profiles set avatar_path = q2 where id = test.uid(5);
+  perform test.as_service();
+  perform public.avatar_file_reserve(test.uid(5), q3);
+  perform test.as_user(5);
+  update public.profiles set avatar_path = q3 where id = test.uid(5);
+  perform test.su();
+  perform test.rec('a photo once reserved and then replaced is listed to remove now, not as a reservation',
+    exists (select 1 from private.storage_deletions where path = q2 and user_id = test.uid(5) and reserved_until is null)
+    and not exists (select 1 from private.storage_deletions where path = q3));
+  delete from private.storage_deletions where user_id = test.uid(5);
 
   -- ---- the list itself --------------------------------------------------------------------------------------------
   perform test.su();

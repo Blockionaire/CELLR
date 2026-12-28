@@ -1,6 +1,7 @@
 import "server-only";
 import { DomainError } from "@cellr/domain";
 import { createServiceClient } from "./client";
+import { mapDbError } from "@/server/db/errors";
 import { isMissingStep, type DbError } from "./db-errors";
 
 /**
@@ -156,14 +157,26 @@ export async function settleListedAvatars(userId: string): Promise<boolean> {
 }
 
 /**
- * Lists a profile photo the server uploaded for this person and could neither put on their profile nor remove, so
- * that it goes with their account at the latest (0089). Never throws: before 0089, or when it fails, the file stays
- * as it did before.
+ * Reserves a fresh profile photo of this person's before it is stored (0089): its path is listed for them until it goes
+ * on their profile or is removed and crossed off, for 10 minutes at most, so that their account deletion waits for an
+ * upload under way. Refused while their deletion runs (CONFLICT, from mapDbError). False when this cannot be done
+ * here (0089 not applied, or no service role): the caller then uploads as before.
  */
-export async function listUnassignedAvatar(userId: string, path: string): Promise<void> {
+export async function reserveAvatarFile(userId: string, path: string): Promise<boolean> {
   const db = createServiceClient();
-  if (!db) return;
-  await db.rpc("avatar_file_unassigned", { p_user: userId, p_path: path }).then(
+  if (!db) return false;
+  const { error } = await db.rpc("avatar_file_reserve", { p_user: userId, p_path: path });
+  if (!error) return true;
+  if (isMissingStep(error, "avatar_file_reserve")) return false;
+  throw mapDbError(error);
+}
+
+/** Crosses off profile-photo files of this person's that are removed (0089). Never throws: what is not crossed off
+ * stays listed, for the next change of photo or the account's deletion. */
+export async function crossOffAvatarFiles(userId: string, paths: string[]): Promise<void> {
+  const db = createServiceClient();
+  if (!db || paths.length === 0) return;
+  await db.rpc("account_avatar_done", { p_user: userId, p_paths: paths }).then(
     () => undefined,
     () => undefined,
   );

@@ -2,13 +2,21 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AVATAR_LIMITS, DomainError, sanitizeJpeg } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
-import { listUnassignedAvatar, settleListedAvatars } from "@/server/privileged/account-content";
+import {
+  crossOffAvatarFiles,
+  reserveAvatarFile,
+  settleListedAvatars,
+} from "@/server/privileged/account-content";
 import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { mapDbError } from "@/server/db/errors";
 
 /** The private bucket made for profile photos: `{userId}/…`, written by the server for that user, read by them and the people
  * they share a household with (storage policies in 20261010000005_storage.sql). */
 export const AVATAR_BUCKET = "user-avatars";
+
+/** How long migration 0089 keeps a fresh upload reserved (avatar_file_reserve). The upload route may run for much less
+ * (its maxDuration), so no upload lands after its reservation ran out. */
+export const AVATAR_RESERVATION_MS = 10 * 60_000;
 
 export interface AvatarRepository {
   /** The photo's path on someone's profile (RLS: yourself and your household's members; others read as null). */
@@ -18,8 +26,14 @@ export interface AvatarRepository {
   upload(path: string, bytes: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
   remove(paths: string[]): Promise<void>;
-  /** Lists a file of mine that no profile names and that could not be removed, to go with my account (0089). */
-  listUnassigned(path: string): Promise<void>;
+  /**
+   * Reserves a fresh photo of mine before it is stored (0089): listed for me until it is on my profile or removed and
+   * crossed off, 10 minutes at most, so that my account's deletion waits for it. Throws CONFLICT while my deletion runs.
+   * False when the database cannot do this yet (before 0089): the photo is then handled as before.
+   */
+  reserve(path: string): Promise<boolean>;
+  /** Crosses off files of mine that are removed (0089). Never throws. */
+  crossOff(paths: string[]): Promise<void>;
   /**
    * Since 0089 the database lists the photo that is gone whenever my profile's photo changes: this removes what is
    * listed for me and that my profile does not name, and crosses it off. False when the database cannot do this yet
@@ -43,20 +57,24 @@ const refused = (reason: string) =>
  * `/api/v1/avatars/{userId}`, as the viewer, so the storage policies decide who sees it.
  */
 export function createAvatarService(repo: AvatarRepository, userId: string) {
-  /** A file of mine that no profile names (any more): removed, and when that fails, listed so that it goes with my
-   * account at the latest (0089). Never throws. */
-  const removeOrList = (path: string) =>
-    repo
-      .remove([path])
-      .catch(() => repo.listUnassigned(path))
-      .catch(() => {});
+  /** A fresh file of mine that did not go on my profile: removed, and once that is certain its reservation is crossed
+   * off. When the removal fails it stays listed (it was listed before it was stored), so it goes with my account at the
+   * latest. Never throws. */
+  const discard = async (path: string, reserved: boolean) => {
+    try {
+      await repo.remove([path]);
+    } catch {
+      return;
+    }
+    if (reserved) await repo.crossOff([path]).catch(() => {});
+  };
 
   /** After a change of photo: the photo that is gone, removed. Since 0089 it is listed by the database in the same
    * transaction, so a stop right here, or a second device replacing it at the same moment, leaves it listed for the
-   * next change or my account's deletion; before 0089 it is removed (and if that fails, listed) here. */
+   * next change or my account's deletion; before 0089 it is removed here, as before. */
   const clearReplaced = async (before: string | null) => {
     if (await repo.settleListed().catch(() => true)) return;
-    if (before) await removeOrList(before);
+    if (before) await repo.remove([before]).catch(() => {});
   };
 
   return {
@@ -72,13 +90,16 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       const before = await repo.getPath(userId);
       // A fresh name for every photo: its address changes with it, so no cache ever shows the old one.
       const path = `${userId}/${randomUUID()}.jpg`;
-      await repo.upload(path, clean.bytes);
+      // Listed before it is stored: my account's deletion cannot finish while this upload may still land (0089). While
+      // the deletion runs this is refused, and nothing is stored.
+      const reserved = await repo.reserve(path);
       try {
+        await repo.upload(path, clean.bytes);
         if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
       } catch (error) {
-        // refused (my account is being deleted) or failed: the new file goes; when even that fails, it is listed, so
-        // that it goes with my account at the latest
-        await removeOrList(path);
+        // not stored, refused (my account is being deleted) or failed: the new file goes, and its reservation with it
+        // once that is certain; when the removal fails it stays listed, so it goes with my account at the latest
+        await discard(path, reserved);
         throw error;
       }
       await clearReplaced(before);
@@ -154,7 +175,8 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
       if (error) throw new Error(`storage remove failed: ${error.message}`);
     },
 
-    listUnassigned: (path) => listUnassignedAvatar(ctx.userId, path),
+    reserve: (path) => reserveAvatarFile(ctx.userId, path),
+    crossOff: (paths) => crossOffAvatarFiles(ctx.userId, paths),
     settleListed: () => settleListedAvatars(ctx.userId),
   };
 }

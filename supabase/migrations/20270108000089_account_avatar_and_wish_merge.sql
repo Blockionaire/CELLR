@@ -12,8 +12,15 @@
 --       of 0085 (private.storage_deletions, now also for the bucket user-avatars) in one transaction. The server
 --       removes the files and crosses them off (account_avatar_done); the last check of 0085 already counts every
 --       file still listed for the person, so the sign-in goes only when they are gone;
---    c. an upload whose assignment is refused or fails, and that the server then could not remove, is listed too
---       (avatar_file_unassigned): never a file nobody knows of;
+--    c. every fresh upload is reserved before the server stores it (avatar_file_reserve): its path is listed on the
+--       same clean-up list, for the person, and the reservation is refused while their deletion runs. It is resolved
+--       when the photo goes on the profile (in that transaction) or when the server has removed the file
+--       (account_avatar_done). Until then, for at most 10 minutes (longer than the server's upload route may run, so
+--       no upload of it can still land after that), neither the deletion nor a change of photo hands it out, and the
+--       last check of 0085, which counts every file listed for the person, is not ready: the sign-in cannot go while
+--       an upload of theirs is under way, also when its assignment was refused and its removal failed. An older
+--       reservation is an upload that died: its path is handed out and removed like any listed file (a file that is
+--       not there counts as removed). Never a file nobody knows of, and never a wait without end;
 --    d. a photo replaced or taken off (by the person, or by the deletion) is listed by a trigger, in the transaction
 --       that changes the profile: a server that stops before it removes the file, or two devices replacing at the same
 --       moment, leave no file that no list knows. The server removes what is listed for the person and crosses it
@@ -32,6 +39,9 @@ set local lock_timeout = '5s';
 alter table private.storage_deletions drop constraint storage_deletions_bucket_check;
 alter table private.storage_deletions add constraint storage_deletions_bucket_check
   check (bucket in ('bottle-images', 'user-avatars'));
+-- A reserved upload (avatar_file_reserve): until when it may still land in storage. Null for every other entry: a file
+-- that exists, or did, and is waiting to be removed.
+alter table private.storage_deletions add column if not exists reserved_until timestamptz;
 
 -- A new photo on a profile is refused while that person's account deletion runs (removing one is always allowed).
 -- The update holds the profile row; the shared hold makes the last check wait for it.
@@ -53,7 +63,7 @@ create or replace function private.list_replaced_avatar() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
   insert into private.storage_deletions (bucket, path, user_id) values ('user-avatars', old.avatar_path, old.id)
-  on conflict (bucket, path) do update set user_id = excluded.user_id;
+  on conflict (bucket, path) do update set user_id = excluded.user_id, reserved_until = null;
   return null;
 end $$;
 drop trigger if exists profiles_avatar_replaced on public.profiles;
@@ -62,11 +72,27 @@ create trigger profiles_avatar_replaced after update of avatar_path on public.pr
                      and old.avatar_path ~ ('^' || old.id::text || '/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$'))
   execute function private.list_replaced_avatar();
 
+-- A reserved upload that goes on the profile is resolved in the same transaction: from now on the profile names it
+-- (and the trigger above lists it when it is replaced or taken off). Only after a successful update: a refused one
+-- (the trigger before it) leaves the reservation for the server's removal.
+create or replace function private.resolve_avatar_reservation() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+begin
+  delete from private.storage_deletions q
+   where q.bucket = 'user-avatars' and q.path = new.avatar_path and q.user_id = new.id and q.reserved_until is not null;
+  return null;
+end $$;
+drop trigger if exists profiles_avatar_assigned on public.profiles;
+create trigger profiles_avatar_assigned after update of avatar_path on public.profiles
+  for each row when (new.avatar_path is not null and new.avatar_path is distinct from old.avatar_path)
+  execute function private.resolve_avatar_reservation();
+
 -- The deletion takes the person's profile photo: only while their deletion runs (a step was taken in the last 15
 -- minutes, so every new photo is refused from now on). The profile row is locked first: an assignment under way holds
 -- it, so it is waited for and its photo is the one read here. The photo goes off the profile and its file onto the
 -- clean-up list, in this transaction (the trigger above lists it). Answers every profile-photo file listed for the
--- person, to remove and cross off.
+-- person, to remove and cross off, except an upload reserved less than 10 minutes ago: it may still land in storage, so
+-- it stays listed (and the last check not ready) until the server that reserved it resolves it, or it is that old.
 create or replace function public.account_avatar_take(p_user uuid) returns text[]
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '5s' as $$
 declare p text;
@@ -82,17 +108,20 @@ begin
     update public.profiles x set avatar_path = null where x.id = p_user;
   end if;
   return coalesce((select array_agg(q.path order by q.path) from private.storage_deletions q
-                    where q.user_id = p_user and q.bucket = 'user-avatars'), '{}');
+                    where q.user_id = p_user and q.bucket = 'user-avatars'
+                      and (q.reserved_until is null or q.reserved_until <= clock_timestamp())), '{}');
 end $$;
 
 -- The profile-photo files listed for the person that their profile does not name: the server removes them after a
--- change of photo and crosses them off. Also what an older server left listed, or a removal that failed. Reads only.
+-- change of photo and crosses them off. Also what an older server left listed, or a removal that failed. Not an
+-- upload reserved less than 10 minutes ago: another device may be putting it on the profile right now. Reads only.
 create or replace function public.avatar_files_listed(p_user uuid) returns text[]
   language plpgsql stable security definer set search_path = '' as $$
 begin
   if p_user is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
   return coalesce((select array_agg(q.path order by q.path) from private.storage_deletions q
                     where q.user_id = p_user and q.bucket = 'user-avatars'
+                      and (q.reserved_until is null or q.reserved_until <= clock_timestamp())
                       and q.path is distinct from (select x.avatar_path from public.profiles x where x.id = p_user)),
                   '{}');
 end $$;
@@ -110,22 +139,26 @@ begin
   return n;
 end $$;
 
--- A profile photo the server uploaded for this person but could not put on their profile (refused, or failed) and
--- could not remove either: listed, so that it is removed with their account at the latest. Only a fresh photo of
--- theirs ({user}/{uuid}.jpg) that their profile does not name. True when it is listed.
-create or replace function public.avatar_file_unassigned(p_user uuid, p_path text) returns boolean
+-- Reserves a fresh profile photo of this person's before the server stores it: its path goes on the clean-up list, for
+-- them, until it goes on their profile (resolve_avatar_reservation) or the server has removed it (account_avatar_done),
+-- or for 10 minutes at most. Refused while their account deletion runs (0085's hold: account_deleting), so that the last
+-- check waits for every reservation made before the deletion began and no later one exists. Only a fresh photo of
+-- theirs ({user}/{uuid}.jpg). True when it is reserved now.
+create or replace function public.avatar_file_reserve(p_user uuid, p_path text) returns boolean
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '5s' as $$
+declare n int;
 begin
   if p_user is null or p_path is null
-     or p_path !~ ('^' || p_user::text || '/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$') then
+     or p_path !~ ('^' || p_user::text || '/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$')
+     or not exists (select 1 from auth.users u where u.id = p_user) then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
-  if exists (select 1 from public.profiles x where x.id = p_user and x.avatar_path = p_path) then
-    return false;
-  end if;
-  insert into private.storage_deletions (bucket, path, user_id) values ('user-avatars', p_path, p_user)
+  perform private.refuse_while_deleting(p_user);
+  insert into private.storage_deletions (bucket, path, user_id, reserved_until)
+  values ('user-avatars', p_path, p_user, clock_timestamp() + interval '10 minutes')
   on conflict (bucket, path) do nothing;
-  return true;
+  get diagnostics n = row_count;
+  return n = 1;
 end $$;
 
 -- ---- 2. Merging two wines never drops a wish's note unseen ------------------------------------------------------------
@@ -262,11 +295,12 @@ begin
 end $$;
 
 -- ---- 3. Privileges --------------------------------------------------------------------------------------------------
-revoke all on function private.refuse_avatar_while_deleting(), private.list_replaced_avatar()
+revoke all on function private.refuse_avatar_while_deleting(), private.list_replaced_avatar(),
+  private.resolve_avatar_reservation()
   from public, anon, authenticated, service_role;
 revoke all on function public.account_avatar_take(uuid), public.account_avatar_done(uuid, text[]),
-  public.avatar_file_unassigned(uuid, text), public.avatar_files_listed(uuid)
+  public.avatar_file_reserve(uuid, text), public.avatar_files_listed(uuid)
   from public, anon, authenticated;
 grant execute on function public.account_avatar_take(uuid), public.account_avatar_done(uuid, text[]),
-  public.avatar_file_unassigned(uuid, text), public.avatar_files_listed(uuid)
+  public.avatar_file_reserve(uuid, text), public.avatar_files_listed(uuid)
   to service_role;

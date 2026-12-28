@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DomainError } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { createAvatarService } = await import("./avatar");
+const { createAvatarService, AVATAR_RESERVATION_MS } = await import("./avatar");
 type Repo = Parameters<typeof createAvatarService>[0];
 
 /** A tiny but well-formed JPEG of the given size (header, tables, one scan): what the browser would send. */
@@ -30,12 +33,20 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     paths: new Map<string, string | null>([[me, null], ...Object.entries(others)]),
     files: new Map<string, Uint8Array>(),
     removed: [] as string[],
-    listed: [] as string[],
     failSet: false,
     failRemove: false,
+    failUpload: false,
+    /** My account's deletion runs: a reservation is refused (0089), and so is a new photo on my profile. */
+    deleting: false,
     /** The database has 0089: a change of photo lists the photo that is gone (its trigger), in `dbList`. */
     db0089: false,
     dbList: [] as string[],
+    /** Of `dbList`, the uploads reserved and not yet resolved (younger than 10 minutes). */
+    reserved: new Set<string>(),
+    /** What was listed when each upload was stored. */
+    listedAtUpload: [] as string[][],
+    /** Runs while an upload is stored: something that happens meanwhile, elsewhere. */
+    duringUpload: () => {},
   };
   const repo: Repo = {
     async getPath(id) {
@@ -43,15 +54,22 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     },
     async setPath(id, path) {
       if (state.failSet) throw new Error("db down");
+      if (state.deleting && path) throw new Error("account_deleting");
       if (id !== me) return false; // RLS: only my own profile
       const old = state.paths.get(id) ?? null;
       state.paths.set(id, path);
       if (state.db0089 && old && old !== path && !state.dbList.includes(old))
         state.dbList.push(old);
+      // the reservation of the photo now on my profile is resolved in the same transaction
+      if (state.db0089 && path && state.reserved.delete(path))
+        state.dbList = state.dbList.filter((p) => p !== path);
       return true;
     },
     async upload(path, bytes) {
       if (!path.startsWith(`${me}/`)) throw new Error("storage policy: not your folder");
+      state.listedAtUpload.push([...state.dbList]);
+      state.duringUpload();
+      if (state.failUpload) throw new Error("storage down");
       state.files.set(path, bytes);
     },
     async download(path) {
@@ -64,12 +82,21 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
         state.files.delete(p);
       }
     },
-    async listUnassigned(path) {
-      state.listed.push(path);
+    async reserve(path) {
+      if (!state.db0089) return false;
+      if (state.deleting) throw new DomainError("CONFLICT", "Your account is being deleted");
+      state.dbList.push(path);
+      state.reserved.add(path);
+      return true;
+    },
+    async crossOff(paths) {
+      state.dbList = state.dbList.filter((p) => !paths.includes(p));
+      for (const p of paths) state.reserved.delete(p);
     },
     async settleListed() {
       if (!state.db0089) return false;
-      const paths = state.dbList.filter((p) => p !== state.paths.get(me));
+      // never another device's upload under way, nor the photo on my profile
+      const paths = state.dbList.filter((p) => p !== state.paths.get(me) && !state.reserved.has(p));
       try {
         if (paths.length) await repo.remove(paths); // a file already gone is no error, as in storage
         state.dbList = state.dbList.filter((p) => !paths.includes(p));
@@ -125,7 +152,7 @@ describe("a profile photo", () => {
     state.failSet = true;
     await expect(service.set(jpeg(512, 512))).rejects.toThrow();
     expect(state.files.size).toBe(0);
-    expect(state.listed).toEqual([]);
+    expect(state.dbList).toEqual([]);
   });
 
   it("refused while my account is being deleted: the upload goes again, and the photo I had stays named", async () => {
@@ -136,20 +163,9 @@ describe("a profile photo", () => {
     await expect(service.set(jpeg(400, 400))).rejects.toThrow();
     expect(state.paths.get("me")).toBe(first);
     expect([...state.files.keys()]).toEqual([first]);
-    expect(state.listed).toEqual([]);
   });
 
-  it("when the upload can't be removed either, it is listed to go with my account", async () => {
-    const { service, state } = fake();
-    state.failSet = true;
-    state.failRemove = true;
-    await expect(service.set(jpeg(512, 512))).rejects.toThrow("db down");
-    expect(state.listed).toHaveLength(1);
-    expect(state.listed[0]).toMatch(/^me\/[0-9a-f-]{36}\.jpg$/);
-    expect(state.files.has(state.listed[0]!)).toBe(true);
-  });
-
-  it("a replaced or removed photo whose file can't be removed is listed too, and the change still stands", async () => {
+  it("a replaced or removed photo whose file can't be removed: the change still stands", async () => {
     const { service, state } = fake();
     await service.set(jpeg(512, 512));
     const first = state.paths.get("me")!;
@@ -157,10 +173,8 @@ describe("a profile photo", () => {
     await service.set(jpeg(400, 400));
     const second = state.paths.get("me")!;
     expect(second).not.toBe(first);
-    expect(state.listed).toEqual([first]);
     await service.remove();
     expect(state.paths.get("me")).toBeNull();
-    expect(state.listed).toEqual([first, second]);
   });
 
   it("someone I can't see, or a path outside their own folder, is simply not found", async () => {
@@ -191,7 +205,6 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     await service.remove();
     expect(state.removed).toEqual([first, second]);
     expect(state.dbList).toEqual([]);
-    expect(state.listed).toEqual([]);
   });
 
   it("when the removal fails, the file stays on the database's list, and the next change removes it", async () => {
@@ -203,7 +216,6 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     await service.set(jpeg(400, 400));
     const second = state.paths.get("me")!;
     expect(state.dbList).toEqual([first]);
-    expect(state.listed).toEqual([]);
     state.failRemove = false;
     await service.remove();
     expect(state.removed).toEqual([first, second]);
@@ -216,5 +228,85 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     state.dbList = ["me/left-by-an-older-server.jpg"];
     await service.set(jpeg(512, 512));
     expect(state.dbList).toEqual([]);
+  });
+
+  it("a new photo is reserved before it is stored, and the reservation goes when it is on my profile", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const path = state.paths.get("me")!;
+    expect(state.listedAtUpload).toEqual([[path]]);
+    expect(state.dbList).toEqual([]);
+    expect(state.reserved.size).toBe(0);
+  });
+
+  it("while my account is being deleted the reservation is refused, and nothing is stored", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.deleting = true;
+    await expect(service.set(jpeg(400, 400))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(state.listedAtUpload).toHaveLength(1);
+    expect([...state.files.keys()]).toEqual([first]);
+    expect(state.paths.get("me")).toBe(first);
+  });
+
+  it("the deletion begins during the upload, the photo is refused and its removal fails: it stays reserved, so the deletion waits", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    // the reservation is in; while the file is stored the deletion begins (from now on a new photo is refused), and
+    // storage then fails to remove it
+    state.duringUpload = () => {
+      state.deleting = true;
+      state.failRemove = true;
+    };
+    await expect(service.set(jpeg(512, 512))).rejects.toThrow("account_deleting");
+    const [path] = state.dbList;
+    expect(path).toMatch(/^me\/[0-9a-f-]{36}\.jpg$/);
+    expect(state.reserved.has(path!)).toBe(true); // the last check counts it: not ready
+    expect(state.files.has(path!)).toBe(true);
+    expect(state.paths.get("me")).toBeNull();
+  });
+
+  it("refused and removed: the reservation is crossed off at once, so the deletion need not wait", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    state.duringUpload = () => {
+      state.deleting = true;
+    };
+    await expect(service.set(jpeg(512, 512))).rejects.toThrow("account_deleting");
+    expect(state.dbList).toEqual([]);
+    expect(state.files.size).toBe(0);
+  });
+
+  it("an upload that fails is removed and its reservation crossed off", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    state.failUpload = true;
+    await expect(service.set(jpeg(512, 512))).rejects.toThrow("storage down");
+    expect(state.dbList).toEqual([]);
+    expect(state.reserved.size).toBe(0);
+  });
+
+  it("a change of photo never removes another device's upload under way", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    state.dbList.push("me/other-device.jpg");
+    state.reserved.add("me/other-device.jpg");
+    await service.remove();
+    expect(state.removed).not.toContain("me/other-device.jpg");
+    expect(state.dbList).toEqual(["me/other-device.jpg"]);
+  });
+
+  it("the upload route may run for far less than a reservation lasts", () => {
+    const route = readFileSync(
+      join(import.meta.dirname, "../../app/api/v1/me/avatar/route.ts"),
+      "utf8",
+    );
+    const seconds = Number(/^export const maxDuration = (\d+);\r?$/m.exec(route)?.[1]);
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds * 1_000 * 5).toBeLessThanOrEqual(AVATAR_RESERVATION_MS);
   });
 });

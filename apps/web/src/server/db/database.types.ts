@@ -3647,7 +3647,7 @@ export type Database = {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
       };
-      avatar_file_unassigned: { Args: { p_path: string; p_user: string }; Returns: boolean };
+      avatar_file_reserve: { Args: { p_path: string; p_user: string }; Returns: boolean };
       avatar_files_listed: { Args: { p_user: string }; Returns: string[] };
       block_person: { Args: { p_actor: string; p_user: string }; Returns: string };
       blocked_people: {

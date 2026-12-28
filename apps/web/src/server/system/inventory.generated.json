@@ -170,7 +170,7 @@
     "ai_spend_running",
     "app_rate_limit_retry_after",
     "attach_back_label_if_empty",
-    "avatar_file_unassigned",
+    "avatar_file_reserve",
     "avatar_files_listed",
     "block_person",
     "blocked_people",

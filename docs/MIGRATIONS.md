@@ -1158,9 +1158,23 @@ its base until that is merged, only to show its own difference. The order, each 
   `account_avatar_take`, locks the profile (so a new photo under way is waited for), takes the photo off and lists its
   file on 0085's clean-up list (`private.storage_deletions`, whose bucket check now also allows `user-avatars`), in one
   transaction; the server removes the files and crosses them off with `account_avatar_done`. 0085's last check already
-  counts every file still listed for the person, so the sign-in goes only when they are gone. A third function,
-  `avatar_file_unassigned`, lists an upload the server could neither put on the profile nor remove. No function of 0085
+  counts every file still listed for the person, so the sign-in goes only when they are gone. No function of 0085
   changes; 0085's file steps name their bucket and do not see these entries.
+- **An upload under way when the deletion begins.** The upload to storage happens outside any lock of the database. A
+  second device could store a photo, have it refused on the profile because the deletion had begun, and fail to
+  remove it; until that failure was written down, the last check could already answer "ready", the sign-in went, and
+  the file was known to no list (with no crash needed). Now every fresh upload is **reserved before it is stored**: a
+  third function, `avatar_file_reserve`, lists its path on the same clean-up list, for the person, with
+  `reserved_until` (a new column of `private.storage_deletions`, null for every other entry) 10 minutes ahead. The
+  reservation takes 0085's shared hold and is refused while the deletion runs (`account_deleting`, so nothing is
+  stored); the last check takes that hold exclusively, so it waits for a reservation being made and then counts it. It
+  is resolved when the photo goes on the profile (a third trigger on `profiles`, `profiles_avatar_assigned`, in that
+  transaction) or when the server has removed the file and crosses it off (`account_avatar_done`). Until then the
+  last check is not ready, and neither `account_avatar_take` nor `avatar_files_listed` hands the path out (another
+  device may be putting it on the profile at that moment). A reservation older than 10 minutes is an upload that died
+  (the upload route's `maxDuration` is 60 s, a unit test holds the two together, so no upload of it can still land):
+  it is handed out and removed like any listed file, a file that is not there counting as removed. So never a file no
+  list knows, and never a deletion that waits for ever: at most 10 minutes for an upload that died.
 - **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
   after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
   and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
@@ -1192,16 +1206,20 @@ its base until that is merged, only to show its own difference. The order, each 
     aborted whole in the same way; the import is undone with its key, so a retry with the same key imports once.
 
 **What clears the list for people who keep their account.** The new server, after each change of their photo:
-it removes and crosses off everything listed for them that their profile does not name. Nothing else does: the only
+it removes and crosses off everything listed for them that their profile does not name, a reservation once it is
+older than 10 minutes included (an upload whose server stopped before it put the photo on the profile, or before it
+removed it). Nothing else does: the only
 sweep (`lib/bottle-photo-maintenance.ts`, run by hand) is for raw bottle photos. An entry the server could not settle
 (storage refused), or that a server from before this release left, stays until the person's next change of photo or
 their account's deletion. Its file is by then usually gone already, and removing it again counts as done.
 
 **The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
-profile photo off as before (it removes the file the profile names), and an upload it cannot assign nor remove stays as
-before. A server from before this release, against 0089, has a new photo refused while a deletion runs, and a merge
-refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the person gets the generic
-failure, with nothing changed. A photo it replaces or takes off is listed by the trigger; it removes the file but does
+profile photo off as before (it removes the file the profile names), its reservation is answered "not there yet" and
+the upload goes ahead unreserved, and an upload it cannot assign nor remove stays as before. A server from before this
+release, against 0089, reserves nothing: an upload of its own during a deletion keeps the window described above until
+the new server is live (the trigger still refuses that photo on the profile). It has a new photo refused while a
+deletion runs, and a merge refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the
+person gets the generic failure, with nothing changed. A photo it replaces or takes off is listed by the trigger; it removes the file but does
 not cross the entry off. That entry is harmless for someone who keeps their account (see above), but an account
 deletion handled by such a server cannot finish while one is listed: a new server finishes it at the next try.
 Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
@@ -1235,12 +1253,16 @@ select p.proname,
        has_function_privilege('anon', p.oid, 'execute')          as visitor
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
-  and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_unassigned', 'avatar_files_listed');
+  and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_reserve', 'avatar_files_listed');
 -- one row: CHECK ((bucket = ANY (ARRAY['bottle-images'::text, 'user-avatars'::text])))
 select pg_get_constraintdef(oid) from pg_constraint where conname = 'storage_deletions_bucket_check';
--- two rows: profiles_avatar_replaced, profiles_avatar_while_deleting
+-- one row: reserved_until, timestamp with time zone, nullable
+select column_name, data_type, is_nullable from information_schema.columns
+ where table_schema = 'private' and table_name = 'storage_deletions' and column_name = 'reserved_until';
+-- three rows: profiles_avatar_assigned, profiles_avatar_replaced, profiles_avatar_while_deleting
 select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass
-   and tgname in ('profiles_avatar_while_deleting', 'profiles_avatar_replaced') order by tgname;
+   and tgname in ('profiles_avatar_while_deleting', 'profiles_avatar_replaced', 'profiles_avatar_assigned')
+ order by tgname;
 -- f: merge_wines is still for the server only
 select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
 ```
@@ -1255,7 +1277,10 @@ with a test account that has a profile photo: delete the account; afterwards
 `user-avatars` bucket is empty. With another test account, replace its profile photo, then take it off: afterwards
 no entry is listed for that account and its folder in the bucket is empty. With the test account whose photo the old
 server changed in step 1: change its photo again, now with the new server; afterwards
-`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0. And with two test wines of one
+`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0. A minute after any upload of a
+test account, `select count(*) from private.storage_deletions where reserved_until is not null;` is 0 (each
+reservation was resolved; one older than 10 minutes is an upload that died and is removed at the account's next change
+of photo or its deletion). And with two test wines of one
 household that are both on its wishlist for the same year
 with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
 merges.
@@ -1264,7 +1289,8 @@ merges.
 the new server, though: someone whose deletion has a profile photo file listed cannot finish deleting their account
 until a new server is back, because the last check counts that file and only the new server removes it. After a
 rollback that includes everyone who changes or takes off their photo (the trigger lists the old one, and the server
-from before never crosses it off) and then deletes their account. Do not drop the new functions while a server that calls
+from before never crosses it off) and then deletes their account, and anyone with a reservation the new server left
+(an upload under way at the rollback). Do not drop the new functions while a server that calls
 them is live; removing them is a later forward migration.
 
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
@@ -1279,17 +1305,25 @@ check) was busy. Rerun later.
   changes nothing. It could only do harm if the path were named again by a new row between one request's taking and its
   removal; every upload gets a new random name (and a new photo is refused while the deletion runs), so no flow of the
   apps reuses a path.
-- A process that ends between uploading a profile photo and putting it on the profile still leaves that file unlisted,
-  as before. Listing every upload before it is made would close this too; that is not in this release.
-- During a deployment, while servers from before and after this release both run: an upload listed by the new server
-  (only when it could neither assign nor remove it) is counted by the last check, and only the new server takes it. A
-  deletion handled by an old server then stays unfinished until a new one handles the next try.
+- A process that ends between uploading a profile photo and putting it on the profile leaves its reservation: for 10
+  minutes the person's account deletion cannot finish (it answers "try again"), then the file is removed by the
+  deletion or by the person's next change of photo. Before this release such a file stayed unlisted.
+- A deletion that begins while an upload of the person's is reserved waits up to 10 minutes for that upload: its
+  server resolves it within seconds as a rule, and only an upload that died makes it wait the full 10 minutes.
+- During a deployment, while servers from before and after this release both run: an old server's upload is not
+  reserved, so for that moment the window described under "An upload under way" stays open for it. A reservation of
+  the new server is counted by the last check, and only the new server takes it: a deletion handled by an old server
+  then stays unfinished until a new one handles the next try.
+- The unfinished-accounts purge (0093, its own release) was checked against this window: an account that never
+  signed in has no session, so it cannot upload, and any entry on the clean-up list for it keeps it (reason `data`);
+  the purge also takes 0085's lease and last check before it deletes.
 - A listed profile photo file whose owner's sign-in is deleted outside this flow (by hand in Supabase, or by anything
   other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
   null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
 - A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed, neither by
-  `avatar_file_unassigned` nor when it is replaced or taken off. Such a photo is still taken off the profile (by a
-  change of photo, or by the deletion's `account_avatar_take`), but its file is not removed and stays in the bucket.
+  `avatar_file_reserve` (it refuses one) nor when it is replaced or taken off. Such a photo is still taken off the
+  profile (by a change of photo, or by the deletion's `account_avatar_take`), but its file is not removed and stays
+  in the bucket.
   Every upload of the apps has that form.
 - An entry listed for someone who keeps their account and never changes their photo again stays until their account
   is deleted (see "What clears the list"). Its file is usually already gone.
@@ -1304,7 +1338,7 @@ check) was busy. Rerun later.
   that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
   letting only the server set the path.
 - **A lost answer can remove the photo the profile now names.** In `server/households/avatar.ts`, when setting the new
-  path fails, the new file is removed (`removeOrList`). If the update did land and only its answer was lost, the
+  path fails, the new file is removed (`discard`). If the update did land and only its answer was lost, the
   profile names a file that is gone, and the person sees no photo until they set one again. A fix: read the profile
   again before removing, and remove only when it does not name the new file.
 
