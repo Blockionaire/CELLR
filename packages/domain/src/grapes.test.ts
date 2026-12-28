@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { grapeNamed, MAX_GRAPES, readGrapes, RED_GRAPES, sameGrapes, splitGrapes } from "./grapes";
+import {
+  grapeNamed,
+  grapeNotes,
+  grapesEdit,
+  MAX_GRAPES,
+  readGrapes,
+  RED_GRAPES,
+  splitGrapes,
+} from "./grapes";
 
 describe("grapeNamed", () => {
   it.each([
@@ -66,7 +74,55 @@ it("splits what a person types", () => {
   ]);
 });
 
-it("compares lists whatever the order", () => {
-  expect(sameGrapes(["Merlot", "Malbec"], ["Malbec", "Merlot"])).toBe(true);
-  expect(sameGrapes(["Merlot"], ["Malbec", "Merlot"])).toBe(false);
+describe("an edit of a wine's grapes", () => {
+  it("is nothing when the person changed nothing, also with a grape this version does not know", () => {
+    for (const [kept, text] of [
+      [["Merlot", "Malbec"], "Malbec, Merlot"],
+      [["Syrah"], "shiraz"],
+      [["Mourvedre"], "Mourvèdre"],
+      [["Merlot", "Nieuwe Druif"], "Merlot, Nieuwe Druif"],
+      [[], ""],
+    ] as const)
+      expect(grapesEdit(kept, text)).toEqual({ patch: null, held: [] });
+  });
+
+  it("names what was taken out apart from what is there", () => {
+    expect(grapesEdit(["Merlot", "Syrah"], "Merlot")).toEqual({
+      patch: { grapes: ["Merlot"], grapesRemoved: ["Syrah"] },
+      held: [],
+    });
+    expect(grapesEdit(["Merlot"], "Malbec").patch).toEqual({
+      grapes: ["Malbec"],
+      grapesRemoved: ["Merlot"],
+    });
+    expect(grapesEdit(["Merlot"], " ").patch).toEqual({ grapes: [], grapesRemoved: ["Merlot"] });
+    expect(grapesEdit(["Merlot"], "Merlot, Malbec").patch).toEqual({
+      grapes: ["Merlot", "Malbec"],
+    });
+  });
+
+  it("keeps a grape this version does not know, and takes it out when the person does", () => {
+    const kept = ["Merlot", "Nieuwe Druif"];
+    expect(grapesEdit(kept, "Merlot, Nieuwe Druif, Malbec").patch).toEqual({
+      grapes: ["Merlot", "Nieuwe Druif", "Malbec"],
+    });
+    expect(grapesEdit(kept, "Merlot").patch).toEqual({
+      grapes: ["Merlot"],
+      grapesRemoved: ["Nieuwe Druif"],
+    });
+  });
+
+  it("takes nothing out for a grape we do not know", () => {
+    expect(grapesEdit(["Merlot"], "Onbekend")).toEqual({ patch: null, held: ["Merlot"] });
+    expect(grapesEdit(["Merlot", "Syrah"], "Syrah, Malbec, Onbekend")).toEqual({
+      patch: { grapes: ["Merlot", "Syrah", "Malbec"] },
+      held: ["Merlot"],
+    });
+  });
+
+  it("is told under the field: a grape the wine has is never called unknown", () => {
+    expect(grapeNotes("Merlot, Nieuwe Druif, Onbekend", false, ["Nieuwe Druif"]).unknown).toEqual([
+      "Onbekend",
+    ]);
+  });
 });

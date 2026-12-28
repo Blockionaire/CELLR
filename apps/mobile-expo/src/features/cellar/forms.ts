@@ -1,6 +1,5 @@
 import {
-  readGrapes,
-  sameGrapes,
+  grapesEdit,
   SaveTastingSchema,
   scoreOfStars,
   starsOf,
@@ -51,10 +50,7 @@ export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
   if (form.countryCode !== (wine.countryCode ?? ""))
     patch.countryCode = form.countryCode === "" ? null : form.countryCode;
   if (form.appellation.trim() !== (wine.appellation ?? "")) patch.appellation = form.appellation;
-  if (form.grapes !== null) {
-    const { names } = readGrapes(form.grapes);
-    if (!sameGrapes(names, wine.grapes ?? [])) patch.grapes = names;
-  }
+  if (form.grapes !== null) Object.assign(patch, grapesEdit(wine.grapes ?? [], form.grapes).patch);
   if (Object.keys(patch).length === 0) return { ok: true, patch: null };
   const parsed = UpdateWineSchema.safeParse(patch);
   return parsed.success

@@ -1,6 +1,7 @@
 import {
   countryName,
   grapeNotes,
+  grapesEdit,
   namesToChoose,
   placeIssue,
   placeSentence,
@@ -375,19 +376,26 @@ export function GrapesField({
   t,
   tag,
   disabled = false,
+  kept = [],
 }: {
   value: string;
   onChange: (grapes: string) => void;
   t: Translate;
   tag?: ReactNode;
   disabled?: boolean;
+  /** An edit: the grapes the wine has. One taken out stays while another in the text is not known, and that is said. */
+  kept?: readonly string[] | undefined;
 }) {
   const [typing, setTyping] = useState(false);
-  const { renamed, unknown } = grapeNotes(value, typing);
+  const { renamed, unknown } = grapeNotes(value, typing, kept);
+  const held = typing ? [] : grapesEdit(kept, value).held;
   const notes = [
     ...renamed.map(({ written, name }) => t("addBottle.grapesSavedAs", { written, name })),
     ...(unknown.length > 0
       ? [t("addBottle.grapesUnknown", { names: unknown.join(", "), count: unknown.length })]
+      : []),
+    ...(held.length > 0
+      ? [t("addBottle.grapesHeld", { names: held.join(", "), count: held.length })]
       : []),
   ];
   return (

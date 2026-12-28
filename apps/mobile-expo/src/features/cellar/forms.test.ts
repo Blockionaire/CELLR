@@ -42,7 +42,17 @@ describe("Edit the wine", () => {
       ok: true,
       patch: { grapes: ["Syrah", "Grenache"] },
     });
-    expect(winePatch(syrah, { ...form, grapes: " " })).toEqual({ ok: true, patch: { grapes: [] } });
+    expect(winePatch(syrah, { ...form, grapes: " " })).toEqual({
+      ok: true,
+      patch: { grapes: [], grapesRemoved: ["Syrah"] },
+    });
+    // in the place of another, a grape we do not know takes nothing off the wine
+    expect(winePatch(syrah, { ...form, grapes: "Onbekend" })).toEqual({ ok: true, patch: null });
+    // an edit of something else says nothing about the grapes
+    expect(winePatch(syrah, { ...form, name: "Renamed" })).toEqual({
+      ok: true,
+      patch: { name: "Renamed" },
+    });
     expect(wineFormOf(wine).grapes).toBeNull();
   });
 

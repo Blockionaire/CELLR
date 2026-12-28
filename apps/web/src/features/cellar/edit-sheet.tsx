@@ -6,8 +6,7 @@ import { useId, useState, type FormEvent } from "react";
 import {
   countryName,
   ERROR_MESSAGES,
-  readGrapes,
-  sameGrapes,
+  grapesEdit,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
@@ -101,8 +100,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (country !== (wine.countryCode ?? ""))
       winePatch.countryCode = country === "" ? null : country;
     if (appellation.trim() !== (wine.appellation ?? "")) winePatch.appellation = appellation;
-    const { names } = readGrapes(grapes);
-    if (!sameGrapes(names, wine.grapes ?? [])) winePatch.grapes = names;
+    Object.assign(winePatch, grapesEdit(wine.grapes ?? [], grapes).patch);
 
     const purchasePatch = purchase.changes({ price, date, shop });
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
@@ -191,7 +189,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
           value={appellation}
           onChange={(e) => setAppellation(e.target.value)}
         />
-        <GrapesField value={grapes} onChange={setGrapes} />
+        <GrapesField value={grapes} onChange={setGrapes} kept={wine.grapes} />
       </section>
 
       {bottles.length > 0 && (

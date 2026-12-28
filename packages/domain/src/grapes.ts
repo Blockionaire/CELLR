@@ -305,18 +305,55 @@ export function grapesInput(text: string | undefined): { grapes?: string[] } {
 }
 
 /**
+ * One grape in the form `public.grapes.normalized_name` holds it, whatever accents, capitals or other name it is
+ * written with. A name we do not know keeps its own: the database may know a grape this version does not yet.
+ */
+export const grapeKey = (text: string): string =>
+  normalizeText(grapeNamed(text) ?? withoutShare(text));
+
+/**
  * What a form says under the grapes field: which ones are saved under another name, and which are not saved at all.
- * While the person is still `typing`, the last word is not finished: nothing is said about not knowing it yet.
+ * While the person is still `typing`, the last word is not finished: nothing is said about not knowing it yet. The
+ * wine's own grapes (`kept`) are saved already, also one this version does not know.
  */
 export function grapeNotes(
   text: string,
   typing: boolean,
+  kept: readonly string[] = [],
 ): Pick<GrapeReading, "renamed" | "unknown"> {
   const { renamed, unknown } = readGrapes(text);
   const last = typing ? splitGrapes(text).at(-1) : undefined;
-  return { renamed, unknown: unknown.filter((g) => g !== last) };
+  const own = new Set(kept.map(grapeKey));
+  return { renamed, unknown: unknown.filter((g) => g !== last && !own.has(grapeKey(g))) };
 }
 
-/** Whether two lists name the same grapes, whatever the order. */
-export const sameGrapes = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((g) => b.includes(g));
+export interface GrapesEdit {
+  /** What goes in the patch; null when the person changed nothing. */
+  patch: { grapes: string[]; grapesRemoved?: string[] } | null;
+  /** Taken out of the text, and kept all the same: another grape in it is one we do not know (yet). */
+  held: string[];
+}
+
+/**
+ * What an edit of a wine's grapes means: `kept` is what the wine had when the form opened, `text` what the field
+ * says now. `grapes` is the whole list, as a server from before `grapesRemoved` takes it; what goes is named apart,
+ * so that a grape this version cannot read is never taken for one the person took out. Nothing is taken out while the
+ * text holds a grape we do not know: put in the place of another, it would leave the wine with neither.
+ */
+export function grapesEdit(kept: readonly string[], text: string): GrapesEdit {
+  const { names, unknown } = readGrapes(text);
+  const own = new Set(kept.map(grapeKey));
+  const written = new Set([...names, ...unknown].map(grapeKey));
+  const gone = kept.filter((g) => !written.has(grapeKey(g)));
+  const added = names.filter((g) => !own.has(grapeKey(g)));
+  const held = unknown.some((g) => !own.has(grapeKey(g))) ? gone : [];
+  const removed = held.length > 0 ? [] : gone;
+  if (added.length === 0 && removed.length === 0) return { patch: null, held };
+  return {
+    patch: {
+      grapes: [...kept.filter((g) => !removed.includes(g)), ...added],
+      ...(removed.length > 0 ? { grapesRemoved: removed } : {}),
+    },
+    held,
+  };
+}

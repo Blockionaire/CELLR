@@ -116,6 +116,7 @@ export function EditSheet({
       />
       {form.grapes === null ? null : (
         <GrapesField
+          kept={wine.grapes}
           onChange={(grapes) => setForm((f) => ({ ...f, grapes }))}
           t={tAll}
           value={form.grapes}
