@@ -39,7 +39,12 @@ export interface Worth extends LeftOut {
   cents: number | null;
   /** How many bottles that is. */
   counted: number;
+  /** The value behind it is the household's own, not a looked-up one. Said only when it is so; never of a sum. */
+  own?: true;
 }
+
+/** The household's own value has no currency of its own; a looked-up one always does. */
+const isOwn = (value: KnownValue): boolean => (value.currency ?? null) === null;
 
 /** For each of these bottles of one vintage: whether the value of that vintage is a value of this very bottle. */
 export function valueFits(bottles: readonly WorthBottle[], own: boolean): boolean[] {
@@ -56,7 +61,7 @@ export function worthEach(
 ): Array<number | keyof LeftOut> {
   if (!value) return bottles.map(() => "unknown");
   const counts = countsIn(household, value.currency);
-  return valueFits(bottles, (value.currency ?? null) === null).map((fits) =>
+  return valueFits(bottles, isOwn(value)).map((fits) =>
     !fits ? "unknown" : counts ? value.valueCents : "otherCurrency",
   );
 }
@@ -68,6 +73,7 @@ export function worthOf(
   household: string,
 ): Worth {
   const worth: Worth = { cents: null, counted: 0, unknown: 0, otherCurrency: 0 };
+  if (value && isOwn(value)) worth.own = true;
   for (const each of worthEach(bottles, value, household)) {
     if (typeof each === "number") {
       worth.cents = (worth.cents ?? 0) + each;

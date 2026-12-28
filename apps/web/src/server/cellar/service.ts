@@ -38,6 +38,7 @@ import {
   type HomeView,
   type ImportOutcome,
   type HistoryView,
+  type ImageRef,
   type ImageSide,
   type ImportRequest,
   type ImportStatus,
@@ -66,12 +67,14 @@ import {
 } from "@cellr/domain";
 import type {
   ActiveHousehold,
+  BottleRow,
   CellarRepository,
   InventoryRow,
   NewBottle,
   PurchasePatch,
   StorageRow,
   TastingRow,
+  VintageRows,
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
 import { logError } from "@/server/log";
@@ -333,6 +336,73 @@ export function pricesOf(
     // As before for one currency (the household's once a price is known); amounts on the page are in it.
     currency: known.length > 0 ? currency : null,
     ...(uncounted.length > 0 ? { uncounted } : {}),
+  };
+}
+
+/**
+ * One vintage as its page shows it, from what was read. The one way to put it together: for its own route and for many
+ * at once (./pages.ts), so the two can never say something else. `asked`: an opened bottle to show whatever its age.
+ */
+export function toVintageDetail({
+  rows,
+  tastings,
+  backImage,
+  art,
+  favorite,
+  aiWindow,
+  currency,
+  userId,
+  now,
+  asked,
+}: {
+  rows: VintageRows;
+  tastings: readonly TastingRow[];
+  backImage: ImageRef | null;
+  art: BottleArtRef | null;
+  favorite: boolean;
+  aiWindow: { from: number; until: number } | null;
+  /** The household's. */
+  currency: string;
+  userId: string;
+  now: Date;
+  asked?: BottleRow | undefined;
+}): VintageDetail {
+  const inCellar = orderBottles(rows.bottles.filter((b) => b.status === "in_cellar"));
+  const allOpened = rows.bottles.filter((b) => b.status === "opened");
+  const opened = [...allOpened]
+    .sort((a, b) => (b.openedAt ?? "").localeCompare(a.openedAt ?? ""))
+    .slice(0, 12);
+  if (asked && !opened.some((b) => b.id === asked.id)) opened.push(asked);
+  const prices = [...inCellar, ...allOpened].flatMap((b) =>
+    b.priceCents === null ? [] : [b.priceCents],
+  );
+  return {
+    vintageId: rows.vintageId,
+    drink: toDrinkSummary(
+      {
+        type: rows.wine.type,
+        year: rows.year,
+        region: rows.wine.region,
+        appellation: rows.wine.appellation,
+        countryCode: rows.wine.countryCode,
+        name: rows.wine.name,
+        pricePerBottleCents: prices.length
+          ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)
+          : null,
+        aiWindow,
+      },
+      now,
+    ),
+    wine: { ...rows.wine, favorite },
+    year: rows.year,
+    image: rows.image,
+    art,
+    backImage,
+    bottles: inCellar,
+    opened,
+    tastings: tastings.map((t) => toTastingView(t, userId)),
+    // The mean counts only prices in the household's currency; each bottle still shows its own (money.ts).
+    ...pricesOf(inCellar, currency),
   };
 }
 
@@ -1030,50 +1100,25 @@ export function createCellarService(
       // A vintage you never owned a bottle of is not yours to look at, even if it is in the shared catalogue.
       if (!rows || rows.bottles.length === 0) throw new DomainError("NOT_FOUND");
       const art = (await artFor([rows.wine.id])).get(rows.wine.id) ?? null;
-      const inCellar = orderBottles(rows.bottles.filter((b) => b.status === "in_cellar"));
-      const opened = rows.bottles
-        .filter((b) => b.status === "opened")
-        .sort((a, b) => (b.openedAt ?? "").localeCompare(a.openedAt ?? ""))
-        .slice(0, 12);
       const asked = options.rate
         ? rows.bottles.find((b) => b.id === options.rate && b.status === "opened")
         : undefined;
-      if (asked && !opened.some((b) => b.id === asked.id)) opened.push(asked);
       if (asked && !tastings.some((t) => t.bottleId === asked.id && t.userId === userId)) {
         const own = await repo.getMyTasting(userId, asked.id);
         if (own && own.vintageId === rows.vintageId) tastings.push(own);
       }
-      const prices = [...inCellar, ...rows.bottles.filter((b) => b.status === "opened")].flatMap(
-        (b) => (b.priceCents === null ? [] : [b.priceCents]),
-      );
-      return {
-        vintageId: rows.vintageId,
-        drink: toDrinkSummary(
-          {
-            type: rows.wine.type,
-            year: rows.year,
-            region: rows.wine.region,
-            appellation: rows.wine.appellation,
-            countryCode: rows.wine.countryCode,
-            name: rows.wine.name,
-            pricePerBottleCents: prices.length
-              ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)
-              : null,
-            aiWindow: (await windows()).get(rows.vintageId) ?? null,
-          },
-          now(),
-        ),
-        wine: { ...rows.wine, favorite: favorites.includes(rows.wine.id) },
-        year: rows.year,
-        image: rows.image,
-        art,
+      return toVintageDetail({
+        rows,
+        tastings,
         backImage,
-        bottles: inCellar,
-        opened,
-        tastings: tastings.map((t) => toTastingView(t, userId)),
-        // The mean counts only prices in the household's currency; each bottle still shows its own (money.ts).
-        ...pricesOf(inCellar, currency),
-      };
+        art,
+        favorite: favorites.includes(rows.wine.id),
+        aiWindow: (await windows()).get(rows.vintageId) ?? null,
+        currency,
+        userId,
+        now: now(),
+        asked,
+      });
     },
 
     /**

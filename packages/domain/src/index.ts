@@ -31,6 +31,7 @@ export * from "./wine-label";
 export * from "./cellar-facts";
 export * from "./wishlist";
 export * from "./insights";
+export * from "./cellar-pages";
 export * from "./export";
 export * from "./label-crop";
 export * from "./cellar-figures";

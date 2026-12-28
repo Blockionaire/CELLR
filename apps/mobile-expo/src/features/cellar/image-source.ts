@@ -53,18 +53,29 @@ export const pictureHeaders = (token: PictureToken): Record<string, string> =>
         [CLIENT_PERSON_HEADER]: token.person,
       };
 
+/** Where a label photo is and what it is called in the picture cache. */
+const label = (base: string, imageId: string, size: "thumb" | "photo") => ({
+  uri: `${base}/api/v1/images/${encodeURIComponent(imageId)}?size=${size}`,
+  cacheKey: `image:${imageId}:${size}`,
+});
+/** The small one: what the saved cellar keeps on the phone (device/label-pictures.ts). */
+export const labelThumb = (base: string, imageId: string) => label(base, imageId, "thumb");
+
 export function pictureSource(
   wine: { image: ImageRef | null; art?: BottleArtRef | null },
   wanted: "thumb" | "photo",
   base: string,
   accessToken: PictureToken | null,
+  /** Which picture could not be shown (`tried`): without internet, one of the library gives way to the label photo. */
+  failed: string | null = null,
 ): PictureSource | null {
   if (!accessToken) return null;
   const headers = pictureHeaders(accessToken);
   // the small one is what the list has shown, so what the cache is likely to have
   const size = accessToken.saved ? "thumb" : wanted;
   const tried = accessToken.saved ? "saved:" : "";
-  if (wine.art)
+  const noArt = accessToken.saved && wine.image && failed === `saved:art:${wine.art?.id}`;
+  if (wine.art && !noArt)
     return {
       uri: `${base}${bottleArtUrl(wine.art.id)}`,
       headers,
@@ -73,14 +84,15 @@ export function pictureSource(
       blurColor: null,
       aspect: wine.art.height > 0 ? wine.art.width / wine.art.height : null,
     };
-  if (wine.image)
+  if (wine.image) {
+    const photo = label(base, wine.image.id, size);
     return {
-      uri: `${base}/api/v1/images/${encodeURIComponent(wine.image.id)}?size=${size}`,
+      ...photo,
       headers,
-      cacheKey: `image:${wine.image.id}:${size}`,
-      tried: `${tried}image:${wine.image.id}:${size}`,
+      tried: `${tried}${photo.cacheKey}`,
       blurColor: wine.image.blurColor,
       aspect: wine.image.width && wine.image.height ? wine.image.width / wine.image.height : null,
     };
+  }
   return null;
 }
