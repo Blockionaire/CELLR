@@ -1,5 +1,5 @@
 import { rack3d } from "@cellr/domain";
-import { bottleBox, type RackScene, type SceneBottle } from "./scene-model";
+import { bottleBox, type RackScene, type SceneBottle, type SceneGhost } from "./scene-model";
 
 /**
  * THE CAMERA AROUND A PLACE, in plain numbers: it looks at `target` (at first the middle of the front) from `distance`
@@ -311,6 +311,38 @@ export function hitAt(
   return { bottle: best, distance: nearest };
 }
 
+/**
+ * The empty spot (its ghost, scene-model.ts) a tap at (x, y) lands on, asked only when it lands on no bottle at all
+ * (`hitAt` null): a real bottle always wins, so the ghosts never make a bottle harder to take out. A board in front of
+ * it stops it as it stops a bottle.
+ */
+export function ghostHitAt(
+  scene: RackScene,
+  o: Orbit,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): { ghost: SceneGhost; distance: number } | null {
+  const { origin, dir } = rayThrough(o, x, y, width, height);
+  let best: SceneGhost | null = null;
+  let nearest = Infinity;
+  for (const g of scene.ghosts) {
+    const t = hitBox(origin, dir, bottleBox(g));
+    if (t !== null && t < nearest) {
+      nearest = t;
+      best = g;
+    }
+  }
+  if (!best) return null;
+  for (const board of scene.boards) {
+    if (board.material === "glow" || board.door) continue;
+    const t = hitBox(origin, dir, boardBox(board));
+    if (t !== null && t < nearest) return null;
+  }
+  return { ghost: best, distance: nearest };
+}
+
 /** The bottle a tap at (x, y) lands on (`hitAt`), or null. */
 export function pickBottle(
   scene: RackScene,
@@ -335,7 +367,8 @@ export const spotOnScreen = (distance: number, height: number): number =>
 /**
  * What a tap does: take out the bottle it lands on, when its spot is large enough on the screen to be sure which one
  * was meant; otherwise come closer first, to that bottle, so the next tap can be sure. When the camera is as close as
- * it may come, the bottle is taken out all the same.
+ * it may come, the bottle is taken out all the same. With `ghosts` (a bottle can be added here), a tap on no bottle
+ * that lands on an empty spot's ghost fills it (`fill`), under the same rule of coming closer first.
  */
 export function tapAt(
   scene: RackScene,
@@ -345,18 +378,25 @@ export function tapAt(
   width: number,
   height: number,
   l: Limits,
-): { take: SceneBottle } | { closer: Orbit } | null {
+  ghosts = false,
+): { take: SceneBottle } | { fill: SceneGhost } | { closer: Orbit } | null {
   const hit = hitAt(scene, o, x, y, width, height);
-  if (!hit) return null;
-  const spot = spotOnScreen(hit.distance, height);
-  if (spot >= MIN_SPOT) return { take: hit.bottle };
+  const ghost = !hit && ghosts ? ghostHitAt(scene, o, x, y, width, height) : null;
+  const found = hit
+    ? { at: hit.bottle.at, distance: hit.distance, done: { take: hit.bottle } }
+    : ghost
+      ? { at: ghost.ghost.at, distance: ghost.distance, done: { fill: ghost.ghost } }
+      : null;
+  if (!found) return null;
+  const spot = spotOnScreen(found.distance, height);
+  if (spot >= MIN_SPOT) return found.done;
   const closer = clampOrbit(
     {
       ...o,
       distance: o.distance * (spot / CLOSER_SPOT),
-      target: [hit.bottle.at[0], hit.bottle.at[1], 0],
+      target: [found.at[0], found.at[1], 0],
     },
     l,
   );
-  return closer.distance < o.distance - 1e-6 ? { closer } : { take: hit.bottle };
+  return closer.distance < o.distance - 1e-6 ? { closer } : found.done;
 }

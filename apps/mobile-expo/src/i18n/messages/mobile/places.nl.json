@@ -29,7 +29,8 @@
     "front": "Vooraanzicht",
     "nonVintage": "Zonder jaartal",
     "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de lijst.",
-    "noPlaces": "Voeg onder Plekken een koelkast, rek of kast toe en leg er flessen in; kom dan terug om hem in 3D te zien."
+    "noPlaces": "Voeg onder Plekken een koelkast, rek of kast toe en leg er flessen in; kom dan terug om hem in 3D te zien.",
+    "ghostHint": "De doorzichtige flessen zijn lege plekken: tik erop om er een fles neer te leggen."
   },
   "list": {
     "shelf": "Plank {row}",

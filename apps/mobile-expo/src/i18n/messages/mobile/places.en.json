@@ -29,7 +29,8 @@
     "front": "Front view",
     "nonVintage": "Non-vintage",
     "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
-    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D."
+    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D.",
+    "ghostHint": "The see-through bottles are empty spots: tap one to put a bottle there."
   },
   "list": {
     "shelf": "Shelf {row}",

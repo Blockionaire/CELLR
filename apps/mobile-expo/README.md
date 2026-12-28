@@ -148,9 +148,20 @@ are built, each described below, in English and Dutch. The other areas show what
 | Leave nothing behind        | On every sign-out, on a session that ends by itself and before another account is taken on: the scan in progress (with its pending add), every photo file the camera wrote, expo-image's caches and the in-memory cache of API answers, whose keys start with the person and the household.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `src/wipe.ts`, `src/scan/photo-files.ts`, `src/device/image-cache.ts`                                                                          |
 | Configuration problem       | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/config/env.ts`                                                                                                                            |
 
-Out of scope, on purpose: placing a bottle in 3D (placement is a flat grid of spots; the Cellar screen's 3D view,
-`src/features/places/rack3d/`, is for looking at a place and taking a bottle out), the back label during a scan, reading
-text on the phone and push notifications.
+Out of scope, on purpose: moving a bottle in 3D (the Cellar screen's 3D view, `src/features/places/rack3d/`, is for
+looking at a place, taking a bottle out and filling an empty spot, below), the back label during a scan, reading text on
+the phone and push notifications.
+
+- **An empty spot in 3D is a ghost bottle** (`rack3d/scene-model.ts` `ghosts`, `three-scene.ts`, `camera.ts` `tapAt`):
+  every empty spot of the place shows the website's quick-add placeholder, a see-through Bordeaux outline lying where a
+  bottle would, fainter the more of them there are, so the real bottles stay what the eye goes to. A tap on one opens the
+  same sheet as an empty spot in the racks (fill-spot-sheet.tsx), with the same rules for a spot taken meanwhile, a lost
+  answer and no connection; its ghost is lit in gold while the sheet is open, and a bottle put there fills in from that
+  gold into itself once the sheet has gone (at once under Reduce Motion). Without a connection there are no ghosts.
+  A tap that lands on a real bottle always takes the bottle out: a ghost is only looked for where no bottle is hit
+  (ghosts.test.ts walks the screen at four angles). One instanced mesh and one material for all of them, plus one small
+  mesh for the lit one: a 200-spot place costs one more draw call. A spot too small on the screen brings that part closer
+  first, as for a bottle. VoiceOver keeps the racks and the place's page as the way in.
 
 The boundaries are lint errors, not guidelines (`eslint.config.js`): only one file may import Supabase, only one the
 Keychain, only one the camera modules, only one reads the build-time configuration; AsyncStorage, the domain's
@@ -1464,6 +1475,15 @@ in), once in light and once in dark mode.
     list reads "Shelf 2, spot 5: free. Puts a bottle in this spot", or for a shelf with many "Shelf 2, spots 1 to 4: free.
     Puts a bottle in the first of these, spot 1", and says where the bottle went. The sheet at the
     largest text, on the smallest iPhone, light and dark, in Dutch. Drag a bottle over empty spots: no sheet opens.
+23. **Ghost bottles in 3D.** **Cellar** → 3D, a place with some bottles and some empty spots: every empty spot shows a
+    faint see-through bottle lying where a bottle would, and the real bottles stand out. The caption under the view says
+    what they are. Tap a ghost: it turns gold and the same sheet opens as in step 19. Place a bottle: the sheet goes and
+    the gold fills into the real bottle. Tap a real bottle right next to a ghost, from the front and turned: the bottle is
+    taken out every time. Close the sheet without choosing: the ghost goes back to pale.
+24. **Ghosts: big, offline, Reduce Motion.** An empty 20 by 10 place: the ghosts are fainter still, turning and pinching
+    stay smooth (also on the oldest iPhone at hand), and a tap on a far ghost brings that part closer first. Airplane mode
+    on: the ghosts go, a tap on an empty spot does nothing. Reduce Motion on: the bottle is there at once, without the
+    fill. Light and dark, Dutch, largest text: the caption reads in full.
 
 Write down per step: worked or not, and anything unexpected.
 

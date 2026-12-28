@@ -32,6 +32,7 @@ import {
   useText,
   type PlacesScope,
 } from "../places/hooks";
+import { useFillSpot } from "../places/fill-spot-sheet";
 import { byPlace, coolerOf } from "../places/templates";
 import { Rack3D } from "../places/rack3d/lazy-3d";
 import type { Pictures } from "../places/rack3d/rack-3d-view";
@@ -92,6 +93,8 @@ function Page({
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
+  // an empty spot's ghost bottle, tapped: the same sheet as in the Racks view (fill-spot-sheet.tsx); none offline
+  const { fill, sheet, asking } = useFillSpot(scope);
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
   // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
@@ -216,6 +219,8 @@ function Page({
             }
             onCard={showCard}
             onPlace={unit.free > 0 ? placeHere : undefined}
+            onFill={fill ? (spot) => fill(unit.id, { ...spot, bottle: null }) : undefined}
+            asking={asking?.unitId === unit.id ? asking : null}
             onTouching={setTouching}
             t={t}
             cooler={cooler}
@@ -260,6 +265,7 @@ function Page({
           {body}
         </View>
       </Animated.ScrollView>
+      {sheet}
     </GestureHandlerRootView>
   );
 }
