@@ -13,6 +13,7 @@ import {
   type StorageZone,
 } from "@cellr/domain";
 import { ApiError } from "../../api/client";
+import { readSmartPlaces } from "../../api/smart-places";
 import { rezone, setDimension, type PlaceDesign } from "./place-design";
 import { COOLER_TEMPLATES, type CoolerTemplate } from "./templates";
 
@@ -215,6 +216,16 @@ export function layoutOf(edit: FridgeEdit): StorageConfig {
     structure: { template: type, rows, cols, cellCapacity: edit.cellCapacity, zones },
     appearance: readAppearance(type, edit.appearance).appearance,
   };
+}
+
+/**
+ * Whether the fridge as the server answered after a save is what was sent (the website's `savedAsDrafted`). When it is
+ * not, somebody else's change landed right after it: this one was saved, but it is not how the fridge is now. An answer
+ * this version cannot read says nothing against the save.
+ */
+export function savedAsSent(edit: FridgeEdit, answer: SmartStorageUnitView): boolean {
+  const now = editOf(readSmartPlaces([answer])?.[0]);
+  return now === null || changesBetween(now.base, edit.draft).length === 0;
 }
 
 /** Why it cannot be saved, in the website's words (`builder.problems.*`); null when it can. */

@@ -46,6 +46,7 @@ import {
   problemOf,
   rebase,
   refusedAsStale,
+  savedAsSent,
   type ChangeKind,
   type Followed,
   type FridgeDraft,
@@ -213,6 +214,8 @@ function Form({
       saveLayout(scope.api, unit.id, layoutOf(edit), { ifMatch: edit.revision }),
     );
     if (result.status === "done") {
+      // somebody else's change landed right after it: the places were read again, and that is said above
+      if (!savedAsSent(edit, result.value)) return setRefused(true);
       AccessibilityInfo.announceForAccessibility(t("mobile.places.zones.saved"));
       setDone(true);
       return;
@@ -357,7 +360,9 @@ function Form({
             <Notice
               // after an attempt without an answer "nothing was saved" could be untrue
               message={t(
-                refused && !write.uncertain ? "builder.stale" : "errors.known.layoutStale",
+                refused && write.error && !write.uncertain
+                  ? "builder.stale"
+                  : "errors.known.layoutStale",
               )}
               note={
                 reloadError

@@ -227,7 +227,7 @@ server-only engines, anything from `apps/web` and `console` are refused.
 ### Places (WP6)
 
 The Places tab (`src/app/(tabs)/places/`, the list) and the screens over it (`src/app/places/`: a place, a new one, managing one and
-moving a bottle; thin route files, the screens and their logic in `src/features/places/`). Those four lie over the tabs, as a wine's page
+moving a bottle; thin route files, the screens and their logic in `src/features/places/`). Those, and a wine fridge's zones, lie over the tabs, as a wine's page
 does: a tab's own screen opened from a page over the tabs comes with a second set of tabs, and "back" then ends on Home.
 `src/test/navigation.test.ts` walks every way in through the router's own rules and refuses such a link.
 Everything is read from one answer, `GET /api/v1/racks` (key `racksKey`), so the list, a place's map and the picker
@@ -241,6 +241,7 @@ messages); what only the app says is in `mobile/places.*.json`.
 | `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. On the map a bottle is also held and dragged to another spot (below). |
 | `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                                                                                           |
 | `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                                                       |
+| `places/zones?id=`    | A wine fridge's type, shelves, temperature zones and what they are set to, as the website's Rack Builder changes them (`PUT /smart-cellar/storage/:id/layout` with `If-Match`). Reached from `places/edit`.                                                                                                                                                          |
 | `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot. With `?bottles=` several of one wine at once, chosen on its page.                                                                                                                                                                                   |
 
 - **Writes** (`features/places/writes.ts`, over the app's one write runner, `src/api/write-runner.ts`): one at a time (a second tap sends nothing), never resent by the app, and
@@ -255,6 +256,14 @@ messages); what only the app says is in `mobile/places.*.json`.
   the places are read again. Only the fields the person changed are sent, so a form left open puts nothing back, and
   a field they left alone follows the place when it is fetched again (`followPlace`); a field that an attempt without an answer may have saved is sent again. A place with a template keeps its kind and
   the sizes its template allows, in the server's words.
+- **A wine fridge's zones** (`zones-edit.ts`, after the website's `builder/draft.ts`): zones always split all shelves from top to
+  bottom, as many as the type allows, half degrees between the domain's limits, a setting and never a reading. A zone that
+  gets smaller or goes leaves its shelves, with the bottles on them, to the other zone; nothing is moved, and each zone says
+  how many bottles it has. Fewer shelves or a smaller fridge names the bottles in the way and turns saving off. Zones split
+  the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
+  for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
+  `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
+  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said.
 - **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
   it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
@@ -1458,6 +1467,11 @@ in), once in light and once in dark mode.
    move it, and save. On a place with bottles the
    delete button is off and says "There are still bottles in it…". On an empty place, **Delete this place**, confirm:
    back on the list, gone.
+   **Zones.** On a wine fridge, **Manage place**, **Temperature zones**: change the split, a purpose and a temperature; the
+   picture follows and each zone says how many bottles it has. Save: back, and Racks shows it; no bottle moved. Take a
+   zone away, **Undo**, and save. Give it fewer shelves than hold bottles: they are named and saving is off. Change the
+   zones on the web while the page is open with a change of your own, then save: "Someone changed this place"; keep your
+   changes, check and save. In **Manage place** its shelves are off, with where to change them. In airplane mode saving is off.
 9. **Not the owner.** Sign in as C (the member), try to delete an empty place: "Only the household's owner can delete
    a place." and the place stays.
 10. **VoiceOver.** With VoiceOver on, open a place: it opens as the list. Each spot reads like "Shelf 2, spot 5:

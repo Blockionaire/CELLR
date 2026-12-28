@@ -23,6 +23,7 @@ import {
   problemOf,
   rebase,
   refusedAsStale,
+  savedAsSent,
   setShelves,
   type FridgeDraft,
   type FridgeEdit,
@@ -199,6 +200,12 @@ describe("somebody else changed the fridge", () => {
     expect(news).toBe(false);
     expect(edit.revision).toBe(V2);
     expect(isChanged(edit)).toBe(false);
+  });
+
+  it("a change that lands right after a save is noticed in the save's own answer", () => {
+    expect(savedAsSent(mine, view({ revision: V2, zones: mine.draft.design.zones }))).toBe(true);
+    expect(savedAsSent(mine, theirs)).toBe(false);
+    expect(savedAsSent(mine, null as never)).toBe(true);
   });
 
   it("each part follows whoever changed it; where both did, the person's stays", () => {

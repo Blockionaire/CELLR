@@ -175,7 +175,9 @@ three coolers with a live preview (`place-design.ts`, `place-preview.tsx`): shel
 temperatures within the template's own limits, saved as the place and then its design
 (`PUT /smart-cellar/storage/:id/layout`) where `GET /smart-cellar` says designs are saved, and made plain, said
 before saving, where it does not or that could not be checked (with a way to check again). Its look (material, colour, light, door) is the template's default for now: the
-website changes it. Still to come: changing a cooler's zones and temperatures in the app, after it was made.
+website changes it. Which cooler it is, its shelves, its zones and what they are set to are changed after it was made too,
+from "Manage place" (`zones-edit.ts`, `zones-screen.tsx`): the Rack Builder's rules and warnings, saved against the version
+they were read in.
 
 The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none
 leaves a bottle behind; each ends within the flight's own limits):
