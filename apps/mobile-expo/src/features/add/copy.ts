@@ -1,4 +1,4 @@
-import { formatVintage, type AddBottlesResult, type ScanResult } from "@cellr/domain";
+import { formatVintage, shareWord, type AddBottlesResult, type ScanResult } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import type { StartResult } from "../../scan/flow";
 import { PermissionDeniedError } from "../../scan/flow";
@@ -49,8 +49,10 @@ export function addErrorText(
 }
 
 /** Why a photo could not be read (ScanResult.reason), as the web says it: the photo itself was kept either way. */
-export const unreadText = (t: Translate, reason: ScanResult["reason"]): string =>
-  t(`scan.unread.${reason ?? "ai-down"}`);
+export const unreadText = (
+  t: Translate,
+  { reason, share }: Pick<ScanResult, "reason" | "share">,
+): string => t(`scan.unread.${reason ?? "ai-down"}`, { share: shareWord(share) });
 
 /** What `start` did, when it says anything: the photo could not be taken, or a scan is still unfinished. */
 export function startNotice(t: Translate, result: StartResult): string | null {

@@ -43,9 +43,10 @@ All of this can be done, and checked, while CELLR is still invite-only.
       stranger who calls Supabase directly. Raise one only when Supabase's Auth log shows `429` for real people on the
       web, in small steps, and preferably with the robot check on. Write the old value down.
 - [ ] **Supabase → Authentication → Emails:** the minimum interval per user is still 30 seconds or more.
-- [ ] **Migration 0092 is applied, and its clean-up job has run** (`docs/MIGRATIONS.md` §2m, the stop condition), staging first, with the
-      owner's yes. The job can be missing with only a warning: **sign-up stays closed until it is right on both databases.** Until then the app
-      counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
+- [ ] **Migration 0092 is applied and its clean-up job has run on both databases, before the app that uses it was deployed**
+      (`docs/MIGRATIONS.md` §2m, the gate of step 2), staging first, with the owner's yes. The job can be missing with only a
+      warning. **On the day itself the gate is asked again, on staging and on production; anything but `t` twice: sign-up stays
+      closed.** Without 0092 the app counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
 - [ ] **One rate limit in Vercel's firewall** (optional since 0092): paths that start with `/api/v1/auth/otp`, counted per
       IP address, for example 100 requests in 10 minutes, then refuse. CELLR counts these itself now, more finely (section
       4); the rule only keeps a flood away from the server. It does **not** stop anyone who calls Supabase directly. The free
@@ -54,10 +55,11 @@ All of this can be done, and checked, while CELLR is still invite-only.
       requests a month. Try signing in afterwards.
 - [ ] **AI budget.** `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` are set in Production. **Without them nothing
       limits the total.** `/admin/ai` shows them. OpenAI's own monthly limit is set as well.
-- [ ] **AI limit per person.** `AI_BUDGET_PERSON_DAILY_USD` in Production: the owner decides the amount. Suggested: `2`.
-      A wine profile costs about 1 to 2 cents and a label a twentieth of a cent (`docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`
-      §9 and §11), so that is roughly 100 new wines in one day for one person, and a day like that is rare. The total
-      per day should be several times higher, or a few busy people still use it up. Unset: no limit per person.
+- [ ] **AI limits per person.** Three amounts in Production; the owner decides them: `AI_BUDGET_PERSON_DAILY_USD`,
+      `AI_BUDGET_PERSON_MONTHLY_USD` and `AI_BUDGET_PERSON_START_USD` (used first, once per account: enough to add a whole
+      cellar; section 4). The total per day should be well above one person's start, or a few people who fill their cellar on
+      the same day use it up for everybody. With neither a day nor a month set there is no limit per person, and the start
+      means nothing.
 - [ ] **Supabase spend cap** is on, or the owner has decided what storage and traffic may cost (gap 4).
 - [ ] **Vercel plan.** The free plan is for personal, non-commercial use (`docs/TOOLS.md`). The owner decides before
       the launch.
@@ -122,7 +124,7 @@ Read from the code on 2026-12-24. Hosted settings are not visible from the repos
 | AI per person per hour           | 200 labels (the purchase check's label reading counts as one), 40 wine profiles, 30 value estimates, 60 Sommelier questions                                                                | `server/ratelimit/service.ts`                  |
 | Without AI, per person per hour  | 120 purchase check comparisons, 300 answers of the Sommelier's own engines                                                                                                                 | `server/ratelimit/service.ts`                  |
 | AI in total                      | dollars per UTC day and month, held before each call. **No limit while unset**                                                                                                             | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` |
-| AI per person                    | dollars per UTC day, inside the total. **No limit while unset**                                                                                                                            | `AI_BUDGET_PERSON_DAILY_USD`, migration 0092   |
+| AI per person                    | dollars per UTC day and month, inside the total, after an amount to start with. **No limit while unset**                                                                                   | `AI_BUDGET_PERSON_…`, migration 0092           |
 | AI without a yes                 | nothing goes to the AI before the person allowed it                                                                                                                                        | `server/ai/consent.ts`                         |
 | Photos per person per hour       | 500 uploads                                                                                                                                                                                | `server/ratelimit/service.ts`                  |
 | Households per person per hour   | 5 new, 20 invitations, 10 tries at an invitation code (48 random bits)                                                                                                                     | migrations 0002 and 0085                       |
@@ -155,6 +157,12 @@ hundred addresses make it about 4%. The robot check does not help here: `/verify
 these chances a hundred times smaller, which would settle both. Supabase can send 6 to 10 digits, with one setting for the
 web and the app. CELLR sends six today and already accepts 6 to 8, on the web and in the app (#371). What is left: every version of the app in
 use accepts eight, one line in `packages/domain/src/auth.ts` (`SIGN_IN_CODE.sent`) and in `supabase/config.toml`, and then the setting.
+
+**AI per person.** Somebody first uses their start, once; until it is used up neither the day nor the month counts. After
+that both do. Tasks other than reading a label stop at four fifths of the day and the month, so scanning is the last thing
+to stop. The person reads that their AI for today or for this month is used up and when it works again, in both languages;
+everything without AI goes on. The total holds at all times, also during a start. What a deleted account had used stays in
+the total, as one amount per day and task that names nobody. The rules: `docs/METRICS.md`, "Platform AI budget".
 
 **What does not pass our server, and so is not counted:** every code the iPhone app asks for or tries, and every call a
 script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names no address, only the address counts.
@@ -204,8 +212,19 @@ applied), and the age question on the web. Size: S is up to a day, M a few days.
    photo is saved (one migration), refuse above a generous total (for example 5 GB, some thousands of photos) with a
    plain sentence on the web and in the app, and show the largest on `/admin`. The owner decides the total. Until then:
    Supabase's spend cap.
-5. **Several accounts, several shares.** Somebody who makes ten accounts has ten times the limits per person. The totals
-   (the AI budget, the e-mails per hour) still hold. The robot check makes it more work; nothing prevents it.
+5. **Several accounts, several shares.** Somebody who makes ten accounts has ten times the limits per person, and ten times
+   the start. So has somebody who deletes their account and makes it again: the account is new, and nothing is kept that could
+   say otherwise. What limits it: every new account takes a code by e-mail and, once it is on, the robot check; the totals
+   (the AI budget, the e-mails per hour) hold, also over accounts that were deleted; and `/admin` shows what deleted accounts
+   used this month, so that it is seen. Without personal data nothing more is possible than making it smaller:
+   - a start in steps (a part at once, the rest after the first week, say): a new account is then worth less. **S**, no
+     migration; it slows down somebody who adds a whole cellar on the first day;
+   - a lower start, or a total per day that leaves room for fewer of them.
+
+   To refuse the second start itself, CELLR would have to recognise the address: a scrambled form of it, kept for a while
+   after the deletion (a month, say) and used for nothing else. That **is** personal data, needs a sentence in the privacy
+   policy and a migration, and does not stop a second address. **S to M.** Not built: the owner decides.
+
 6. **Nobody is told when the page is not open.** The warnings are on `/admin` only. A message by e-mail or push is **S to M**,
    and asks which channel the owner wants.
 

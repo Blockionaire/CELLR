@@ -458,6 +458,8 @@
       "lastOwner": "Je bent de laatste eigenaar en er zijn nog anderen. Haal hen eerst weg, of verwijder het huishouden.",
       "noPrice": "Er is geen prijs met een betrouwbare bron gevonden.",
       "beingAsked": "Dit wordt al opgezocht. Kijk over een minuut nog eens.",
+      "aiShareDay": "Je AI voor vandaag is op. Morgenochtend werkt het weer.",
+      "aiShareMonth": "Je AI voor deze maand is op. Op de 1e van de volgende maand werkt het weer.",
       "importUneven": "De import klopte niet helemaal en is daarom teruggedraaid.",
       "notAllowed": "Dat mag niet.",
       "notReady": "Dit onderdeel is nog niet helemaal klaar. Probeer het later opnieuw.",
@@ -1596,7 +1598,7 @@
       "ai-down": "We konden dit etiket nu niet lezen. Je foto is bewaard: vul de wijn hieronder in, of probeer een andere foto.",
       "limit": "Je hebt veel gescand in korte tijd. Je foto is bewaard: vul de wijn hieronder in.",
       "not-a-label": "Dit lijkt geen wijnetiket. Probeer een andere foto, of vul de wijn hieronder in.",
-      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
+      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in. {share, select, day {Je AI voor vandaag is op. Morgenochtend werkt het weer.} month {Je AI voor deze maand is op. Op de 1e van de volgende maand werkt het weer.} other {Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.}}",
       "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Je foto is bewaard: vul de wijn hieronder in, of geef toestemming."
     },
     "unreadTitle": "Vul het zelf in",
@@ -1621,7 +1623,7 @@
         "done": "Toegevoegd"
       },
       "photoN": "Foto {n}",
-      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
+      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend. {share, select, day {Je AI voor vandaag is op. Morgenochtend werkt het weer.} month {Je AI voor deze maand is op. Op de 1e van de volgende maand werkt het weer.} other {Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.}}",
       "resume": "{count, plural, one {Nu lezen} other {Alle # nu lezen}}",
       "pausedHint": "Wacht tot je verdergaat",
       "notSent": "Nog niet gelezen",

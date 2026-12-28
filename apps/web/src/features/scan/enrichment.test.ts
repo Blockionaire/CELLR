@@ -222,6 +222,14 @@ describe("stopping by itself", () => {
     expect(w.paid()).toEqual(["paid 1", "paid 2"]);
   });
 
+  it("the person's own share of the AI used up stops it at the first wine, and says for how long", async () => {
+    const w = world({ paid: { 2: { kind: "share-used", share: "month" } } });
+    await w.queue.sync(wines(1, 2, 3));
+    expect(w.paid()).toEqual(["paid 1", "paid 2"]);
+    expect(w.states()).toEqual(["available", "failed", "pending"]);
+    expect(w.queue.getView()).toMatchObject({ halt: "share-month", phase: null });
+  });
+
   it("goes on after the limit only when the person asks, checking for free first", async () => {
     const w = world({ paid: { 2: [{ kind: "failed", reason: "limit" }, { kind: "available" }] } });
     await w.queue.sync(wines(1, 2, 3));

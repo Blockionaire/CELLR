@@ -4,6 +4,7 @@ import {
   parseAdminRange,
   type RecognitionPathsSummary,
 } from "@cellr/domain";
+import { personLimitText } from "../_watch";
 import { adminAi, adminRateLimits, getAdminSession } from "@/server/admin/service";
 import {
   DayBars,
@@ -294,12 +295,12 @@ export default async function AdminAiPage({
                 <BudgetKpi label="Today" use={budget.day} />
                 <BudgetKpi label="This month" use={budget.month} />
                 <Kpi
-                  label={`One person, today: ${data.person.limit === null ? "no limit set" : `limit ${usd(data.person.limit)}`}`}
+                  label="One person, today"
                   value={usd(data.person.most)}
                   hint={
                     data.person.most === null
                       ? "Unknown: needs 20270111000092_open_signup_guards.sql"
-                      : "The most one person used today, never who"
+                      : `The most one person used today, never who. Per person: ${personLimitText(data.person.limits)}`
                   }
                 />
                 <Kpi label="Outstanding holds" value={num(budget.openHolds)} hint="This month" />

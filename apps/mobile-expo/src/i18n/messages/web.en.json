@@ -458,6 +458,8 @@
       "lastOwner": "You're the last owner, and others are still here. Remove them first, or delete the household.",
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
+      "aiShareDay": "You've used up your AI for today. It works again tomorrow morning.",
+      "aiShareMonth": "You've used up your AI for this month. It works again on the 1st of next month.",
       "importUneven": "The import came out uneven, so it was taken back.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
@@ -1596,7 +1598,7 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. If you've used the AI a lot today, it's back tomorrow.",
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
@@ -1621,7 +1623,7 @@
         "done": "Added"
       },
       "photoN": "Photo {n}",
-      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. If you've used the AI a lot today, it's back tomorrow.",
+      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "resume": "Read {count, plural, one {it} other {them}} now",
       "pausedHint": "Waiting until you resume",
       "notSent": "Not read yet",

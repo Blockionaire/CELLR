@@ -561,7 +561,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. /admin counts them. AI is limited per person per hour in calls, for everybody together in money per day and month and, with migration 0092, per person in money per UTC day (AI_BUDGET_PERSON_DAILY_USD, ai_budget_hold_for, migration 0092). That limit does nothing while the variable is unset or the migration is not applied (whether the hosted deployment has them is not visible here), and somebody with several accounts has several shares: then a few accounts can still spend the day's budget, after which everybody gets the no-AI path until the next UTC day. docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. /admin counts them. AI is limited per person per hour in calls, for everybody together in money per day and month and, with migration 0092, per person in money per UTC day and month after a start (AI_BUDGET_PERSON_DAILY_USD, AI_BUDGET_PERSON_MONTHLY_USD, AI_BUDGET_PERSON_START_USD, ai_budget_hold_for). Those limits do nothing while the variables are unset or the migration is not applied (whether the hosted deployment has them is not visible here), and somebody with several accounts, or who deletes an account and makes it again, has several shares and several starts (the total still counts what deleted accounts used, and /admin shows it): then a few accounts can still spend the day's budget, after which everybody gets the no-AI path until the next UTC day. docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1176,7 +1176,7 @@ const components = [
     status: "implemented",
     summary: "Model per task, strict JSON, consent, budget, fallback, pricing",
     responsibility:
-      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). The provider cannot be built without that check; only the evaluations of fixtures (scripts/, the opt-in live test) use a separate, plainly named construction without a person (server/ai/evaluation.ts), which no code of the app may import. Then it picks the model per task, enforces a strict JSON schema, holds room in the person's own daily share and in the platform budget before a call (one database step, one lock; the person's share only when AI_BUDGET_PERSON_DAILY_USD is set), prices usage and falls back where configured.",
+      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). The provider cannot be built without that check; only the evaluations of fixtures (scripts/, the opt-in live test) use a separate, plainly named construction without a person (server/ai/evaluation.ts), which no code of the app may import. Then it picks the model per task, enforces a strict JSON schema, holds room in the person's own share and in the platform budget before a call (one database step, one lock). The person's share is an amount per UTC day and per UTC month (AI_BUDGET_PERSON_DAILY_USD, AI_BUDGET_PERSON_MONTHLY_USD; none while both are unset), after an amount used first, once per account (AI_BUDGET_PERSON_START_USD); tasks other than reading a label stop at four fifths of it, and a refusal says whether the day or the month is used up. It also prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
     outputs: [
       "Structured result + usage",
@@ -1191,6 +1191,8 @@ const components = [
       "AI_BUDGET_DAILY_USD",
       "AI_BUDGET_MONTHLY_USD",
       "AI_BUDGET_PERSON_DAILY_USD",
+      "AI_BUDGET_PERSON_MONTHLY_USD",
+      "AI_BUDGET_PERSON_START_USD",
     ],
     sources: [
       W + "server/ai/index.ts",
@@ -1622,10 +1624,10 @@ const components = [
     status: "implemented",
     summary: "AI usage and budget holds, events, feedback, push",
     responsibility:
-      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices.",
+      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices. What deleted accounts had used of the AI is in private.ai_spend_deleted (migration 0092, outside the generated types): one amount per UTC day and task, filled by a trigger when usage rows are deleted, read by the budget and /admin only through functions of the service role; no person, household or call.",
     inputs: [],
     outputs: [],
-    sources: ["docs/METRICS.md"],
+    sources: ["docs/METRICS.md", M + "20270111000092_open_signup_guards.sql"],
     tables: [
       "ai_budget_holds",
       "ai_usage",

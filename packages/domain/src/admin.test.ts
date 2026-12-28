@@ -359,6 +359,7 @@ describe("watching an open sign-up", () => {
     refused_24h: 0,
     code_address_hour: 0,
     ai_person_day: 0,
+    ai_deleted_month: 0,
   };
   const budget = (day: number, limit: number | null = 100) => ({
     day: { recorded: day, held: 0, total: day, limit, share: limit === null ? null : day / limit },

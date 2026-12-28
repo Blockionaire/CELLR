@@ -1138,64 +1138,91 @@ With `canceling statement due to lock timeout` `beta_feedback` was busy, the onl
 
 **0084** (the postponed Sommelier) needs a version above `20270107000088`.
 
-## 2m. Release 0092 (protections for an open sign-up): after 0088-0091, before sign-up opens
+## 2m. Release 0092 (protections for an open sign-up): after 0088-0091; the migration and a run of its job first, then the app
 
-`20270111000092_open_signup_guards.sql` only adds: two private tables of counts and salts (`private.sign_in_uses`,
-`private.sign_in_salts`), one nullable column with an index (`ai_budget_holds.user_id`), four functions for the service
-role only (`sign_in_budget`, `ai_budget_hold_for`, `admin_sign_up_watch`, `sign_in_purge`), two in `private`, and an
-hourly pg_cron job (`sign-in-counts-purge`). No existing function or right changes and no row is changed.
+**What it does.** `20270111000092_open_signup_guards.sql` adds three private tables (`private.sign_in_uses` and
+`private.sign_in_salts`: counts and salts; `private.ai_spend_deleted`: one amount per UTC day and AI task), one nullable
+column with an index (`ai_budget_holds.user_id`), a trigger on `ai_usage`, four functions for the service role only
+(`sign_in_budget`, `ai_budget_hold_for`, `admin_sign_up_watch`, `sign_in_purge`), three in `private`, and an hourly
+pg_cron job (`sign-in-counts-purge`). It **replaces two functions** with the same name, arguments, kind of answer and rights:
 
-**The app works on both sides of it.** The server from before never calls these functions. The server of the pull request
-works without 0092, with less protection: sign-in codes are not counted, a limit per person is not applied (only the
-total holds), `/admin` says that the numbers need this file, and System › Health misses the new job. So there is no
-hurry, and no order between the app and the migration. **It has to be in before sign-up opens, and its clean-up job has to have run**
-(`OPEN-SIGNUP.md` §2; the stop condition below).
+- `ai_budget_hold` (0017), the budget for everybody. It also counts what deleted accounts had used, and reads everything it
+  counts in one statement, so a call that is being settled at that moment is never missed;
+- `admin_budget_status` (0018), the same total on `/admin`.
+
+No row is changed. What accounts deleted before 0092 had used is gone and does not come back: in the month it is applied the
+total can still be too low by that much.
+
+**The server from before** keeps working on both sides of it: it never calls the new functions, and the replaced ones answer
+as before, more completely.
+
+**The order: the migration, then a run of its clean-up job, and only then the app, on each database.** From its first
+request the new server writes a count and a salt for every sign-in code. Only the hourly job deletes them, and the privacy
+policy says "about a day". So the job is proved first, on staging and on production, and the pull request is merged after
+that. (The new server does run without 0092: it then counts nothing, and applies no limit per person. That is for a
+rollback, not an order to choose.) Previews use staging, so the same holds there: no new push to the branch between step 1
+on staging and the gate of step 2 on staging.
 
 **Order of the versions.** 0088-0091 are other people's work and come first: `db push` refuses a version older than the
 newest applied one. 0092 depends on nothing in them. If one of them is dropped, 0092 can go without it; if one still has
 to come after 0092 is applied, it gets a new, later version (§1). Never `--include-all`.
 
-**Before you start.** The owner has said yes to applying this file; the pull request is approved; a recent production
-backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows, on each target, the last
-of 0088-0091 that goes before it as the last version applied remotely. **Anything else: stop**, and compare with §5.
+**Before you start.** The owner has said yes to applying this file; the pull request is approved, its checks are green and
+it has no conflict with `main`; a recent production backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration
+list --linked` shows, on each target, the last of 0088-0091 that goes before it as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
 
-**The branch must first contain 0088 to 0091 from `main`, before any push to a database.** Merge `main` into the pull request's branch once they are
-merged, and look: `ls supabase/migrations` shows the files of 0088, 0089, 0090 and 0091 (those that are released) before
-`20270111000092`. Then generate the database types again (`pnpm db:types`), commit them, and wait for green checks on that
-head. Push from a checkout of exactly that head. Without those files the history of the database and the checkout differ, `db push`
-stops, and `pnpm db:types:check` compares with types that miss their tables and functions. **Never answer that with
-`migration repair`.**
+**The branch must first contain 0088 to 0091 from `main`, before any push to a database.** Merge `main` into the pull
+request's branch once they are merged, and look: `ls supabase/migrations` shows the files of 0088, 0089, 0090 and 0091
+(those that are released) before `20270111000092`. Then generate the database types again (`pnpm db:types`), commit them,
+and wait for green checks on that head. Push from a checkout of exactly that head. Without those files the history of the
+database and the checkout differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and
+functions. **Never answer that with `migration repair`.**
 
 **Step 1. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run
 --skip-vault` (exactly `20270111000092_open_signup_guards.sql`), `db push --linked --skip-vault`, `migration list` again
 and `pnpm db:types:check`. Then, read-only:
 
 ```sql
--- two rows, both true
+-- three rows, all true
 select relname, relrowsecurity from pg_class
- where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass);
--- four rows, each t, f, f
+ where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass, 'private.ai_spend_deleted'::regclass);
+-- six rows, each t, f, f
 select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as server,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute')          as visitor
   from pg_proc p where p.pronamespace = 'public'::regnamespace
-   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'admin_sign_up_watch', 'sign_in_purge');
+   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'admin_sign_up_watch', 'sign_in_purge',
+                     'ai_budget_hold', 'admin_budget_status');
+-- one row: ai_usage_deleted, O (on)
+select tgname, tgenabled from pg_trigger where tgrelid = 'public.ai_usage'::regclass and not tgisinternal;
 ```
 
-**The clean-up job is really there and runs. If not: STOP, sign-up does not open.** The migration only warns when it cannot schedule
-the job, and still counts as applied. Without the job nothing deletes the counts, and the privacy policy's "about a day" is not true.
-**On each of the two databases,** read-only, the second query after the first 12 minutes past the hour:
+**Step 2. The gate: the clean-up job has run, on both databases. If not: STOP. The app is not deployed.** The migration only
+warns when it cannot schedule the job, and still counts as applied. **On each of the two databases,** read-only, after the
+first 12 minutes past the hour since step 1:
 
 ```sql
 -- exactly one row: '12 * * * *', active = true, command 'select public.sign_in_purge()'
-select jobid, username, schedule, active, command from cron.job where jobname = 'sign-in-counts-purge';
--- its last runs: the newest one 'succeeded', not more than about an hour ago
-select d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid)
- where j.jobname = 'sign-in-counts-purge' order by d.start_time desc limit 3;
+select jobid, username, schedule, active, command, database from cron.job where jobname = 'sign-in-counts-purge';
+-- its last runs, newest first, each with the command and database it ran (a job whose command was corrected keeps its history)
+select d.runid, d.status, d.start_time, d.command, d.database, d.return_message
+  from cron.job_run_details d join cron.job j using (jobid)
+ where j.jobname = 'sign-in-counts-purge' order by d.runid desc limit 3;
+-- the gate, t or f: one job, active, and its newest run succeeded, not more than about an hour ago, with this command here
+select (select count(*) = 1 and bool_and(j.active and j.schedule = '12 * * * *'
+                                         and j.command = 'select public.sign_in_purge()' and j.database = current_database())
+          from cron.job j where j.jobname = 'sign-in-counts-purge')
+   and coalesce((
+    select d.status = 'succeeded' and d.start_time > now() - interval '70 minutes'
+           and d.command = 'select public.sign_in_purge()' and d.database = current_database()
+      from cron.job_run_details d join cron.job j using (jobid)
+     where j.jobname = 'sign-in-counts-purge' order by d.runid desc limit 1), false) as ready;
 ```
 
-**Open sign-up stays off** (the sign-up list keeps its rows, `OPEN-SIGNUP.md` §3) **until both queries are right on staging and on
-production.** Look once more on the day itself.
+Only `t` passes. A success matched by the job alone is not enough: a run from before its command was corrected, or in another
+database, says nothing about the job as it is now. "Newest" is the highest `runid`: a run without a start time sorts first
+under `start_time desc`.
 
 **When the job is missing, there twice, inactive or failing.** With the owner's go for that database:
 
@@ -1220,22 +1247,30 @@ production.** Look once more on the day itself.
 - no run yet: wait until 12 minutes past the hour, and look again;
 - the newest run `failed`: read `return_message`, and fix the cause first.
 
-Then both queries again. If pg_cron cannot be used on a database at all, sign-up does not open: another hourly schedule comes first, in a
-pull request of its own.
+**After any repair here** (the job scheduled, switched on, its schedule, command or database changed, a second one removed,
+the cause of a failure fixed): wait for a run of the job as it now is, and go on only when the gate answers `t` for that run,
+its `start_time` after the repair. An older success under the same `jobid` does not count.
 
-**Step 2. Check, once the app is there too.** `/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web:
-the number of codes goes up by one. Six codes for one address within a quarter of an hour (30 seconds apart): the sixth
-is refused with a sentence that says how long to wait. An hour later System › Health shows the job as `succeeded`.
+If pg_cron cannot be used on a database at all, the app is not deployed and sign-up does not open: another hourly schedule
+comes first, in a pull request of its own.
 
-**Step 3. The limit per person** is off until `AI_BUDGET_PERSON_DAILY_USD` is set in Vercel (`SETUP.md`) and the app is
-redeployed. The owner decides the amount.
+**Step 3. Merge the pull request** (Vercel deploys it), with the gate `t` on both databases within the last hour. Then look:
+`/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web: the number of codes goes up by one. Six codes
+for one address within a quarter of an hour (30 seconds apart): the sixth is refused with a sentence that says how long to
+wait. An hour later System › Health shows the job as `succeeded`, and the gate still answers `t`.
 
-**Rolling the app back** is safe and needs no step; the migration stays. **Too strict after all?** The numbers are in
-`sign_in_budget`: a later migration replaces it. At once, without one: `delete from private.sign_in_uses;` gives everybody
-a fresh start.
+**Step 4. The limits per person** are off until `AI_BUDGET_PERSON_DAILY_USD` or `AI_BUDGET_PERSON_MONTHLY_USD` is set in Vercel
+(`SETUP.md`) and the app is redeployed; `AI_BUDGET_PERSON_START_USD` sets what a person uses first. The owner decides the
+amounts. What somebody used before 0092 counts towards their start.
+
+**On the day sign-up opens** the gate is asked once more, on both databases (`OPEN-SIGNUP.md` §2).
+
+**Rolling the app back** is safe and needs no step; the migration stays, and the job goes on. **Too strict after all?** The
+numbers for codes are in `sign_in_budget`: a later migration replaces it. At once, without one: `delete from
+private.sign_in_uses;` gives everybody a fresh start.
 
 **If step 1 aborts.** The file goes in one transaction with its history row: nothing of it is applied. With `canceling
-statement due to lock timeout` `ai_budget_holds` or `auth.users` was busy: rerun at a quieter moment.
+statement due to lock timeout` `ai_budget_holds`, `ai_usage` or `auth.users` was busy: rerun at a quieter moment.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

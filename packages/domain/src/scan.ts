@@ -7,6 +7,7 @@ import {
   type WineType,
 } from "./cellar";
 import type { BottleArtRef } from "./bottle-library";
+import type { AiSharePeriod } from "./ai-share";
 import type { RateLimitInfo } from "./errors";
 import type { ImageRef } from "./image";
 import type { Quad } from "./label-crop";
@@ -395,7 +396,7 @@ export interface ScanResult {
   matches: LabelMatch[];
   /**
    * Why there is no reading, when `outcome` is `unread`. "limit": this household's scan limit; "budget": the
-   * platform's AI budget is spent. Both mean: send no more photos for now (the photo itself is kept). "consent": the
+   * platform's AI budget is spent, or this person's share of it (`share`). Both mean: send no more photos for now (the photo itself is kept). "consent": the
    * person has not agreed (or no longer agrees) to send label photos to the AI (./ai-consent, purpose `wine`); nothing
    * was sent, the photo is kept, and no more photos are sent until they agree.
    */
@@ -405,6 +406,8 @@ export interface ScanResult {
    * Absent otherwise, and from servers before this field.
    */
   limit?: RateLimitInfo | null;
+  /** With `reason: "budget"`: the person's own share is used up, for the day or the month. Absent: everybody's. */
+  share?: AiSharePeriod;
   /** Where the model found the label in the photo, if it is believable: the start of the person's own framing. */
   labelCorners: Quad | null;
   /**

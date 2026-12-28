@@ -3636,6 +3636,8 @@ export type Database = {
           p_estimate: number;
           p_monthly: number;
           p_person_daily: number;
+          p_person_monthly: number;
+          p_person_start: number;
           p_task: string;
           p_user: string;
         };

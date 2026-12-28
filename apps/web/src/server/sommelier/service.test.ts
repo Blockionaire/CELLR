@@ -72,7 +72,10 @@ function setup(
       | "unavailable"
       | "timeout"
       | "rate_limited"
-      | "refused";
+      | "refused"
+      | "budget";
+    /** With "budget": the person's own share is used up. */
+    share?: "day" | "month";
     noAi?: boolean;
     spend?: () => Promise<void>;
     usageFails?: boolean;
@@ -124,6 +127,7 @@ function setup(
           ok: false as const,
           kind: answer === "invalid" ? ("invalid" as const) : answer,
           usage,
+          ...(options.share ? { share: options.share } : {}),
         };
       return { ok: true as const, value: request.parse(answer), usage };
     },
@@ -443,6 +447,18 @@ describe("asking the sommelier", () => {
       },
     });
     await expect(broken.ask(ask("steak?"))).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
+  it("the AI used up: a plain answer that says whose, and nothing about a share when it is everybody's", async () => {
+    const mine = await setup({ answer: "budget", share: "month" }).service.ask(ask("steak?"));
+    expect(mine).toMatchObject({ source: "basic", reason: "limit", share: "month" });
+    const all = await setup({ answer: "budget" }).service.ask(ask("steak?"));
+    expect(all).toMatchObject({ source: "basic", reason: "limit" });
+    expect(all).not.toHaveProperty("share");
+    const empty = setup({ answer: "budget", share: "day", items: [] });
+    expect(
+      await empty.service.ask({ ...ask("Pizza"), mode: "tonight", budget: null }),
+    ).toMatchObject({ reason: "limit", share: "day" });
   });
 
   it("not being able to write the usage record never loses the answer", async () => {

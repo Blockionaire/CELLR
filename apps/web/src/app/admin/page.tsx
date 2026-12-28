@@ -37,7 +37,7 @@ export default async function AdminOverviewPage() {
   const session = await getAdminSession();
   if (!session) notFound();
   // health is read with a short limit and never throws: when monitoring is down the overview still renders
-  const [{ metrics: m, spendToday, spendMonth, queue, watch, personLimit }, health] =
+  const [{ metrics: m, spendToday, spendMonth, queue, watch, personLimits }, health] =
     await Promise.all([
       adminOverview(session),
       adminHealth(session, { timeoutMs: 1_500, history: false }),
@@ -50,7 +50,7 @@ export default async function AdminOverviewPage() {
         note="Whether CELLR works, what waits for you, then the platform's numbers. Definitions as in docs/METRICS.md. Activity windows are rolling, in UTC. A rate shows as unavailable when there is nothing to divide by."
       />
       <CellrStatus health={health} />
-      <SignUpWatch watch={watch} personLimit={personLimit} />
+      <SignUpWatch watch={watch} personLimits={personLimits} />
       <Section title="Work queue" note="Each item opens the list it counts, already filtered.">
         {queue && queue !== "missing" ? (
           <Queue q={queue} />

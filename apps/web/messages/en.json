@@ -185,7 +185,7 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. If you've used the AI a lot today, it's back tomorrow.",
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
@@ -210,7 +210,7 @@
         "done": "Added"
       },
       "photoN": "Photo {n}",
-      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. If you've used the AI a lot today, it's back tomorrow.",
+      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "resume": "Read {count, plural, one {it} other {them}} now",
       "pausedHint": "Waiting until you resume",
       "notSent": "Not read yet",
@@ -475,7 +475,7 @@
     "reason": {
       "ai-off": "The AI sommelier isn’t switched on yet, so this answer comes straight from your cellar.",
       "ai-down": "The sommelier couldn’t be reached just now, so this answer comes straight from your cellar.",
-      "limit": "You have asked a lot in a short while, so this answer comes straight from your cellar.",
+      "limit": "{share, select, day {You've used up your AI for today. It works again tomorrow morning. Until then the answers come straight from your cellar.} month {You've used up your AI for this month. It works again on the 1st of next month. Until then the answers come straight from your cellar.} other {You have asked a lot in a short while, so this answer comes straight from your cellar.}}",
       "consent": "You haven’t allowed the AI sommelier, so this answer comes straight from your cellar."
     },
     "failed": "That didn’t work.",
@@ -1062,6 +1062,8 @@
       "lastOwner": "You're the last owner, and others are still here. Remove them first, or delete the household.",
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
+      "aiShareDay": "You've used up your AI for today. It works again tomorrow morning.",
+      "aiShareMonth": "You've used up your AI for this month. It works again on the 1st of next month.",
       "importUneven": "The import came out uneven, so it was taken back.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
@@ -2573,7 +2575,7 @@
       "ai-off": "Label reading isn't available right now. Type the wine in below.",
       "ai-down": "The label couldn't be read just now. Type the wine in below.",
       "limit": "You've read many labels in a short while. Type the wine in below.",
-      "budget": "Label reading is paused for now. Type the wine in below. If you've used the AI a lot today, it's back tomorrow.",
+      "budget": "Label reading is paused for now. Type the wine in below. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "not-a-label": "That doesn't look like a wine label. Type the wine in below.",
       "consent": "Reading the label needs your permission to send the photo to the AI. Type the wine in below, or allow it."
     },
@@ -3426,6 +3428,8 @@
     "elsewhere": "These profiles are being written in another tab.",
     "halt": {
       "limit": "Your hourly limit for profiles is reached. The rest can be written later.",
+      "shareDay": "You've used up your AI for today. It works again tomorrow morning. The rest can be written then.",
+      "shareMonth": "You've used up your AI for this month. It works again on the 1st of next month. The rest can be written then.",
       "unavailable": "The AI isn't answering right now. Nothing is lost: try again in a while. If you've used the AI a lot today, it's back tomorrow.",
       "offline": "No connection. This goes on when you're back online.",
       "aiOff": "Wine profiles aren't switched on here yet.",
@@ -3541,7 +3545,7 @@
       },
       "retention": {
         "title": "How long we keep it",
-        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- Counts of sign-in codes, per internet address and per e-mail address: the same, about a day, in scrambled form.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
+        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- Counts of sign-in codes, per internet address and per e-mail address: the same, about a day, in scrambled form.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet. What the AI had cost stays, added up per day and kind of task for everyone who left, without anything that says who.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
       },
       "deletion": {
         "title": "Deleting your account",

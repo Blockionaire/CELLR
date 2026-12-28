@@ -169,12 +169,21 @@ export async function adminOverview(session: AdminSession, now = new Date()) {
   return {
     metrics,
     watch,
-    /** What one person may use of the AI per UTC day, in micro-USD; null: no limit. */
-    personLimit: getAiBudgetEnv().personDailyUsdMicro,
+    personLimits: personLimits(),
     /** What waits for the admin; "missing" until 20261111000034 is applied, null without the service role. */
     queue,
     spendToday: typeof today === "object" && today ? summarizeAiCosts(today) : today,
     spendMonth: typeof month === "object" && month ? summarizeAiCosts(month) : month,
+  };
+}
+
+/** What one person may use of the AI, in micro-USD: per UTC day and month (null: no limit), and once to start with. */
+function personLimits() {
+  const env = getAiBudgetEnv();
+  return {
+    daily: env.personDailyUsdMicro,
+    monthly: env.personMonthlyUsdMicro,
+    start: env.personStartUsdMicro,
   };
 }
 
@@ -257,9 +266,9 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
       typeof budget === "object" && budget
         ? budgetUse(budget, { daily: limits.dailyUsdMicro, monthly: limits.monthlyUsdMicro })
         : budget,
-    /** What one person may use of the total per UTC day (null: no limit), and the most one did today (null: unknown). */
+    /** What one person may use of the total, and the most one did today (null: unknown). */
     person: {
-      limit: limits.personDailyUsdMicro,
+      limits: personLimits(),
       most: typeof watch === "object" && watch ? watch.ai_person_day : null,
     },
     /** Null: not configured, or the cache's database step is not taken yet. */

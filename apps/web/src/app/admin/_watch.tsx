@@ -3,7 +3,19 @@ import type { WatchWarning } from "@cellr/domain";
 import type { adminOverview } from "@/server/admin/service";
 import { Kpi, Kpis, Notice, Section, num, pct, usd } from "./_ui";
 
-type Watch = Awaited<ReturnType<typeof adminOverview>>["watch"];
+type Overview = Awaited<ReturnType<typeof adminOverview>>;
+type Watch = Overview["watch"];
+type PersonLimits = Overview["personLimits"];
+
+/** What one person may use, in words: "$0.50 a day, $1.00 a month, after the first $7.00". */
+export function personLimitText({ daily, monthly, start }: PersonLimits): string {
+  const limits = [
+    ...(daily === null ? [] : [`${usd(daily)} a day`]),
+    ...(monthly === null ? [] : [`${usd(monthly)} a month`]),
+  ];
+  if (limits.length === 0) return "no limit set (AI_BUDGET_PERSON_DAILY_USD, …_MONTHLY_USD)";
+  return limits.join(", ") + (start === null ? "" : `, after the first ${usd(start)}`);
+}
 
 const UNREADABLE: Record<"missing" | "failed" | "none", string> = {
   missing: "This needs 20270111000092_open_signup_guards.sql. Until then nothing is counted.",
@@ -50,7 +62,7 @@ export function warningText(w: WatchWarning): { text: string; href: string; link
 }
 
 /** Is an open sign-up being abused? The warnings first, then the numbers behind them. */
-export function SignUpWatch({ watch, personLimit }: { watch: Watch; personLimit: number | null }) {
+export function SignUpWatch({ watch, personLimits }: { watch: Watch; personLimits: PersonLimits }) {
   if (!watch || typeof watch === "string")
     return (
       <Section title="Sign-up and spending">
@@ -103,11 +115,12 @@ export function SignUpWatch({ watch, personLimit }: { watch: Watch; personLimit:
           <Kpi
             label="AI today, busiest person"
             value={usd(n.ai_person_day)}
-            hint={
-              personLimit === null
-                ? "No limit per person set (AI_BUDGET_PERSON_DAILY_USD)"
-                : `Limit per person: ${usd(personLimit)} a day`
-            }
+            hint={`Per person: ${personLimitText(personLimits)}`}
+          />
+          <Kpi
+            label="AI this month, deleted accounts"
+            value={usd(n.ai_deleted_month)}
+            hint="What accounts that are gone had used. Much of it: accounts may be made again and again for a new start"
           />
         </Kpis>
       </div>

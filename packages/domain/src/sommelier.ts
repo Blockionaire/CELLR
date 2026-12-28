@@ -1,3 +1,4 @@
+import type { AiSharePeriod } from "./ai-share";
 import type { ImageRef } from "./image";
 import { z } from "zod";
 import { normalizeText, type CellarItem, type WineType } from "./cellar";
@@ -177,6 +178,8 @@ export interface SommelierAnswer {
    * and cellar to the AI (./ai-consent, purpose `sommelier`); nothing was sent.
    */
   reason: "ai-off" | "ai-down" | "limit" | "consent" | null;
+  /** With "limit": the person's own share of the AI is used up, for the day or the month. Absent: another limit. */
+  share?: AiSharePeriod;
   /** The person's own taste really shaped this answer (said so only then; never for a question of fact). */
   personal?: boolean;
   /**

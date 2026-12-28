@@ -1,3 +1,4 @@
+import type { AiSharePeriod } from "@cellr/domain";
 import type { AddedSummary, QueueItem } from "./queue";
 
 /**
@@ -60,6 +61,9 @@ export const UNANSWERED_STOP = 2;
  */
 export type FailReason = "limit" | "unavailable" | "offline" | "ai-off" | "consent" | "error";
 
+/** Why the queue stopped: as above, or the person's own share of the AI is used up, for the day or the month. */
+export type HaltReason = FailReason | `share-${AiSharePeriod}`;
+
 export type EnrichState =
   /** A profile exists: it was there already, was reused for free, or was just written. */
   | "available"
@@ -85,6 +89,8 @@ export type Outcome =
   | { kind: "running" }
   /** The vintage is no longer in this cellar (removed meanwhile). */
   | { kind: "gone" }
+  /** The person's own share of the AI is used up: no other wine gets one either until then. Nothing was sent. */
+  | { kind: "share-used"; share: AiSharePeriod }
   | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
 
 /** What the batch added, as far as this queue needs it. */
@@ -139,7 +145,7 @@ export interface EnrichmentView {
   /** What the queue is doing now: the free checks, the paid calls, or nothing. */
   phase: "checking" | "writing" | null;
   /** Why it stopped by itself, while that still holds. */
-  halt: FailReason | null;
+  halt: HaltReason | null;
   total: number;
   available: number;
   /** Without a profile and not failed: waiting, or left for later by the person. */
@@ -184,7 +190,7 @@ export const addedWines = (items: readonly Pick<QueueItem, "status" | "added">[]
 export class BatchEnrichment {
   private entries: Entry[] = [];
   private declined = false;
-  private halt: FailReason | null = null;
+  private halt: HaltReason | null = null;
   private autoPaid = 0;
   /** The person asked for the paid calls (in this visit): they go on without the start policy's bound. */
   private consent = false;
@@ -506,6 +512,9 @@ export class BatchEnrichment {
         // Not a failure of this wine: nothing is known. It waits, and is checked for free before anything else.
         e.state = this.declined ? "skipped" : "pending";
         this.halt = "offline";
+      } else if (out.kind === "share-used") {
+        Object.assign(e, { state: "failed", reason: "limit" });
+        this.halt = `share-${out.share}`;
       } else if (out.kind === "failed" && out.reason === "limit") {
         Object.assign(e, { state: "failed", reason: "limit" });
         this.halt = "limit";

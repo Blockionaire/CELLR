@@ -1,4 +1,4 @@
-import type { RackUnit, RackView, WineSummary } from "@cellr/domain";
+import { shareWord, type RackUnit, type RackView, type WineSummary } from "@cellr/domain";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
@@ -325,7 +325,9 @@ export const stopText = (t: Translate, stop: BatchStop, locale: string): string 
       ? stop.until !== null
         ? t("mobile.batch.stop.limitUntil", { time: clockTime(stop.until, locale) })
         : t("mobile.batch.stop.limit")
-      : t(`mobile.batch.stop.${stop.reason}`);
+      : stop.reason === "budget"
+        ? t("mobile.batch.stop.budget", { share: shareWord(stop.share) })
+        : t(`mobile.batch.stop.${stop.reason}`);
 
 /** Why the batch sends no more photos, and the tap that goes on. Consent is asked right here. */
 function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Translate }) {
@@ -457,7 +459,7 @@ function Row({
             : state === "setAside"
               ? t("mobile.batch.setAsideBody")
               : item.read === "read" && item.result?.outcome === "unread"
-                ? unreadText(t, item.result.reason)
+                ? unreadText(t, item.result)
                 : null;
   const changeable = editable(item);
   return (

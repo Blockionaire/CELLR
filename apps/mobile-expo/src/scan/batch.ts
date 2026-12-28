@@ -6,6 +6,7 @@ import {
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
   type AddBottlesResult,
+  type AiSharePeriod,
   type DraftFields,
   type RackUnit,
   type RackView,
@@ -211,7 +212,9 @@ export type BottleMove =
 
 /** Why the batch sends no more photos until the person taps. */
 export type BatchStop =
-  | { reason: "limit" | "budget"; until: number | null }
+  | { reason: "limit"; until: number | null }
+  /** The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. */
+  | { reason: "budget"; share: AiSharePeriod | null }
   | { reason: "consent" }
   /** This household may not scan a batch (the server refused the batch). */
   | { reason: "refused" }
@@ -997,11 +1000,16 @@ export function createBatchFlow(deps: {
       patchBatch(batch, { stop: { reason: "consent" } });
       return;
     }
-    if (result.outcome === "unread" && (result.reason === "limit" || result.reason === "budget")) {
+    if (result.outcome === "unread" && result.reason === "budget") {
+      patch(batch, key, { read: "paused", readError: null });
+      patchBatch(batch, { stop: { reason: "budget", share: result.share ?? null } });
+      return;
+    }
+    if (result.outcome === "unread" && result.reason === "limit") {
       const wait = result.limit?.retryAfterSeconds ?? null;
       patch(batch, key, { read: "paused", readError: null });
       patchBatch(batch, {
-        stop: { reason: result.reason, until: wait === null ? null : now() + wait * 1000 },
+        stop: { reason: "limit", until: wait === null ? null : now() + wait * 1000 },
       });
       return;
     }

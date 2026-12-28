@@ -411,6 +411,8 @@ export const AdminSignUpWatchSchema = z.object({
   code_address_hour: Count,
   /** The most one person used of the AI today, in micro-USD. */
   ai_person_day: Count,
+  /** What accounts that are gone by now had used of the AI this month, in micro-USD. */
+  ai_deleted_month: Count,
 });
 export type AdminSignUpWatch = z.infer<typeof AdminSignUpWatchSchema>;
 

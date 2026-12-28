@@ -104,18 +104,31 @@ per search field used and one per Koopcheck. Deleting an account deletes its eve
 
 ## Platform AI budget
 
-Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD`, and
-`AI_BUDGET_PERSON_DAILY_USD` for what one person may use of them per day (migration 0092). Unset, empty or invalid
-means no limit of that kind. Calendar day and month are counted in UTC.
+Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` for everybody
+together. For one person, inside those (migration 0092): `AI_BUDGET_PERSON_DAILY_USD`, `AI_BUDGET_PERSON_MONTHLY_USD`
+and `AI_BUDGET_PERSON_START_USD`. Unset, empty or invalid means no limit of that kind (no start). Calendar day and month
+are counted in UTC.
 
 - Before every AI call, a deliberately high estimate is **held** with `public.ai_budget_hold`. Holds are
   serialised by an advisory lock, so simultaneous calls cannot both take the last room
-  (`scripts/db-budget-concurrency.sh` checks this with 20 parallel sessions).
+  (`scripts/db-budget-concurrency.sh` checks this with 20 parallel sessions, and that a call which is settled at the same
+  moment is not missed: usage and holds are read in one statement).
 - **Spent** = recorded costs since the start of the UTC day / month. A call whose cost is unknown counts with
   its hold. Every call still in flight counts too.
 - The hold is released only after the call's usage row has been durably written. If that write fails (or
   the process dies first), the hold is kept and keeps counting as spent for its UTC day and month: spending
   that was never accounted for is not forgotten. Holds from earlier months are cleared.
+- **Deleted accounts** (0092): an account's usage rows go with it, and what they had cost is added to
+  `private.ai_spend_deleted`, one amount per UTC day and task for everybody who left, naming nobody. The budget and
+  "Platform budget" on `/admin` count it. The costs per period, model, task or person on `/admin` are made of usage rows
+  and do not: after a deletion they can be lower than the budget's total.
+- **One person** (0092): their day and their month, checked before the total, in the same step. The **start** is the first
+  amount a person ever uses: until it is used up neither their day nor their month counts, so a whole cellar can be added at
+  once, and a call that goes past it counts for the part beyond. It is worked out from their usage and not kept anywhere,
+  so it is given once per account. The total always holds. Tasks other than reading a label stop at four fifths of the
+  day and the month: the rest is kept for labels, so that scanning is the last thing to stop
+  (`server/privileged/ai-budget.ts`). The person reads which of the two is used up and when it works again.
+  What is held for one call is deliberately high (above), so a day has to be several times what a price lookup holds.
 - Over budget: the call is not made. The feature takes its existing plain, no-AI path (the Sommelier says
   its limit is reached; scans fall back to typing the wine in). Everything else in the cellar keeps working.
 - If the budget cannot be checked (no service role, migration not applied, database error), the call goes
@@ -168,7 +181,8 @@ Read-only, for allowlisted admins (`CELLR_ADMIN_USER_IDS`). It shows the figures
   app); accounts older than 7 days that were never confirmed and never signed in; sign-in codes asked for and requests
   refused on CELLR's own server (whole UTC hours; codes the iPhone app asks for go to Supabase directly and are **not**
   in it); the most codes asked for in one hour of the last day for one address, never which (only as a warning); and the
-  most one person used of the AI this UTC day, never who. The warnings above it compare these with the thresholds in
+  most one person used of the AI this UTC day, never who; and what accounts that are gone by now had used of it this UTC month.
+  The warnings above it compare these with the thresholds in
   `packages/domain/src/admin.ts` (`WATCH`). They are shown on the page, not sent.
 - **Platform budget**: recorded usage (cost, or hold when unknown) plus outstanding holds, against
   `AI_BUDGET_DAILY_USD` / `AI_BUDGET_MONTHLY_USD`. A hold is deleted when its usage is recorded, so nothing is
