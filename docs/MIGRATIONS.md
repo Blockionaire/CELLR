@@ -2059,8 +2059,8 @@ C) and, through its counts, in the check.
 
 **Order.** The content needs nothing of 0088 to 0092. It still comes after them, by its version: `db push` applies
 versions in order and does not apply a version older than the newest one applied without `--include-all`. So 0093 is
-applied when 0092 is (`migration list` shows `20270111000092` applied). If it must go sooner, it needs a version below
-the first one not yet applied, which it can still get: it is applied nowhere. The order, each step with the owner's go:
+applied after 0092 (`migration list` shows `20270111000092` applied). The file is immutable now, like every
+applied migration. The order, each step with the owner's go:
 
 1. the checks below, on staging and on production, all read-only;
 2. 0093 on staging, its checks, then on production, its checks (step A). Nothing is deleted;
@@ -2105,18 +2105,18 @@ select count(*) from pg_attribute
                    'email_change_sent_at', 'reauthentication_sent_at', 'phone', 'phone_change', 'raw_app_meta_data',
                    'raw_user_meta_data', 'is_anonymous', 'is_sso_user', 'deleted_at', 'banned_until', 'role', 'aud',
                    'is_super_admin');
--- no rows: every foreign key of Auth's own tables to auth.users deletes with it, so a delete takes what Auth's would.
--- One known exception is left out, and only in exactly this form: Supabase's own SCIM table, auth.scim_users, whose
--- key scim_users_user_id_fkey is FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL (CELLR does not
--- use SCIM; the count below must be 0). Any other key that does not cascade, also another form of this one: STOP
+-- The SCIM gate. No rows: every foreign key of Auth's own tables to auth.users deletes with it, so a delete takes what
+-- Auth's would. One known exception is accepted, and only exactly this one: Supabase Auth ships the key
+-- scim_users_user_id_fkey on its SCIM table auth.scim_users, FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE
+-- SET NULL (confdeltype 'n'). CELLR does not use SCIM, so the count below must be 0. Any other key that does not
+-- cascade, or this one in another form: STOP
 select c.conrelid::regclass as auth_table, c.conname, c.confdeltype from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
  where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c'
    and not (c.conrelid::regclass::text = 'auth.scim_users' and c.conname = 'scim_users_user_id_fkey'
-            and c.confdeltype = 'n'
-            and pg_get_constraintdef(c.oid) = 'FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL');
--- 0: no SCIM user at all, so the exception above never meets a row (run it where auth.scim_users exists; where it does
--- not, the query above has nothing to leave out)
+            and c.confdeltype = 'n');
+-- 0: no SCIM user at all, so the accepted key never meets a row (run it where auth.scim_users exists; where it does
+-- not, the query above has nothing to accept)
 select count(*) from auth.scim_users;
 -- write it down: the foreign keys to a person outside Auth's own tables, by what a delete does to them (c cascade,
 -- n set null, a no action, r restrict, d set default). Any row of one of these tables keeps the account anyway
@@ -2314,6 +2314,13 @@ select count(*) as would_go,
 select (select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null) as ever_used,
        (select count(*) from public.households)        as households,
        (select count(*) from public.household_members) as members;
+-- 7. the SCIM gate again, as in the checks before step A: the first query no rows, the count 0
+select c.conrelid::regclass as auth_table, c.conname, c.confdeltype from pg_constraint c
+  join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
+ where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c'
+   and not (c.conrelid::regclass::text = 'auth.scim_users' and c.conname = 'scim_users_user_id_fkey'
+            and c.confdeltype = 'n');
+select count(*) from auth.scim_users;
 rollback;
 ```
 
@@ -2324,9 +2331,11 @@ rollback;
 - `would_go` is at most the upper bound (4), and equals `would_go` of 5;
 - in 5, `refresh_token`, `mfa_factor`, `household_member` and `made_or_mailed_within_7_days` are all 0;
 - the use counts (6) did not drop since before step A, other than by people deleting their own account or leaving a
-  household in the app.
+  household in the app;
+- the SCIM gate (7): no rows, and no SCIM user.
 
-Any difference, a sign in 5 above 0, or an unexplained reason (the STOP list above): STOP; the purge stays off.
+Any difference, a sign in 5 above 0, a row or a SCIM user in 7, or an unexplained reason (the STOP list above): STOP;
+the purge stays off.
 
 Before switching on, two read-only settings, because the run's own statement timeout of 10 minutes applies only when
 pg_cron runs its jobs over a connection of their own, on PostgreSQL 13 or later (there each statement of the job's
@@ -2520,6 +2529,10 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   each time the list starts again at the oldest: then the fix is a new migration, not more runs.
 - An account whose address may not sign up now (`signup_closed`) stays as long as sign-up is limited to a list
   without it.
+- **A condition, not a known point: before anyone turns on SCIM or SSO, a forward migration that keeps such accounts.**
+  The rule keeps an account Auth marks as single sign-on, but nothing in it reads `auth.scim_users`, and Auth's key
+  from there sets the row's user to null when its account is deleted. The SCIM gate (checks before step A, and step B)
+  stops the purge from being switched on while any SCIM user exists.
 - Sign-up closed to an address between the job's last look at an account and its delete: the account goes. Accepted
   as a product ruling (no table lock for it): an unfinished account holds nothing, and closing sign-up is about new
   people not coming in.
