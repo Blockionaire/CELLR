@@ -581,7 +581,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. /admin counts them. AI is limited per person per hour in calls, for everybody together in money per day and month and, with migration 0092, per person in money per UTC day and month after a start (AI_BUDGET_PERSON_DAILY_USD, AI_BUDGET_PERSON_MONTHLY_USD, AI_BUDGET_PERSON_START_USD, ai_budget_hold_for). Those limits do nothing while the variables are unset or the migration is not applied (whether the hosted deployment has them is not visible here), and somebody with several accounts, or who deletes an account and makes it again, has several shares and several starts (the total still counts what deleted accounts used, and /admin shows it): then a few accounts can still spend the day's budget, after which everybody gets the no-AI path until the next UTC day. docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 installs a purge, switched off, and a check job; once the purge is switched on by hand (a runbook step, not a migration), it deletes hourly an account 7 days after its last code when it was never confirmed, never signed in, not invited, has no administrative state, its address may still sign up, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept); until it is switched on and seen running on a database (not visible here), nothing removes them, and /admin counts them. AI is limited per person per hour in calls, for everybody together in money per day and month and, with migration 0092, per person in money per UTC day and month after a start (AI_BUDGET_PERSON_DAILY_USD, AI_BUDGET_PERSON_MONTHLY_USD, AI_BUDGET_PERSON_START_USD, ai_budget_hold_for). Those limits do nothing while the variables are unset or the migration is not applied (whether the hosted deployment has them is not visible here), and somebody with several accounts, or who deletes an account and makes it again, has several shares and several starts (the total still counts what deleted accounts used, and /admin shows it): then a few accounts can still spend the day's budget, after which everybody gets the no-AI path until the next UTC day. docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1734,7 +1734,7 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary:
-      "Purges: scan reads, conversations, health history, scan sessions, PIN and sign-in counts, old reports",
+      "Purges: scan reads, conversations, health history, scan sessions, PIN and sign-in counts, old reports, unfinished accounts",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1747,6 +1747,7 @@ const components = [
       M + "20270105000086_social_safety.sql",
       M + "20270107000088_deleted_people_in_feedback_reports.sql",
       M + "20270111000092_open_signup_guards.sql",
+      M + "20270112000093_unfinished_accounts_purge.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
@@ -1756,6 +1757,7 @@ const components = [
       "scan-sessions-purge",
       "sign-in-counts-purge",
       "sommelier-conversations-purge",
+      "unfinished-accounts-check",
     ],
     risks: [
       {
@@ -3674,17 +3676,26 @@ const edges: SystemEdge[] = [
     "purges old conversations hourly",
     ev(M + "20261123000046_sommelier_conversations.sql", "sommelier-conversations-purge"),
   ),
-  // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  // Scheduled by the migrations where pg_cron exists; whether a hosted database has run them is not visible here.
+  // 0093 deletes the auth.users row itself, as Supabase Auth's admin delete does (the profile goes by its cascade).
   edge(
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget and sign-in code counts a day old, the salts of past days and expired proofs (hourly)",
+    "deletes PIN budget and sign-in code counts a day old, the salts of past days and expired proofs (hourly); runs a check job of the purge of unfinished accounts that fails when a run had a failure, when the purge is switched on and no run was recorded, or when accounts that may go wait more than a day behind runs that all stop at a limit (hourly); and, once that purge is switched on by hand (a runbook step, not a migration: not visible here), deletes accounts whose sign-in code was sent and never entered (never confirmed, never signed in, not invited, no administrative state, the app metadata of an e-mail sign-up, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
     ev(
       M + "20270111000092_open_signup_guards.sql",
       "cron.schedule('sign-in-counts-purge', '12 * * * *'",
+    ),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "cron.schedule('unfinished-accounts-check', '51 * * * *'",
+    ),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "delete from auth.users a where a.id = cand.id;",
     ),
   ),
   edge(
@@ -3756,6 +3767,14 @@ const edges: SystemEdge[] = [
     // 0089: a profile photo put on at the moment the deletion takes it, in both orders
     ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
     ev("scripts/db-avatar-and-merge-concurrency.sh", "account_avatar_take"),
+  ),
+  edge(
+    "github-actions",
+    "pg-cron",
+    "verifies",
+    "the purge of unfinished accounts under real concurrency, on a throwaway database, on every PR: a friend request to the account at the moment of the purge in either order, a code confirmed at that moment, two runs at once, a run cancelled by a statement timeout",
+    ev(".github/workflows/ci.yml", "bash scripts/db-unfinished-accounts-concurrency.sh"),
+    ev("scripts/db-unfinished-accounts-concurrency.sh", "private.unfinished_accounts_purge()"),
   ),
   edge(
     "github-actions",
@@ -4349,7 +4368,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.87.0",
+  version: "1.92.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

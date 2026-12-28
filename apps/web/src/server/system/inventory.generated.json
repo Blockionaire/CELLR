@@ -306,7 +306,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 79, "latest": "20270111000092_open_signup_guards.sql" },
+  "migrations": { "count": 80, "latest": "20270112000093_unfinished_accounts_purge.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -323,7 +323,8 @@
     { "name": "pin-attempts-purge", "schedule": "7 * * * *" },
     { "name": "scan-sessions-purge", "schedule": "17 3 * * *" },
     { "name": "sign-in-counts-purge", "schedule": "12 * * * *" },
-    { "name": "sommelier-conversations-purge", "schedule": "41 * * * *" }
+    { "name": "sommelier-conversations-purge", "schedule": "41 * * * *" },
+    { "name": "unfinished-accounts-check", "schedule": "51 * * * *" }
   ],
   "vercelCrons": [{ "path": "/api/cron/drink-reminders", "schedule": "0 8 * * *" }],
   "apiRoutes": [
