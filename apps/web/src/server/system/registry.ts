@@ -1380,7 +1380,7 @@ const components = [
     status: "implemented",
     summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082). The counts of sign-in codes and their daily salts are in private.sign_in_uses and private.sign_in_salts (migration 0092, outside the generated types; reached only through functions of the service role; hashes and hourly totals, no address and no account).",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082). The counts of sign-in codes and their daily salts are in private.sign_in_uses and private.sign_in_salts (migration 0092, outside the generated types; reached only through functions of the service role; hashes and hourly totals, no address and no account). Nothing is counted on a database until its clean-up has run there once (private.sign_in_clean_up).",
     inputs: [],
     outputs: [],
     sources: [
@@ -1624,7 +1624,7 @@ const components = [
     status: "implemented",
     summary: "AI usage and budget holds, events, feedback, push",
     responsibility:
-      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices. What deleted accounts had used of the AI is in private.ai_spend_deleted (migration 0092, outside the generated types): one amount per UTC day and task, filled by a trigger when usage rows are deleted, read by the budget and /admin only through functions of the service role; no person, household or call.",
+      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices. What deleted accounts had used of the AI is in private.ai_spend_deleted (migration 0092, outside the generated types): one amount per UTC day and task of the running UTC month, filled by a trigger when usage rows are deleted, cleared by the job sign-in-counts-purge when the month is over, read by the budget and /admin only through functions of the service role; no person, household or call.",
     inputs: [],
     outputs: [],
     sources: ["docs/METRICS.md", M + "20270111000092_open_signup_guards.sql"],
@@ -4235,7 +4235,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.71.2",
+  version: "1.71.3",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

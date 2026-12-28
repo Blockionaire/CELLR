@@ -117,15 +117,18 @@ are counted in UTC.
   its hold. Every call still in flight counts too.
 - The hold is released only after the call's usage row has been durably written. If that write fails (or
   the process dies first), the hold is kept and keeps counting as spent for its UTC day and month: spending
-  that was never accounted for is not forgotten. Holds from earlier months are cleared.
+  that was never accounted for is not forgotten. A hold counts for its own day and
+  month only. Once its month is over it is cleared, unless it is in a person's name (0092): then it stays until its call's
+  usage is recorded or the account is deleted, because it still counts towards their start.
 - **Deleted accounts** (0092): an account's usage rows go with it, and what they had cost is added to
-  `private.ai_spend_deleted`, one amount per UTC day and task for everybody who left, naming nobody. The budget and
+  `private.ai_spend_deleted`, one amount per UTC day and task for everybody who left, naming nobody. Only the running
+  UTC month is kept; the hourly clean-up deletes a month that is over. The budget and
   "Platform budget" on `/admin` count it. The costs per period, model, task or person on `/admin` are made of usage rows
   and do not: after a deletion they can be lower than the budget's total.
 - **One person** (0092): their day and their month, checked before the total, in the same step. The **start** is the first
   amount a person ever uses: until it is used up neither their day nor their month counts, so a whole cellar can be added at
-  once, and a call that goes past it counts for the part beyond. It is worked out from their usage and not kept anywhere,
-  so it is given once per account. The total always holds. Tasks other than reading a label stop at four fifths of the
+  once, and a call that goes past it counts for the part beyond. It is worked out from all their usage and open holds, of
+  whatever month, and not kept anywhere, so it is given once per account. The total always holds. Tasks other than reading a label stop at four fifths of the
   day and the month: the rest is kept for labels, so that scanning is the last thing to stop
   (`server/privileged/ai-budget.ts`). The person reads which of the two is used up and when it works again.
   What is held for one call is deliberately high (above), so a day has to be several times what a price lookup holds.
@@ -141,7 +144,8 @@ are counted in UTC.
 - Estimates can be wrong in either direction for a single call.
 - Usage from outside this app is not seen.
 - An unreleased hold counts its (deliberately high) estimate, not the real cost, so after failed writes the
-  budget errs on the careful side until the day / month rolls over.
+  budget errs on the careful side until the day / month rolls over. A person's start stays lower by that estimate for good:
+  nobody can tell afterwards whether that call was paid for.
 - A usage report missing its input or output token count is treated as unknown (NULL cost, counted with its
   hold), never as zero. A missing cached-token count only means nothing is priced as cached (errs high).
 - Per-user rate limits are unchanged and still apply first.

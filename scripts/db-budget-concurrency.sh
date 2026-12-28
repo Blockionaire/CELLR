@@ -7,6 +7,9 @@
 #    committed on its own) while another keeps asking for room. At every moment the limit is used up exactly, so not one
 #    request may be granted. The function from before 0092 read the usage and the holds in two statements and could miss
 #    a call that was settled in between; how often it does here is printed first, to show that the test can see it.
+# 3. As 1, for one person (0092): 20 of their own calls at once, with room for exactly 7, partly in their start.
+# 4. As 2, while accounts are deleted between a call's usage and its hold given back: at every moment the limit is used up,
+#    by a hold, by usage, or by what a deleted account had used.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/temp-cluster.sh
@@ -25,17 +28,32 @@ held=$(psql "$PGURL" -X -qtA -c "select coalesce(sum(estimate_usd_micro), 0) fro
 echo "• granted $granted of 20 (room for 7), held ${held} micro-USD"
 [ "$granted" = 7 ] && [ "$held" = 7000 ] || exit 1
 
-# ---- 2. settling while checking ------------------------------------------------------------------------------------
 sql() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 "$@"; }
 U=aaaaaaaa-0000-0000-0000-0000000000b1
+sql -c "insert into auth.users (id, email) values ('$U', 'budget-race@example.test')"
+
+# ---- 3. one person, many calls at once -----------------------------------------------------------------------------
+# a start of 5000 and then a day of 2000, by calls of 1000; no limit on the total
+sql -c "delete from public.ai_budget_holds"
+rm -f "$OUT"/*
+for i in $(seq 1 20); do
+  sql -c "select public.ai_budget_hold_for('sommelier_chat', 1000, null, null, '$U', 2000, null, 5000) ->> 'hold' is not null" >"$OUT/$i" &
+done
+wait
+granted=$(cat "$OUT"/* | grep -c '^t$' || true)
+held=$(sql -c "select coalesce(sum(estimate_usd_micro), 0) from public.ai_budget_holds where user_id = '$U'")
+echo "• one person: granted $granted of 20 (room for 7), held ${held} micro-USD"
+[ "$granted" = 7 ] && [ "$held" = 7000 ] || exit 1
+rm -f "$OUT"/*
+
+# ---- 2. settling while checking ------------------------------------------------------------------------------------
 # The function as 0017 made it, under another name.
 sed -n '/^create function public.ai_budget_hold(/,/^end \$\$;/p' "$ROOT"/supabase/migrations/*000017_*.sql |
   sed '1s/ai_budget_hold/ai_budget_hold_before/' >"$OUT/before.sql"
 grep -q 'function public.ai_budget_hold_before(' "$OUT/before.sql"
 sql -f "$OUT/before.sql"
 # Many rows of this month that cost nothing: reading the usage then takes long enough for a call to be settled meanwhile.
-sql -c "insert into auth.users (id, email) values ('$U', 'budget-race@example.test')" \
-  -c "insert into public.ai_usage (user_id, task, model, status, cost_usd_micro)
+sql -c "insert into public.ai_usage (user_id, task, model, status, cost_usd_micro)
       select '$U', 'wine_insight', 'm', 'ok', 0 from generate_series(1, 150000)" \
   -c "analyze public.ai_usage"
 
@@ -56,6 +74,33 @@ begin
     insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000);
     commit;
     update public.ai_usage set cost_usd_micro = 0 where id = u;
+    commit;
+    n := n + 1;
+  end loop;
+  raise notice 'settled % calls', n;
+end \$\$;
+SQL
+}
+# The same, and the account is deleted before the hold is given back: at every commit at least 1000 is used, by the hold,
+# by the usage or by the sum of deleted accounts. That sum is made empty again only when the next account holds its 1000.
+settle_and_leave() {
+  sql <<SQL
+do \$\$
+declare h uuid; who uuid; stop_at timestamptz := clock_timestamp() + interval '9 seconds'; n int := 0;
+begin
+  while clock_timestamp() < stop_at loop
+    who := gen_random_uuid();
+    insert into auth.users (id, email) values (who, who || '@example.test');
+    insert into public.ai_budget_holds (task, estimate_usd_micro, user_id) values ('settled', 1000, who) returning id into h;
+    commit;
+    delete from private.ai_spend_deleted;
+    delete from public.ai_budget_holds where task = 'settled' and id <> h;
+    commit;
+    insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (who, 'settled', 'm', 'ok', 1000);
+    commit;
+    delete from auth.users where id = who;
+    commit;
+    delete from public.ai_budget_holds where id = h;
     commit;
     n := n + 1;
   end loop;
@@ -90,4 +135,15 @@ for f in ai_budget_hold_before ai_budget_hold; do
   echo "• $f: asked $asked times while $(grep -o 'settled [0-9]* calls' "$OUT/settled"), granted $wrongly (must be 0 from 0092 on)"
 done
 # the last of the two is the function as it is now
+[ "$asked" -ge 20 ] && [ "$wrongly" = 0 ] || exit 1
+
+# ---- 4. accounts deleted while their calls are settled -------------------------------------------------------------
+sql -c "delete from public.ai_budget_holds" -c "delete from public.ai_usage where task = 'settled'" \
+  -c "delete from private.ai_spend_deleted" \
+  -c "insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000)"
+settle_and_leave 2>"$OUT/settled" & settling=$!
+sleep 1
+read -r asked wrongly < <(ask ai_budget_hold)
+wait "$settling"
+echo "• accounts deleted: asked $asked times while $(grep -o 'settled [0-9]* calls' "$OUT/settled"), granted $wrongly (must be 0)"
 [ "$asked" -ge 20 ] && [ "$wrongly" = 0 ]

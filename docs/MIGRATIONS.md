@@ -1140,14 +1140,17 @@ With `canceling statement due to lock timeout` `beta_feedback` was busy, the onl
 
 ## 2m. Release 0092 (protections for an open sign-up): after 0088-0091; the migration and a run of its job first, then the app
 
-**What it does.** `20270111000092_open_signup_guards.sql` adds three private tables (`private.sign_in_uses` and
-`private.sign_in_salts`: counts and salts; `private.ai_spend_deleted`: one amount per UTC day and AI task), one nullable
+**What it does.** `20270111000092_open_signup_guards.sql` adds four private tables (`private.sign_in_uses` and
+`private.sign_in_salts`: counts and salts; `private.sign_in_clean_up`: one row once the clean-up has run;
+`private.ai_spend_deleted`: one amount per UTC day and AI task, for the running UTC month), one nullable
 column with an index (`ai_budget_holds.user_id`), a trigger on `ai_usage`, four functions for the service role only
 (`sign_in_budget`, `ai_budget_hold_for`, `admin_sign_up_watch`, `sign_in_purge`), three in `private`, and an hourly
 pg_cron job (`sign-in-counts-purge`). It **replaces two functions** with the same name, arguments, kind of answer and rights:
 
 - `ai_budget_hold` (0017), the budget for everybody. It also counts what deleted accounts had used, and reads everything it
-  counts in one statement, so a call that is being settled at that moment is never missed;
+  counts in one statement, so a call that is being settled at that moment is never missed. A hold in a person's name now
+  stays after its month until its call is recorded, so nobody gets their start twice; the ones from before 0092 have no name
+  and go as before;
 - `admin_budget_status` (0018), the same total on `/admin`.
 
 No row is changed. What accounts deleted before 0092 had used is gone and does not come back: in the month it is applied the
@@ -1156,12 +1159,22 @@ total can still be too low by that much.
 **The server from before** keeps working on both sides of it: it never calls the new functions, and the replaced ones answer
 as before, more completely.
 
-**The order: the migration, then a run of its clean-up job, and only then the app, on each database.** From its first
-request the new server writes a count and a salt for every sign-in code. Only the hourly job deletes them, and the privacy
+**The order: the migration, then a run of its clean-up job, and only then the app, on each database.** The new server
+asks the database to count every sign-in code. Only the hourly job deletes those counts and their salts, and the privacy
 policy says "about a day". So the job is proved first, on staging and on production, and the pull request is merged after
 that. (The new server does run without 0092: it then counts nothing, and applies no limit per person. That is for a
-rollback, not an order to choose.) Previews use staging, so the same holds there: no new push to the branch between step 1
-on staging and the gate of step 2 on staging.
+rollback, not an order to choose.)
+
+**On production, steps 1 to 3 are done on one day.** The trigger works from step 1 on: from then on an amount stays behind
+when somebody deletes their account, and the privacy policy that says so is live only after step 3. So begin when there is
+time to finish, and set `LEGAL_TEXT_DATE` (`apps/web/src/features/legal/body.ts`) to that day in the pull request before it
+is merged. If step 3 cannot follow the same day, nothing breaks, but say so to the owner.
+
+**Previews that already have the new code** use staging and call the new functions from the moment step 1 is done there. They
+record nothing too early: the database counts no code, makes no salt and refuses nobody until `sign_in_purge` has completed
+once on it (`private.sign_in_clean_up`). The job's first run does that by itself. **Never call `sign_in_purge` by hand on a
+hosted database to go faster:** counting would begin without a job that is known to run. This is a safety net and does not
+replace the gate of step 2, which also proves the schedule and that the newest run succeeded.
 
 **Order of the versions.** 0088-0091 are other people's work and come first: `db push` refuses a version older than the
 newest applied one. 0092 depends on nothing in them. If one of them is dropped, 0092 can go without it; if one still has
@@ -1184,9 +1197,13 @@ functions. **Never answer that with `migration repair`.**
 and `pnpm db:types:check`. Then, read-only:
 
 ```sql
--- three rows, all true
+-- four rows, all true
 select relname, relrowsecurity from pg_class
- where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass, 'private.ai_spend_deleted'::regclass);
+ where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass,
+               'private.sign_in_clean_up'::regclass, 'private.ai_spend_deleted'::regclass);
+-- before the job's first run: 0, 0, 0 (nothing is recorded yet)
+select (select count(*) from private.sign_in_clean_up) as clean_up_ran,
+       (select count(*) from private.sign_in_uses) as counts, (select count(*) from private.sign_in_salts) as salts;
 -- six rows, each t, f, f
 select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as server,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
@@ -1256,8 +1273,8 @@ comes first, in a pull request of its own.
 
 **Step 3. Merge the pull request** (Vercel deploys it), with the gate `t` on both databases within the last hour. Then look:
 `/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web: the number of codes goes up by one. Six codes
-for one address within a quarter of an hour (30 seconds apart): the sixth is refused with a sentence that says how long to
-wait. An hour later System › Health shows the job as `succeeded`, and the gate still answers `t`.
+for one address, 30 seconds apart, within one quarter of the clock: **start just after a quarter** (:00, :15, :30, :45),
+because the count begins again at the next one. The sixth is refused with a sentence that says how long to wait. An hour later System › Health shows the job as `succeeded`, and the gate still answers `t`.
 
 **Step 4. The limits per person** are off until `AI_BUDGET_PERSON_DAILY_USD` or `AI_BUDGET_PERSON_MONTHLY_USD` is set in Vercel
 (`SETUP.md`) and the app is redeployed; `AI_BUDGET_PERSON_START_USD` sets what a person uses first. The owner decides the

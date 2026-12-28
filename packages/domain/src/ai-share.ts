@@ -6,11 +6,12 @@ export type AiSharePeriod = "day" | "month";
 
 /**
  * What the server says when a person's share is used up. Both clients show it in the person's language
- * (known-messages.ts). "Tomorrow morning": the UTC day ends an hour or two after midnight in most of Europe.
+ * (known-messages.ts). "For this": it is said by everything but reading a label, which may use a little more of the share
+ * (server/privileged/ai-budget.ts), so the scanner may still work. "Tomorrow morning": the UTC day ends an hour or two after midnight in most of Europe.
  */
 export const AI_SHARE_USED: Record<AiSharePeriod, string> = {
-  day: "You've used up your AI for today. It works again tomorrow morning.",
-  month: "You've used up your AI for this month. It works again on the 1st of next month.",
+  day: "You've reached today's AI limit for this. It works again tomorrow morning.",
+  month: "You've reached this month's AI limit for this. It works again on the 1st of next month.",
 };
 
 /** The value for the `{share, select, …}` in the messages: whose limit it was, and with that when it is over. */

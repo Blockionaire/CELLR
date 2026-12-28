@@ -45,7 +45,7 @@ All of this can be done, and checked, while CELLR is still invite-only.
 - [ ] **Supabase → Authentication → Emails:** the minimum interval per user is still 30 seconds or more.
 - [ ] **Migration 0092 is applied and its clean-up job has run on both databases, before the app that uses it was deployed**
       (`docs/MIGRATIONS.md` §2m, the gate of step 2), staging first, with the owner's yes. The job can be missing with only a
-      warning. **On the day itself the gate is asked again, on staging and on production; anything but `t` twice: sign-up stays
+      warning; until it has run once the database counts no sign-in codes and refuses nobody. **On the day itself the gate is asked again, on staging and on production; anything but `t` twice: sign-up stays
       closed.** Without 0092 the app counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
 - [ ] **One rate limit in Vercel's firewall** (optional since 0092): paths that start with `/api/v1/auth/otp`, counted per
       IP address, for example 100 requests in 10 minutes, then refuse. CELLR counts these itself now, more finely (section
@@ -160,9 +160,9 @@ use accepts eight, one line in `packages/domain/src/auth.ts` (`SIGN_IN_CODE.sent
 
 **AI per person.** Somebody first uses their start, once; until it is used up neither the day nor the month counts. After
 that both do. Tasks other than reading a label stop at four fifths of the day and the month, so scanning is the last thing
-to stop. The person reads that their AI for today or for this month is used up and when it works again, in both languages;
+to stop. The person reads that the limit of today or of this month is reached, and when it works again, in both languages;
 everything without AI goes on. The total holds at all times, also during a start. What a deleted account had used stays in
-the total, as one amount per day and task that names nobody. The rules: `docs/METRICS.md`, "Platform AI budget".
+the total until the month is over, as one amount per day and task that names nobody. The rules: `docs/METRICS.md`, "Platform AI budget".
 
 **What does not pass our server, and so is not counted:** every code the iPhone app asks for or tries, and every call a
 script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names no address, only the address counts.

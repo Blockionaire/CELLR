@@ -37,7 +37,8 @@ export const EXPECTED_CRON_JOBS = [
   },
   {
     name: "sign-in-counts-purge",
-    purpose: "Deletes sign-in code counts a day old and past days' salts",
+    purpose:
+      "Deletes sign-in code counts a day old, past days' salts and past months' AI amounts of deleted accounts",
   },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
 ] as const;

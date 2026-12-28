@@ -112,7 +112,10 @@ export async function holdAiBudgetFor(
   throw new Error("unexpected answer");
 }
 
-/** Removes a hold once its call's usage is recorded (best effort: an unreleased hold expires on its own). */
+/**
+ * Removes a hold once its call's usage is recorded (best effort). One that stays stops counting for the day and the month
+ * when those are over; in a person's name it keeps counting towards their start, as its call may have been paid for.
+ */
 export async function releaseAiBudget(holdId: string): Promise<void> {
   const db = createServiceClient();
   if (!db) return;

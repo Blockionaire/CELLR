@@ -31,6 +31,27 @@ begin
     and test.denied('select * from public.sign_in_budget(null, ''a@example.test'', ''x'')')
     and test.denied('select * from public.sign_in_budget(''code'', ''  '', ''x'')'));
 
+  -- ---- nothing is counted before the clean-up has run here -----------------------------------------------------------
+  perform test.su();
+  delete from private.sign_in_clean_up; -- on a real stack the job may have run already
+  delete from private.sign_in_uses;
+  delete from private.sign_in_salts;
+  perform test.as_service();
+  for i in 1..12 loop select * into r from public.sign_in_budget('code', 'user1@example.test', 'v4:192.0.2.1'); end loop;
+  perform test.rec('before the clean-up ran once: nobody is refused', r.allowed and r.retry_after = 0);
+  perform test.rec('...a wrong call still is', test.denied('select * from public.sign_in_budget(''other'', ''a@example.test'', ''x'')'));
+  perform test.su();
+  perform test.rec('...and nothing is recorded, no count, no total and no salt',
+    not exists (select 1 from private.sign_in_uses) and not exists (select 1 from private.sign_in_salts));
+  perform test.as_service();
+  perform test.rec('nobody lets it begin directly, the service role neither',
+    test.denied('insert into private.sign_in_clean_up default values') and test.denied('select 1 from private.sign_in_clean_up'));
+  perform public.sign_in_purge();
+  perform public.sign_in_purge();
+  perform test.su();
+  perform test.rec('the clean-up ran: from now on it counts, however often it runs', (select count(*) from private.sign_in_clean_up) = 1);
+  perform test.as_service();
+
   -- ---- asking for a code ------------------------------------------------------------------------------------------
   for i in 1..5 loop select * into r from public.sign_in_budget('code', 'user1@example.test', 'v4:192.0.2.1'); end loop;
   perform test.rec('five codes for one address from one visitor in 15 minutes', r.allowed and r.retry_after = 0);
@@ -226,6 +247,50 @@ begin
   delete from public.ai_budget_holds;
   perform test.rec('the total holds for a start too',
     public.ai_budget_hold_for('x', 200, 600, null, test.uid(2), 1, 1, 1000) = '{"refused": "total"}'::jsonb);
+  -- ---- a call that runs over midnight on the 1st, and usage that could not be written ----------------------------------------
+  delete from public.ai_budget_holds;
+  delete from public.ai_usage;
+  -- the whole start of 1000, reserved a minute before the month began
+  hold := public.ai_budget_hold_for('x', 1000, null, null, test.uid(2), 1, 1, 1000);
+  update public.ai_budget_holds set at = month_start - interval '1 minute' where id = (hold ->> 'hold')::uuid;
+  insert into public.ai_budget_holds (task, estimate_usd_micro, at) values ('nobody', 777, month_start - interval '1 minute');
+  perform public.ai_budget_hold_for('x', 1, null, null, test.uid(1), null, null, null);
+  perform public.ai_budget_hold('x', 1, null, null);
+  perform test.rec('somebody else''s request in the new month leaves the hold of a call that still runs',
+    exists (select 1 from public.ai_budget_holds where id = (hold ->> 'hold')::uuid));
+  perform test.rec('...and clears one that is in nobody''s name', not exists (select 1 from public.ai_budget_holds where task = 'nobody'));
+  perform test.rec('...so the start is not given again while it runs',
+    public.ai_budget_hold_for('x', 1000, null, null, test.uid(2), 1, 1, 1000) = '{"refused": "person-month"}'::jsonb
+    and public.ai_budget_hold_for('x', 2, null, null, test.uid(2), 1, null, 1000) = '{"refused": "person-day"}'::jsonb);
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (test.uid(2), 'x', 'm', 'ok', 900);
+  delete from public.ai_budget_holds;
+  perform test.rec('...and once it is settled, in the new month, only what it really left of the start is there',
+    public.ai_budget_hold_for('x', 102, null, null, test.uid(2), 1, 1, 1000) = '{"refused": "person-month"}'::jsonb
+    and (public.ai_budget_hold_for('x', 101, null, null, test.uid(2), 1, 1, 1000) ->> 'hold') is not null);
+  perform test.su();
+  delete from public.ai_budget_holds;
+  delete from public.ai_usage;
+  delete from private.ai_spend_deleted;
+  perform test.as_service();
+  -- the provider answered, the usage was not written: months later the hold is still all there is
+  hold := public.ai_budget_hold_for('x', 1000, null, null, test.uid(2), 1, 1, 1000);
+  update public.ai_budget_holds set at = month_start - interval '70 days' where id = (hold ->> 'hold')::uuid;
+  perform public.ai_budget_hold('x', 1, null, null);
+  delete from public.ai_budget_holds where user_id is null;
+  perform test.rec('usage that was never written: the start stays used, months later too',
+    public.ai_budget_hold_for('x', 11, null, null, test.uid(2), 10, 10, 1000) = '{"refused": "person-month"}'::jsonb);
+  perform test.rec('...but it takes nothing of this day or month, not from the person and not from the total',
+    public.ai_budget_hold_for('x', 10, 9, null, test.uid(2), 10, 10, 1000) = '{"refused": "total"}'::jsonb
+    and (public.ai_budget_hold_for('x', 10, 10, 10, test.uid(2), 10, 10, 1000) ->> 'hold') is not null);
+  perform test.su();
+  perform test.rec('...nor on /admin', (public.admin_budget_status() ->> 'holds_month')::bigint = 10);
+  insert into auth.users (id, email) values (test.uid(23), 'gone23@example.test');
+  insert into public.ai_budget_holds (task, estimate_usd_micro, at, user_id) values ('left', 5, month_start - interval '1 minute', test.uid(23));
+  delete from auth.users where id = test.uid(23);
+  perform test.as_service();
+  perform public.ai_budget_hold('x', 1, null, null);
+  perform test.rec('an old hold of an account that is deleted goes', not exists (select 1 from public.ai_budget_holds where task = 'left'));
+  delete from public.ai_budget_holds;
   perform test.rec('no amount below zero, and no month of zero',
     test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 1, -1)', test.uid(2)))
     and test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 0, null)', test.uid(2))));
@@ -264,13 +329,12 @@ begin
   perform test.su();
   perform test.rec('/admin shows the same total before and after', public.admin_budget_status() = w
     and (w ->> 'recorded_day')::bigint = 1000 and (w ->> 'recorded_month')::bigint = 1000);
-  perform test.rec('kept is a day, a task and an amount, and nothing else',
+  perform test.rec('kept is a day, a task and an amount, of this month only, and nothing else',
     (select array_agg(a.attname::text order by a.attnum) from pg_attribute a
       where a.attrelid = 'private.ai_spend_deleted'::regclass and a.attnum > 0 and not a.attisdropped) = array['day', 'task', 'usd_micro']
     and (select jsonb_object_agg(d.day || ' ' || d.task, d.usd_micro) from private.ai_spend_deleted d) = jsonb_build_object(
       (day_start at time zone 'UTC')::date || ' wine_insight', 750,
-      (day_start at time zone 'UTC')::date || ' label_extraction', 5,
-      ((month_start - interval '1 second') at time zone 'UTC')::date || ' wine_insight', 4000));
+      (day_start at time zone 'UTC')::date || ' label_extraction', 5));
   delete from auth.users where id = test.uid(22);
   perform test.rec('the next one is added to the same amount',
     (select d.usd_micro from private.ai_spend_deleted d
@@ -325,11 +389,14 @@ begin
   delete from private.sign_in_uses;
   insert into private.sign_in_uses values ('code:all', '*', now() - interval '25 hours', 3), ('code:all', '*', now() - interval '2 hours', 4);
   insert into private.sign_in_salts values ((now() at time zone 'utc')::date - 1, 'yesterday') on conflict (day) do update set salt = excluded.salt;
+  delete from private.ai_spend_deleted;
+  insert into private.ai_spend_deleted values ((month_start at time zone 'UTC')::date - 1, 'x', 5), ((month_start at time zone 'UTC')::date, 'x', 7);
   perform test.as_service();
-  perform test.rec('the purge says what it deleted', public.sign_in_purge() = '{"counts": 1, "salts": 1}'::jsonb);
+  perform test.rec('the purge says what it deleted', public.sign_in_purge() = '{"counts": 1, "salts": 1, "ai_amounts": 1}'::jsonb);
   perform test.su();
   perform test.rec('...and keeps what is still of use', (select sum(used) from private.sign_in_uses) = 4
-    and (select count(*) from private.sign_in_salts) = 1);
+    and (select count(*) from private.sign_in_salts) = 1
+    and (select sum(d.usd_micro) from private.ai_spend_deleted d) = 7);
   if to_regclass('cron.job') is not null then
     perform test.rec('the purge is scheduled hourly', exists (
       select 1 from cron.job where jobname = 'sign-in-counts-purge' and schedule = '12 * * * *' and active));

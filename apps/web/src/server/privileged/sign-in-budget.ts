@@ -17,7 +17,8 @@ let warned = false;
  * keep everybody from a code. Only the address's own budget then applies.
  *
  * It fails OPEN, unlike the PIN's budget: a code still has Supabase Auth's own limits behind it, and without this count
- * people must still be able to sign in. Until the migration is applied that is one log line per server instance.
+ * people must still be able to sign in. Until the migration is applied that is one log line per server instance. Applied,
+ * the database itself counts nothing until its clean-up job has run there once.
  */
 export async function spendSignInBudget(
   step: "code" | "check",

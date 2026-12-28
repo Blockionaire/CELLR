@@ -13,6 +13,8 @@
 --    Codes the iPhone app asks for go to Supabase Auth directly and are not seen here.
 --    Neither the address nor the visitor is stored: only sha256(salt of the UTC day | value), as in 0083, under a salt
 --    of its own, so these counts cannot be tied to the PIN's.
+--    Nothing is counted, and nobody refused, until the clean-up (4) has run once on this database: a server that already
+--    has the new code when this is applied, such as an older preview, then records nothing that is never deleted.
 -- 2. The AI budget. The total no longer forgets what a deleted account had used, and reads everything it counts in one
 --    statement. Per person: ai_budget_hold_for checks what one person used, this UTC day and this UTC month, after an
 --    amount to start with, before it asks the total (ai_budget_hold) for room, under the same lock.
@@ -40,7 +42,14 @@ create table if not exists private.sign_in_uses (
 create index if not exists sign_in_uses_window_idx on private.sign_in_uses (window_start);
 alter table private.sign_in_salts enable row level security;
 alter table private.sign_in_uses  enable row level security;
-revoke all on private.sign_in_salts, private.sign_in_uses from public, anon, authenticated, service_role;
+-- One row from the first time the clean-up ran here: from then on counts may be made (sign_in_budget, sign_in_purge).
+create table if not exists private.sign_in_clean_up (
+  one_row   boolean     primary key default true check (one_row),
+  first_ran timestamptz not null default now()
+);
+alter table private.sign_in_clean_up enable row level security;
+revoke all on private.sign_in_salts, private.sign_in_uses, private.sign_in_clean_up
+  from public, anon, authenticated, service_role;
 
 -- Spends one of a budget, atomically (the row lock of the upsert): false, and nothing spent, when it is used up.
 -- A null limit only counts.
@@ -89,6 +98,11 @@ begin
   if coalesce(p_step, '') not in ('code', 'check') or v_email = '' then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
+  -- no salt and no count before something here is known to delete them: until then this is as if it were not applied
+  if not exists (select 1 from private.sign_in_clean_up) then
+    return query select true, 0;
+    return;
+  end if;
   if p_step = 'code' then
     l_pair := 5;  l_source := 30; l_source_day := 200; l_address := 100;
   else
@@ -124,6 +138,8 @@ end $$;
 -- 2a. What deleted accounts had used. Deleting an account takes its ai_usage rows along (0006), but the provider has
 -- billed those calls: without this the day's and the month's total would drop, and give room that is not there. Kept is
 -- one amount per UTC day and task, added up over everybody who left: no person, household, call, model or time of day.
+-- And only for the UTC month that is running, the longest the budget looks back: on a quiet day one amount can be one
+-- person's. Older usage is not added, and the hourly clean-up (4) deletes a month that is over.
 -- An amount is what the budget counted for the row: its cost or, when that is unknown, what was held for it.
 create table if not exists private.ai_spend_deleted (
   day       date   not null,
@@ -143,6 +159,7 @@ begin
   insert into private.ai_spend_deleted as d (day, task, usd_micro)
   select (g.at at time zone 'UTC')::date, g.task, sum(coalesce(g.cost_usd_micro, g.cost_hold_usd_micro, 0))
     from gone g
+   where g.at >= date_trunc('month', now(), 'UTC')
    group by 1, 2 having sum(coalesce(g.cost_usd_micro, g.cost_hold_usd_micro, 0)) > 0
    order by 1, 2
   on conflict (day, task) do update set usd_micro = d.usd_micro + excluded.usd_micro;
@@ -156,6 +173,14 @@ create or replace trigger ai_usage_deleted after delete on public.ai_usage
 -- holds and that sum in ONE statement. A call that ends writes its usage first and gives its hold back after that, without
 -- the lock. Read in two statements, usage and then holds, both could happen in between and the call was missed altogether;
 -- one statement sees one moment: the hold, the usage, or for an instant both. Never neither.
+-- And a hold in somebody's name (2c) no longer goes when its month is over. It is there because its call still runs or its
+-- usage could not be written, and is then the only sign that this person used that much: without it their start would be
+-- given again. The total looks at the month of a hold, so an older one does not count for it. Holds without a name are of
+-- no use after their month and go, as before; so do those of an account that is deleted.
+alter table public.ai_budget_holds
+  add column if not exists user_id uuid references auth.users on delete set null;
+create index if not exists ai_budget_holds_user_idx on public.ai_budget_holds (user_id, at) where user_id is not null;
+
 create or replace function public.ai_budget_hold(p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint)
   returns uuid language plpgsql security definer set search_path = '' as $$
 declare
@@ -170,7 +195,7 @@ begin
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtext('cellr.ai_budget'));
-  delete from public.ai_budget_holds where at < month_start;
+  delete from public.ai_budget_holds where at < month_start and user_id is null;
   select coalesce(sum(x.usd_micro) filter (where x.at >= day_start), 0), coalesce(sum(x.usd_micro), 0)
     into used_day, used_month
     from (
@@ -217,19 +242,17 @@ create or replace function public.admin_budget_status(p_now timestamptz default 
 $$;
 
 -- 2c. Per person.
--- Whose call a hold is for, so two calls of one person at once cannot both take their last room. Holds go when their
--- call's usage is recorded, or at the start of the next month; when an account is deleted the hold stays, without it.
-alter table public.ai_budget_holds
-  add column if not exists user_id uuid references auth.users on delete set null;
-create index if not exists ai_budget_holds_user_idx on public.ai_budget_holds (user_id, at) where user_id is not null;
-
+-- A hold says whose call it is for (user_id, 2b), so two calls of one person at once cannot both take their last room. It
+-- goes when its call's usage is recorded, and not before, however long that takes; when the account is deleted it stays for
+-- the rest of its month, without the name.
 -- ai_budget_hold for one person: {"hold": id}, or {"refused": "person-day" | "person-month" | "total"}. The amounts come
 -- from the server with every call, so they can differ from person to person without a change here.
 --   p_person_daily, p_person_monthly   per UTC day and UTC month; null: no limit of that kind
 --   p_person_start                     once per person, used first: until this much was used, ever, neither counts; null: none
 -- Used by a person = as the total counts it, for this person's calls: one whose cost is unknown (a time-out) at the amount
 -- the total books for it, no more. The start is not kept anywhere: it is the first p_person_start of everything the person
--- ever used, so it cannot be given twice, and a call that goes past it counts for the part beyond.
+-- ever used or still holds, whatever the month, so it cannot be given twice, and a call that goes past it counts for the
+-- part beyond.
 -- Both limits reached: "person-month", the one that takes longer.
 create or replace function public.ai_budget_hold_for(
     p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint, p_user uuid,
@@ -326,16 +349,21 @@ $$;
 
 -- ---- 4. The clean-up ----------------------------------------------------------------------------------------------
 -- Counts a day old (the longest window is a day) and the salts of UTC days that are over: a pseudonym can be tied to an
--- address only during its own UTC day and up to an hour after it.
+-- address only during its own UTC day and up to an hour after it. The first run also lets the counting begin (1), in the
+-- same transaction: a run that fails lets nothing begin. So it is for the job to call, not for a person in a hurry.
+-- It also deletes what deleted accounts had used in a month that is over (2a): no budget counts it any more.
 create or replace function public.sign_in_purge()
   returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_uses int; v_salts int;
+declare v_uses int; v_salts int; v_amounts int;
 begin
   delete from private.sign_in_uses u where u.window_start < now() - interval '1 day';
   get diagnostics v_uses = row_count;
   delete from private.sign_in_salts s where s.day < (now() at time zone 'utc')::date;
   get diagnostics v_salts = row_count;
-  return jsonb_build_object('counts', v_uses, 'salts', v_salts);
+  delete from private.ai_spend_deleted d where d.day < (date_trunc('month', now(), 'UTC') at time zone 'UTC')::date;
+  get diagnostics v_amounts = row_count;
+  insert into private.sign_in_clean_up default values on conflict (one_row) do nothing;
+  return jsonb_build_object('counts', v_uses, 'salts', v_salts, 'ai_amounts', v_amounts);
 end $$;
 
 revoke all on function public.sign_in_budget(text, text, text),
@@ -349,7 +377,7 @@ grant execute on function public.sign_in_budget(text, text, text),
 
 -- Every hour at minute 12. On Supabase pg_cron is available and this creates (or keeps) the job; elsewhere (plain
 -- Postgres in tests and CI) it is skipped with a warning. The limits do not need the job: an old window is never spent
--- again. The privacy policy's "about a day" does.
+-- again, nor an amount of an earlier month counted. What the privacy policy says about how long they stay does.
 -- Verify after running: select jobname, schedule, active from cron.job where jobname = 'sign-in-counts-purge';
 do $$
 begin

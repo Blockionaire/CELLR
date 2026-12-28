@@ -529,8 +529,8 @@ describe("a wine profile", () => {
 
     // The person's own share used up: said so, with when it works again; no second try either.
     for (const [share, words] of [
-      ["day", /for today.*tomorrow/],
-      ["month", /for this month.*1st of next month/],
+      ["day", /today's AI limit for this.*tomorrow/],
+      ["month", /this month's AI limit for this.*1st of next month/],
     ] as const) {
       const used = setup({}, { ok: false, kind: "budget", usage, share });
       for (const ask of [used.service.generate("v1"), used.service.valuate("v1")])

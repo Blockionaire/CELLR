@@ -14,9 +14,9 @@ const PLACES = [
 
 describe("a person's own share of the AI, used up", () => {
   it.each([
-    ["en", en, /for today.*works again tomorrow morning/, /1st of next month/],
-    ["nl", nl, /voor vandaag is op.*Morgenochtend werkt het weer/, /1e van de volgende maand/],
-  ] as const)("%s: every screen says when it works again", (locale, messages, day, month) => {
+    ["en", en, /works again tomorrow morning/, /1st of next month/, /used up your AI/],
+    ["nl", nl, /Morgenochtend werkt het weer/, /1e van de volgende maand/, /Je AI voor .* is op/],
+  ] as const)("%s: every screen says when it works again", (locale, messages, day, month, all) => {
     // a message that cannot be read, or that misses a value, throws here instead of showing its key
     const t = createTranslator({
       locale,
@@ -30,6 +30,11 @@ describe("a person's own share of the AI, used up", () => {
         t(place, { count: 2, share: shareWord(share) });
       expect(says("day"), place).toMatch(day);
       expect(says("month"), place).toMatch(month);
+      // Only a label may use the whole share. The rest stops a little earlier, when the scanner may still work, so it
+      // must not say that all of it is gone.
+      const label = !place.startsWith("sommelier.");
+      for (const share of ["day", "month"] as const)
+        expect(all.test(says(share)), place).toBe(label);
       // everybody's limit, or an answer from before this field
       expect(says(null), place).not.toMatch(/\{|select/);
       expect(says(null), place).not.toMatch(day);
@@ -40,10 +45,13 @@ describe("a person's own share of the AI, used up", () => {
     ] as const) {
       const known = knownMessage(AI_SHARE_USED[share]);
       expect(known).not.toBeNull();
-      expect(t(`errors.known.${known!}`)).toMatch(words);
-      expect(
+      for (const text of [
+        t(`errors.known.${known!}`),
         t(share === "day" ? "bulkProfiles.halt.shareDay" : "bulkProfiles.halt.shareMonth"),
-      ).toMatch(words);
+      ]) {
+        expect(text).toMatch(words);
+        expect(text).not.toMatch(all);
+      }
     }
   });
 });
