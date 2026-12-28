@@ -719,3 +719,63 @@ describe("the 3D view on the page", () => {
     expect(cardScroll(100, 200, 400, 800)).toBe(100 - CARD_MARGIN);
   });
 });
+
+describe("a wine cooler built on the website, in 3D", () => {
+  const cooler = {
+    template: "cooler_dual" as const,
+    builtIn: false,
+    tone: "#a4a8ad",
+    door: "glass" as const,
+    light: "cool" as const,
+    zones: [
+      { number: 1, fromRow: 1, toRow: 2, purpose: "serving" as const, targetTempC: 8 },
+      { number: 2, fromRow: 3, toRow: 5, purpose: "storage" as const, targetTempC: 12 },
+    ],
+  };
+  const place = unit({
+    kind: "fridge",
+    rows: 5,
+    cols: 4,
+    bottles: [bottle("a", 2, 1), bottle("b", 3, 4)],
+  });
+
+  it("has its body, head and foot, a glass door with a handle, displays and a light per zone", () => {
+    const scene = rackScene(place, cooler);
+    const count = (m: Board["material"]) => scene.boards.filter((b) => b.material === m).length;
+    expect(count("glass")).toBe(1);
+    // the head's display and the bar's
+    expect(count("display")).toBe(2);
+    // under the top and under the bar between the two zones
+    expect(count("glow")).toBe(2);
+    expect(scene.shell).toEqual({ tone: "#a4a8ad", light: "cool" });
+    // the bottles lie where they always lie: the bar replaces a shelf, it moves no spot
+    const plain = rackScene(place);
+    expect(scene.bottles.map((b) => b.at)).toEqual(plain.bottles.map((b) => b.at));
+    // the head and the foot make it taller than the plain fridge
+    expect(scene.bounds.max[1]).toBeGreaterThan(plain.bounds.max[1]);
+    expect(scene.bounds.min[1]).toBeLessThan(plain.bounds.min[1]);
+    // the pane is in front of every bottle's neck
+    const door = scene.boards.find((b) => b.material === "glass")!;
+    expect(door.at[2] - door.size[2] / 2).toBeGreaterThan(rack3d.BOTTLE_LENGTH / 2);
+  });
+
+  it("built in, stands under a stone worktop; unlit and with a solid door, it has neither light nor pane", () => {
+    const scene = rackScene(place, {
+      ...cooler,
+      builtIn: true,
+      light: "none",
+      door: "solid",
+      zones: [],
+    });
+    const count = (m: Board["material"]) => scene.boards.filter((b) => b.material === m).length;
+    expect(count("stone")).toBe(1);
+    expect(count("glow")).toBe(0);
+    expect(count("glass")).toBe(0);
+    expect(count("display")).toBe(1);
+  });
+
+  it("is the place as its kind without a cooler", () => {
+    expect(rackScene(place).shell).toBeNull();
+    expect(boardsOf("fridge", 5, 4).some((b) => b.material === "glass")).toBe(false);
+  });
+});

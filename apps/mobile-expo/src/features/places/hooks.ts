@@ -1,13 +1,14 @@
-import type { HouseholdSummary, RackView } from "@cellr/domain";
+import type { HouseholdSummary, RackView, SmartStorageUnitView } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useTranslations } from "use-intl";
 import type { ApiClient } from "../../api/client";
 import { fetchMe } from "../../api/cellar";
-import { meKey, racksKey } from "../../api/keys";
+import { meKey, racksKey, smartPlacesKey } from "../../api/keys";
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
+import { fetchSmartPlaces } from "../../api/smart-places";
 import { getRuntime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import type { Translate } from "./copy";
@@ -58,6 +59,21 @@ export function useRacks(scope: PlacesScope): UseQueryResult<RackView> {
     queryKey: racksKey(scope.userId, scope.householdId ?? "none"),
     queryFn: ({ signal }) => fetchRacks(scope.api, signal),
     enabled: scope.householdId !== null,
+  });
+}
+
+/**
+ * What each place is built as, from the website (api/smart-places.ts): null while it is not known, where the Smart
+ * Cellar API is closed, and when it could not be read. Never an error on screen: without it a place is drawn as its
+ * kind, rows and columns, as before. Not asked again for a minute (a template changes on the website, rarely).
+ */
+export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageUnitView[] | null> {
+  return useQuery({
+    queryKey: smartPlacesKey(scope.userId, scope.householdId ?? "none"),
+    queryFn: ({ signal }) => fetchSmartPlaces(scope.api, signal),
+    enabled: scope.householdId !== null,
+    staleTime: 60_000,
+    retry: 1,
   });
 }
 

@@ -127,6 +127,14 @@ template from the smart-cellar requests when they are open; and its renderer lea
 places lack: rods, angled boards, and bottles lying sideways on wall pegs. Until then such a place shows in the app as
 its kind, rows and columns.
 
+The first of those is in: the wine coolers. Where `GET /smart-cellar/storage` answers, a place built on the website as
+a single, dual-zone or undercounter cooler is drawn as one in Racks (`app/features/places/front-model.ts`: a head and
+a display, an insulated bar between zones, the light in each zone, a glass door, a foot, built in under a worktop) and
+in 3D (`rack3d/scene-model.ts`), in the colour chosen on the website, with each zone's set temperature in words under
+the plan. Still to come, in this order: choosing a template with a preview when making a place (that needs the Smart
+Cellar layout write, `PUT /smart-cellar/storage/:id/layout`, open only where `CELLR_SMART_CELLAR=write`), then
+changing a cooler's zones and temperatures in the app.
+
 The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none
 leaves a bottle behind; each ends within the flight's own limits):
 

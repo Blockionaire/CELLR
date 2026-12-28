@@ -9,8 +9,10 @@ import Svg, {
   RadialGradient,
   Rect,
   Stop,
+  Text as SvgText,
 } from "react-native-svg";
 import mark from "../../../assets/brand/logo-mark.png";
+import { useLocaleChoice } from "../../i18n/provider";
 import { Text } from "../../ui/text";
 import { spotLabel, type Translate } from "./copy";
 import { litCount, litOf, type Highlight, type PhaseOf } from "./floor-model";
@@ -27,6 +29,7 @@ import {
   type SpotFill,
 } from "./front-model";
 import { shelvesOf, type Cell } from "./model";
+import { tempText, type Cooler } from "./templates";
 
 export interface FloorPlanProps {
   unit: RackUnit;
@@ -45,6 +48,8 @@ export interface FloorPlanProps {
   onHold: (bottle: PlacedBottle) => void;
   /** The place itself, spot by spot (and for spots too small to tap). */
   onOpen: () => void;
+  /** The wine cooler the place is built as on the website (templates.ts), or null: drawn as its kind. */
+  cooler?: Cooler | null;
 }
 
 /** The CELLR mark's own proportion (assets/brand/logo-mark.png, the website's). */
@@ -74,11 +79,13 @@ export function FloorPlan({
   onBottle,
   onHold,
   onOpen,
+  cooler = null,
 }: FloorPlanProps) {
+  const { locale } = useLocaleChoice();
   const shelves = useMemo(() => shelvesOf(unit), [unit]);
   const layout = useMemo(
-    () => frontLayout(unit.kind, unit.rows, unit.cols, width),
-    [unit.kind, unit.rows, unit.cols, width],
+    () => frontLayout(unit.kind, unit.rows, unit.cols, width, cooler),
+    [unit.kind, unit.rows, unit.cols, width, cooler],
   );
   const whole = screenReader || layout.size < TAP_CELL;
   const drawing = useMemo(() => {
@@ -91,8 +98,8 @@ export function FloorPlan({
           type: cell.bottle?.type ?? null,
           lit: cell.bottle ? litOf(cell.bottle, highlight, phaseOf) : null,
         });
-    return frontDrawing(unit.kind, layout, spots);
-  }, [shelves, highlight, phaseOf, unit.kind, layout]);
+    return frontDrawing(unit.kind, layout, spots, cooler);
+  }, [shelves, highlight, phaseOf, unit.kind, layout, cooler]);
 
   // The newest handlers, behind callbacks that stay the same, so that a spot's press area is made again only when its
   // bottle changes (a highlight renders the page, and with it every plan).
@@ -121,9 +128,25 @@ export function FloorPlan({
   }, [key, reduced, glow]);
 
   const lit = litCount(unit, highlight, phaseOf);
+  // a cooler's zones, in words: what its displays show, readable at any text size and by VoiceOver
+  const zones = (cooler?.zones ?? []).map((z) =>
+    [
+      t("placement.zoneLine", {
+        n: z.number,
+        purpose: t(`placement.zone.${z.purpose}`),
+        count: z.toRow - z.fromRow + 1,
+        from: z.fromRow,
+        to: z.toRow,
+      }),
+      z.targetTempC === null
+        ? t("placement.notSet")
+        : t("placement.setTo", { temp: tempText(z.targetTempC, locale) }),
+    ].join(", "),
+  );
   const label = [
     t("mobile.places.floor.label", { unit: unit.label }),
     t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free }),
+    ...zones,
     highlight ? t("mobile.places.floor.lit", { count: lit }) : null,
   ]
     .filter(Boolean)
@@ -131,7 +154,7 @@ export function FloorPlan({
 
   const picture = (
     <View style={{ width: layout.width, height: layout.height }}>
-      <Drawing drawing={drawing} />
+      <Drawing drawing={drawing} locale={locale} />
       <Marks drawing={drawing} />
       {drawing.rings.length > 0 ? (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glow }]}>
@@ -173,6 +196,18 @@ export function FloorPlan({
       ) : (
         <View style={styles.frame}>{picture}</View>
       )}
+      {zones.length > 0 ? (
+        <View
+          accessibilityElementsHidden={screenReader}
+          importantForAccessibility={screenReader ? "no-hide-descendants" : "auto"}
+        >
+          {zones.map((line) => (
+            <Text key={line} tone="ink2" variant="small">
+              {line}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {/* what a tap here does: a spot's wine, or (spots too small to tap) the place; VoiceOver has the button's hint */}
       <Text
         accessibilityElementsHidden={screenReader}
@@ -225,7 +260,13 @@ function shapeOf(shape: Shape, i: number, ids: string) {
 const pct = (v: number) => `${v * 100}%`;
 
 /** The place and its bottles, as one SVG: drawn again only for a new drawing. */
-const Drawing = memo(function Drawing({ drawing }: { drawing: FrontDrawing }) {
+const Drawing = memo(function Drawing({
+  drawing,
+  locale,
+}: {
+  drawing: FrontDrawing;
+  locale: string;
+}) {
   const ids = `front${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
   return (
     <Svg
@@ -273,6 +314,20 @@ const Drawing = memo(function Drawing({ drawing }: { drawing: FrontDrawing }) {
         })}
       </Defs>
       {drawing.shapes.map((shape, i) => shapeOf(shape, i, ids))}
+      {/* a cooler's displays: the temperature each zone is set to, as its own display shows it */}
+      {drawing.displays.map((d) => (
+        <SvgText
+          fill="#cfe9ff"
+          fontSize={d.size}
+          fontWeight="600"
+          key={d.zone}
+          textAnchor="middle"
+          x={d.x}
+          y={d.y + d.size * 0.36}
+        >
+          {d.tempC === null ? "–" : `${tempText(d.tempC, locale)}°`}
+        </SvgText>
+      ))}
     </Svg>
   );
 });

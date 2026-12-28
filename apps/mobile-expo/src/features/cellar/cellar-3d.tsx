@@ -1,6 +1,6 @@
 import type { RackView } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { cloneElement, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { cloneElement, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View, type RefreshControlProps, type ScrollViewInstance } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Button } from "../../ui/button";
@@ -10,7 +10,14 @@ import { Loading } from "../../ui/loading";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
-import { usePlacesScope, useRacks, useText, type PlacesScope } from "../places/hooks";
+import {
+  usePlacesScope,
+  useRacks,
+  useSmartPlaces,
+  useText,
+  type PlacesScope,
+} from "../places/hooks";
+import { byPlace, coolerOf } from "../places/templates";
 import { Rack3D } from "../places/rack3d/lazy-3d";
 import type { Pictures } from "../places/rack3d/rack-3d-view";
 import { cardScroll } from "../places/rack3d/view-layout";
@@ -64,6 +71,8 @@ function Page({
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
+  // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
+  const smart = useSmartPlaces(scope);
   const [chosen, setChosen] = useState<string | null>(null);
   // a finger on the 3D view holds the page still
   const [touching, setTouching] = useState(false);
@@ -75,7 +84,7 @@ function Page({
     onRefresh: () => {
       refreshControl.props.onRefresh?.();
       setPulling(true);
-      void racks.refetch().finally(() => setPulling(false));
+      void Promise.all([racks.refetch(), smart.refetch()]).finally(() => setPulling(false));
     },
     refreshing: refreshControl.props.refreshing || pulling,
   });
@@ -88,6 +97,9 @@ function Page({
   const view = racks.data;
   const units = view?.units ?? [];
   const unit = units.find((u) => u.id === chosen) ?? units[0] ?? null;
+  // the same cooler for as long as the place and the website's answer stay the same: the 3D scene is built from it
+  const templates = useMemo(() => byPlace(smart.data), [smart.data]);
+  const cooler = useMemo(() => (unit ? coolerOf(unit, templates) : null), [unit, templates]);
   /** Put a bottle in this place: its own page, where a free spot is chosen. */
   const placeHere = () => {
     if (unit) router.push({ pathname: "/places/[id]", params: { id: unit.id } });
@@ -172,6 +184,7 @@ function Page({
             onPlace={unit.free > 0 ? placeHere : undefined}
             onTouching={setTouching}
             t={t}
+            cooler={cooler}
             unit={unit}
           />
         </View>
