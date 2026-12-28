@@ -176,6 +176,7 @@ script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names
 | Many codes for one address | 25 in one hour of the last 24, on the web alone; which address is not kept       | somebody who mistypes asks for two or three                        |
 | Many refusals              | 25 in 24 hours                                                                   | one person gives a few                                             |
 | AI close to its limit      | 80% of the day's or the month's total                                            | time to raise it, or to look who, before everybody goes without AI |
+| Codes are not counted      | always, until the clean-up job has run once on the database                      | no codes then means nobody counts, not that all is quiet           |
 | No total for the AI set    | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
 
 ## 5. What is missing

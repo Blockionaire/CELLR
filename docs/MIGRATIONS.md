@@ -1172,7 +1172,7 @@ is merged. If step 3 cannot follow the same day, nothing breaks, but say so to t
 
 **Previews that already have the new code** use staging and call the new functions from the moment step 1 is done there. They
 record nothing too early: the database counts no code, makes no salt and refuses nobody until `sign_in_purge` has completed
-once on it (`private.sign_in_clean_up`). The job's first run does that by itself. **Never call `sign_in_purge` by hand on a
+once on it (`private.sign_in_clean_up`); `/admin` says so until then. The job's first run does that by itself. **Never call `sign_in_purge` by hand on a
 hosted database to go faster:** counting would begin without a job that is known to run. This is a safety net and does not
 replace the gate of step 2, which also proves the schedule and that the newest run succeeded.
 

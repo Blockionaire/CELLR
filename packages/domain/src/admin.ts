@@ -413,6 +413,10 @@ export const AdminSignUpWatchSchema = z.object({
   ai_person_day: Count,
   /** What accounts that are gone by now had used of the AI this month, in micro-USD. */
   ai_deleted_month: Count,
+  /** False until the clean-up job has run once: nothing is counted yet, so the numbers of codes say nothing. */
+  counting: z.boolean(),
+  /** Holds in somebody's name more than a day old: a call whose usage or whose release was not written. */
+  holds_unsettled: Count,
 });
 export type AdminSignUpWatch = z.infer<typeof AdminSignUpWatchSchema>;
 
@@ -439,7 +443,8 @@ export type WatchWarning =
   | { kind: "address"; hour: number }
   | { kind: "refused"; day: number }
   | { kind: "budget"; period: "day" | "month"; share: number }
-  | { kind: "budget-unset" };
+  | { kind: "budget-unset" }
+  | { kind: "not-counting" };
 
 /**
  * What the admin should look at now: AI spending first, then codes, accounts and refusals. `budget` null:
@@ -460,6 +465,7 @@ export function watchWarnings(
         warnings.push({ kind: "budget", period, share });
     }
   }
+  if (!watch.counting) warnings.push({ kind: "not-counting" });
   if (watch.codes_1h >= WATCH.codesHour || watch.codes_24h >= WATCH.codesDay)
     warnings.push({ kind: "codes", hour: watch.codes_1h, day: watch.codes_24h });
   if (watch.code_address_hour >= WATCH.codesAddressHour)

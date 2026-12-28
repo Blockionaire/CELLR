@@ -43,13 +43,15 @@ begin
   perform test.su();
   perform test.rec('...and nothing is recorded, no count, no total and no salt',
     not exists (select 1 from private.sign_in_uses) and not exists (select 1 from private.sign_in_salts));
+  perform test.rec('...which /admin is told', public.admin_sign_up_watch() -> 'counting' = 'false'::jsonb);
   perform test.as_service();
   perform test.rec('nobody lets it begin directly, the service role neither',
     test.denied('insert into private.sign_in_clean_up default values') and test.denied('select 1 from private.sign_in_clean_up'));
   perform public.sign_in_purge();
   perform public.sign_in_purge();
   perform test.su();
-  perform test.rec('the clean-up ran: from now on it counts, however often it runs', (select count(*) from private.sign_in_clean_up) = 1);
+  perform test.rec('the clean-up ran: from now on it counts, however often it runs', (select count(*) from private.sign_in_clean_up) = 1
+    and public.admin_sign_up_watch() -> 'counting' = 'true'::jsonb);
   perform test.as_service();
 
   -- ---- asking for a code ------------------------------------------------------------------------------------------
@@ -284,6 +286,10 @@ begin
     and (public.ai_budget_hold_for('x', 10, 10, 10, test.uid(2), 10, 10, 1000) ->> 'hold') is not null);
   perform test.su();
   perform test.rec('...nor on /admin', (public.admin_budget_status() ->> 'holds_month')::bigint = 10);
+  -- one of 70 days old, one of just now; and one in nobody's name
+  insert into public.ai_budget_holds (task, estimate_usd_micro, at) values ('nobody', 5, now() - interval '2 days');
+  perform test.rec('/admin counts the holds in somebody''s name that are more than a day old, of whatever month',
+    (public.admin_sign_up_watch() ->> 'holds_unsettled')::int = 1);
   insert into auth.users (id, email) values (test.uid(23), 'gone23@example.test');
   insert into public.ai_budget_holds (task, estimate_usd_micro, at, user_id) values ('left', 5, month_start - interval '1 minute', test.uid(23));
   delete from auth.users where id = test.uid(23);

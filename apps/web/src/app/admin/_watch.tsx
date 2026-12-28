@@ -38,6 +38,12 @@ export function warningText(w: WatchWarning): { text: string; href: string; link
         text: `The AI has used ${pct(w.share)} of ${w.period === "day" ? "today's" : "this month's"} limit. When it is used up, everybody goes on without the AI until ${w.period === "day" ? "midnight UTC" : "the next month"}.`,
         ...ai,
       };
+    case "not-counting":
+      return {
+        text: "Sign-in codes are not counted yet, and nobody is refused: the job that deletes the counts (sign-in-counts-purge) has not run on this database. It runs every hour, at 12 past.",
+        href: "/admin/system/health",
+        link: "Open System health",
+      };
     case "codes":
       return {
         text: `Many sign-in codes: ${num(w.hour)} this hour, ${num(w.day)} in 24 hours, on the website alone. Check how many e-mails the plan still allows today: when they run out, nobody gets a code.`,
@@ -99,12 +105,14 @@ export function SignUpWatch({ watch, personLimits }: { watch: Watch; personLimit
           />
           <Kpi
             label="Sign-in codes, 24 hours"
-            value={num(n.codes_24h)}
-            hint={`${num(n.codes_1h)} this hour · website only`}
+            value={n.counting ? num(n.codes_24h) : "Not counted"}
+            hint={
+              n.counting ? `${num(n.codes_1h)} this hour · website only` : "See the notice above"
+            }
           />
           <Kpi
             label="Refused, 24 hours"
-            value={num(n.refused_24h)}
+            value={n.counting ? num(n.refused_24h) : "Not counted"}
             hint="Codes asked for or tried too often · website only"
           />
           <Kpi
@@ -121,6 +129,11 @@ export function SignUpWatch({ watch, personLimits }: { watch: Watch; personLimit
             label="AI this month, deleted accounts"
             value={usd(n.ai_deleted_month)}
             hint="What accounts that are gone had used. Much of it: accounts may be made again and again for a new start"
+          />
+          <Kpi
+            label="AI calls never settled"
+            value={num(n.holds_unsettled)}
+            hint="More than a day old: what was held for the call still counts towards that person's start"
           />
         </Kpis>
       </div>

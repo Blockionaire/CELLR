@@ -307,6 +307,9 @@ end $$;
 -- included. code_address_hour: the most codes asked for in one hour of the last day for one address, without
 -- saying which. ai_person_day: the most one person used this UTC day, without saying who. ai_deleted_month: what accounts
 -- that are gone by now had used of the AI this UTC month (2a). Much of it: accounts may be made and deleted for a new start.
+-- counting: whether codes are counted here at all (1); false: the numbers of codes are 0 because nobody counts.
+-- holds_unsettled: holds in somebody's name more than a day old, of whatever month. No call runs that long: its usage was
+-- not written, or its hold could not be given back, and that person's start is lower by it.
 create or replace function public.admin_sign_up_watch(p_now timestamptz default now())
   returns jsonb language sql stable security definer set search_path = '' as $$
   with counts as (
@@ -343,7 +346,10 @@ create or replace function public.admin_sign_up_watch(p_now timestamptz default 
     'ai_person_day', (select coalesce(max(s.cost), 0) from spent s),
     'ai_deleted_month', (select coalesce(sum(d.usd_micro), 0) from private.ai_spend_deleted d
                           where d.day between (date_trunc('month', p_now, 'UTC') at time zone 'UTC')::date
-                                          and (p_now at time zone 'UTC')::date)
+                                          and (p_now at time zone 'UTC')::date),
+    'counting', exists (select 1 from private.sign_in_clean_up),
+    'holds_unsettled', (select count(*) from public.ai_budget_holds h
+                         where h.user_id is not null and h.at < p_now - interval '1 day')
   ) from counts c;
 $$;
 

@@ -10,6 +10,8 @@
 # 3. As 1, for one person (0092): 20 of their own calls at once, with room for exactly 7, partly in their start.
 # 4. As 2, while accounts are deleted between a call's usage and its hold given back: at every moment the limit is used up,
 #    by a hold, by usage, or by what a deleted account had used.
+# 5. Two sessions delete accounts at the same moment, over and over, each with usage of the same forty tasks written in the
+#    opposite order. They add to the same forty amounts: neither may wait for the other in a circle, and nothing is lost.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/temp-cluster.sh
@@ -146,4 +148,36 @@ sleep 1
 read -r asked wrongly < <(ask ai_budget_hold)
 wait "$settling"
 echo "• accounts deleted: asked $asked times while $(grep -o 'settled [0-9]* calls' "$OUT/settled"), granted $wrongly (must be 0)"
-[ "$asked" -ge 20 ] && [ "$wrongly" = 0 ]
+[ "$asked" -ge 20 ] && [ "$wrongly" = 0 ] || exit 1
+
+# ---- 5. two accounts deleted at once -------------------------------------------------------------------------------
+sql -c "delete from private.ai_spend_deleted"
+leave() {
+  sql <<SQL
+do \$\$
+declare who uuid; stop_at timestamptz := clock_timestamp() + interval '4 seconds'; n int := 0;
+begin
+  while clock_timestamp() < stop_at loop
+    who := gen_random_uuid();
+    insert into auth.users (id, email) values (who, who || '@example.test');
+    insert into public.ai_usage (user_id, task, model, status, cost_usd_micro)
+      select who, 'task_' || i, 'm', 'ok', 1 from generate_series(1, 40) i order by i $1;
+    commit;
+    delete from auth.users where id = who;
+    commit;
+    n := n + 1;
+  end loop;
+  raise notice 'left %', n;
+end \$\$;
+SQL
+}
+leave asc 2>"$OUT/left1" & one=$!
+leave desc 2>"$OUT/left2" & two=$!
+circle=0
+wait "$one" || circle=1
+wait "$two" || circle=1
+[ "$circle" = 0 ] || { cat "$OUT/left1" "$OUT/left2"; exit 1; }
+left=$(cat "$OUT/left1" "$OUT/left2" | grep -o 'left [0-9]*' | awk '{ n += $2 } END { print n + 0 }')
+kept=$(sql -c "select coalesce(sum(usd_micro), 0) from private.ai_spend_deleted")
+echo "• two at once: $left accounts deleted, kept $kept micro-USD (must be 40 each)"
+[ "$left" -ge 20 ] && [ "$kept" = $((left * 40)) ]

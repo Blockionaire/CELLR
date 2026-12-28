@@ -113,12 +113,14 @@ export async function holdAiBudgetFor(
 }
 
 /**
- * Removes a hold once its call's usage is recorded (best effort). One that stays stops counting for the day and the month
- * when those are over; in a person's name it keeps counting towards their start, as its call may have been paid for.
+ * Removes a hold once its call's usage is recorded, with one more try. One that stays all the same counts beside that usage:
+ * for its day and month, and in a person's name towards their start until somebody removes it. /admin counts those.
  */
 export async function releaseAiBudget(holdId: string): Promise<void> {
   const db = createServiceClient();
   if (!db) return;
-  const { error } = await db.from("ai_budget_holds").delete().eq("id", holdId);
+  const remove = () => db.from("ai_budget_holds").delete().eq("id", holdId);
+  let { error } = await remove();
+  if (error) ({ error } = await remove());
   if (error) logWarn("ai_budget_release_failed", { code: error.code });
 }

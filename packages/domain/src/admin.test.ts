@@ -360,6 +360,8 @@ describe("watching an open sign-up", () => {
     code_address_hour: 0,
     ai_person_day: 0,
     ai_deleted_month: 0,
+    counting: true,
+    holds_unsettled: 0,
   };
   const budget = (day: number, limit: number | null = 100) => ({
     day: { recorded: day, held: 0, total: day, limit, share: limit === null ? null : day / limit },
@@ -375,6 +377,9 @@ describe("watching an open sign-up", () => {
     expect(kinds({ accounts_1h: 5, accounts_24h: 19, codes_1h: 10, codes_24h: 40 })).toEqual([]);
     // busy, and as busy as the week before: growth, not a wave
     expect(kinds({ accounts_24h: 30, accounts_week_before: 140 })).toEqual([]);
+  });
+  it("warns when codes are not counted: then no number of codes is not good news", () => {
+    expect(kinds({ counting: false })).toEqual(["not-counting"]);
   });
   it("warns from each threshold on", () => {
     expect(kinds({ codes_1h: WATCH.codesHour })).toEqual(["codes"]);

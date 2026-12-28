@@ -144,8 +144,12 @@ are counted in UTC.
 - Estimates can be wrong in either direction for a single call.
 - Usage from outside this app is not seen.
 - An unreleased hold counts its (deliberately high) estimate, not the real cost, so after failed writes the
-  budget errs on the careful side until the day / month rolls over. A person's start stays lower by that estimate for good:
-  nobody can tell afterwards whether that call was paid for.
+  budget errs on the careful side until the day / month rolls over. A person's start stays lower by that estimate for good.
+  There are two kinds, and the hold alone does not say which: a call that was cut off or whose usage could not be written,
+  where nobody can tell afterwards whether it was paid for; and a call whose usage **is** written and whose hold could not be
+  given back after two tries, which then counts twice. The second kind is in the server's log
+  (`ai_budget_release_failed`). `/admin` shows how many holds in somebody's name are more than a day old ("AI calls never
+  settled"). A few do no harm; a number that grows is a fault to look for.
 - A usage report missing its input or output token count is treated as unknown (NULL cost, counted with its
   hold), never as zero. A missing cached-token count only means nothing is priced as cached (errs high).
 - Per-user rate limits are unchanged and still apply first.
@@ -184,8 +188,9 @@ Read-only, for allowlisted admins (`CELLR_ADMIN_USER_IDS`). It shows the figures
   hours and the seven days before those (every new `auth.users` row, also one that never finished, on the web and in the
   app); accounts older than 7 days that were never confirmed and never signed in; sign-in codes asked for and requests
   refused on CELLR's own server (whole UTC hours; codes the iPhone app asks for go to Supabase directly and are **not**
-  in it); the most codes asked for in one hour of the last day for one address, never which (only as a warning); and the
-  most one person used of the AI this UTC day, never who; and what accounts that are gone by now had used of it this UTC month.
+  in it); the most codes asked for in one hour of the last day for one address, never which (only as a warning); the
+  most one person used of the AI this UTC day, never who; what accounts that are gone by now had used of it this UTC month;
+  how many holds in somebody's name are more than a day old; and whether sign-in codes are counted at all.
   The warnings above it compare these with the thresholds in
   `packages/domain/src/admin.ts` (`WATCH`). They are shown on the page, not sent.
 - **Platform budget**: recorded usage (cost, or hold when unknown) plus outstanding holds, against

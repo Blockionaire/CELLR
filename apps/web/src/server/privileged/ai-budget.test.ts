@@ -9,11 +9,13 @@ const env = {
   personMonthlyUsdMicro: 3_000_000 as number | null,
   personStartUsdMicro: 4_000_000 as number | null,
 };
-vi.mock("./client", () => ({ createServiceClient: () => ({ rpc }) }));
+const removed = vi.fn<(id: string) => Promise<{ error: { code: string } | null }>>();
+const from = () => ({ delete: () => ({ eq: (_: string, id: string) => removed(id) }) });
+vi.mock("./client", () => ({ createServiceClient: () => ({ rpc, from }) }));
 vi.mock("@/server/log", () => log);
 vi.mock("@/server/env", () => ({ getAiBudgetEnv: () => env }));
 
-const { holdAiBudgetFor } = await import("./ai-budget");
+const { holdAiBudgetFor, releaseAiBudget } = await import("./ai-budget");
 const called = () => rpc.mock.calls.map(([name]) => name);
 
 beforeEach(() => {
@@ -25,8 +27,32 @@ beforeEach(() => {
     personStartUsdMicro: 4_000_000,
   });
   rpc.mockReset();
+  removed.mockReset();
   log.logError.mockClear();
   log.logWarn.mockClear();
+});
+
+describe("giving a hold back", () => {
+  const failed = { error: { code: "57014" } };
+  it("once, when that works", async () => {
+    removed.mockResolvedValue({ error: null });
+    await releaseAiBudget("h1");
+    expect(removed.mock.calls).toEqual([["h1"]]);
+  });
+  it("tries once more, and says nothing when that works", async () => {
+    removed.mockResolvedValueOnce(failed).mockResolvedValueOnce({ error: null });
+    await releaseAiBudget("h1");
+    expect(removed.mock.calls).toEqual([["h1"], ["h1"]]);
+    expect(log.logWarn).not.toHaveBeenCalled();
+  });
+  it("twice is enough: the call it belongs to does not fail because of it", async () => {
+    removed.mockResolvedValue(failed);
+    await releaseAiBudget("h1");
+    expect(removed).toHaveBeenCalledTimes(2);
+    expect(log.logWarn).toHaveBeenCalledExactlyOnceWith("ai_budget_release_failed", {
+      code: "57014",
+    });
+  });
 });
 
 describe("the AI budget of one person", () => {
