@@ -29,7 +29,8 @@ import {
   type PlannedPlace,
   type PlanItem,
 } from "./batch-places";
-import { isKept, type KeptAnswer, type KeptBatches } from "./batch-kept";
+import { leftOf } from "./batch-format";
+import { isKept, type KeptAnswer, type KeptBatches, type Left } from "./batch-kept";
 import type { AiConsentGate } from "./consent-gate";
 import {
   defaultChoice,
@@ -105,7 +106,8 @@ export type { Batch, BatchItem, BatchStop, BottleMove, ReadState, SentAdd } from
  * WHOSE IT IS
  * - A batch belongs to one person and one household: a switch of either, a sign-out or a session that ends drops it,
  *   its photo files included (`scopeChanged`, the wipe list), also while a step of it is on its way. What the device keeps
- *   of it goes too; only when another household is active are they told first (`kept` answers `household`).
+ *   of it goes too; only when another household is active are they told first (`kept` answers `household`). A switch
+ *   made in this app warns beforehand (`unfinished`), and then takes the batch along (`abandon`).
  *
  * CLOSING THE APP does not end it (scan/batch-kept.ts keeps it on the device, sealed; docs/mobile/KEPT-BATCH.md)
  * - `kept` says what of this person's is there, `open` goes on with it. Opening sends no photo and adds no bottle: photos
@@ -728,6 +730,15 @@ export interface BatchFlow {
   end(): Promise<boolean>;
   /** What of this person's batch is on the device, to go on with: none while there is one with photos in memory. */
   kept(): Promise<KeptAnswer>;
+  /** They read that their batch is gone (`kept` answered `gone`): it is not said again. */
+  told(): Promise<void>;
+  /**
+   * What is neither added nor left out of this person's batch in this household, in memory or on the device: it would be
+   * lost by leaving that household, or by making another one active. Null: nothing.
+   */
+  unfinished(householdId: string): Promise<Left | null>;
+  /** Deletes that batch: they left the household, or made another one active, after they were warned (`unfinished`). */
+  abandon(householdId: string): Promise<void>;
   /** Goes on with it: it is the batch now. `damaged`: photos of it that could not be read. Null: there is none. */
   open(): Promise<{ damaged: number } | null>;
   /** Deletes it, not opened: chosen by the person, or read by them that it is of another household. Rejects when anything of it may still be there. */
@@ -1077,8 +1088,8 @@ export function createBatchFlow(deps: {
         if (!next) return;
         if (unasked === batch.id) {
           // it may have been read, and its bottles added, after this batch was kept
-          await askAdds();
-          if (unasked === batch.id) patchBatch(batch, { stop: { reason: "unreached" } });
+          const why = await askAdds();
+          if (unasked === batch.id) patchBatch(batch, { stop: { reason: why ?? "unreached" } });
           continue;
         }
         await readItem(batch, next.key);
@@ -1121,17 +1132,19 @@ export function createBatchFlow(deps: {
 
   /** The opened batch whose adds the server did not tell of yet. */
   let unasked: number | null = null;
-  let asking: { id: number; done: Promise<void> } | null = null;
+  /** Why it is still not known: nothing was heard of the server, or it would not say. */
+  type NotTold = "unreached" | "unchecked";
+  let asking: { id: number; done: Promise<NotTold | null> } | null = null;
   /**
    * Which photos of a batch opened again have their bottles in: an add that arrived right before the app was closed, or
    * all that was done since the back-up this phone was put back from. Until it is known no photo is read (`pump`); adding
    * one goes on, as its key answers what it added.
    */
-  function askAdds(): Promise<void> {
+  function askAdds(): Promise<NotTold | null> {
     const batch = store.get();
-    if (!batch || batch.id !== unasked) return Promise.resolve();
+    if (!batch || batch.id !== unasked) return Promise.resolve(null);
     if (asking?.id !== batch.id) {
-      const mine = { id: batch.id, done: Promise.resolve() };
+      const mine = { id: batch.id, done: Promise.resolve<NotTold | null>(null) };
       asking = mine;
       mine.done = askAddsOf(batch).finally(() => {
         if (asking === mine) asking = null;
@@ -1139,10 +1152,13 @@ export function createBatchFlow(deps: {
     }
     return asking!.done;
   }
-  async function askAddsOf(batch: Batch) {
+  async function askAddsOf(batch: Batch): Promise<NotTold | null> {
     const open = (i: BatchItem) => !i.saved && !i.saving && !i.dropped;
     const keys = batch.items.filter(open).map((i) => i.key);
-    if (keys.length === 0) return void (unasked = null);
+    if (keys.length === 0) {
+      unasked = null;
+      return null;
+    }
     const generation = api.generation();
     try {
       const adds = await lookupAdds(api, keys, requestFor(batch));
@@ -1172,10 +1188,13 @@ export function createBatchFlow(deps: {
       );
       if (adds.some((add) => add.result) && api.generation() === generation)
         deps.changed?.(batch.userId);
+      return null;
     } catch (error) {
-      if (error instanceof PersonChangedError) return dropBatch(batch);
+      if (error instanceof PersonChangedError) await dropBatch(batch);
+      const status = error instanceof ApiError ? error.status : null;
       // a server that does not know the question has no other answer to wait for
-      if (error instanceof ApiError && error.status === 404 && unasked === batch.id) unasked = null;
+      if (status === 404 && unasked === batch.id) unasked = null;
+      return status !== null && status < 500 ? "unchecked" : "unreached";
     }
   }
 
@@ -1654,6 +1673,25 @@ export function createBatchFlow(deps: {
     async kept() {
       if (!kept || store.get()?.items.length) return { status: "none" };
       return kept.look();
+    },
+
+    told: async () => kept?.told(),
+
+    async unfinished(householdId) {
+      const batch = store.get();
+      if (!batch?.items.length) return (await kept?.left(householdId)) ?? null;
+      const left = leftOf(batch.items);
+      return batch.householdId === householdId && left.photos > 0 ? left : null;
+    },
+
+    async abandon(householdId) {
+      const batch = store.get();
+      if (!batch?.items.length) return kept?.abandon(householdId);
+      if (batch.householdId !== householdId) return;
+      epoch += 1;
+      store.set(null);
+      for (const item of batch.items) await files.forget(urisOf(item));
+      await kept?.written(); // off the device too
     },
 
     // one at a time: a second tap gets what the first one gets

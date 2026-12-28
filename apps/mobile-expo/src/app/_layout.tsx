@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 import { fetchMe } from "../api/cellar";
 import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
+import { KeptQuestion } from "../features/add/kept-question";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
@@ -218,7 +219,12 @@ function Navigation({
             the launch scene, which is gone before a card can be tapped */}
         <FlightLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
-        {inHousehold && !covered ? <PinOfferSheet /> : null}
+        {inHousehold && !covered ? (
+          <>
+            <KeptQuestion />
+            <PinOfferSheet />
+          </>
+        ) : null}
       </View>
     </ThemeProvider>
   );

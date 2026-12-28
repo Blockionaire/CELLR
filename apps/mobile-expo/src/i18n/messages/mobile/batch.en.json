@@ -23,12 +23,18 @@
     "elsewhereCount": "This iPhone still has a batch of {photos, plural, one {# photo} other {# photos}} ({bottles, plural, one {# bottle} other {# bottles}}).",
     "elsewhereBody": "It was started in another household and can't be added here. Go back to that household to continue it, or delete it. Until then you can start a new batch here, but it is not kept when you close {app}.",
     "newer": "This iPhone has a batch made with a newer version of {app}. Update {app} to continue it. Until then, a new batch is not kept when you close {app}.",
+    "goneTitle": "Your unfinished batch",
     "gone": {
       "old": "Your unfinished batch was too old and has been deleted from this iPhone. Bottles already added are in your cellar.",
       "clock": "The clock of this iPhone was put back, so {app} could not tell how old your unfinished batch was. It has been deleted. Bottles already added are in your cellar.",
       "damaged": "Your unfinished batch was damaged and could not be opened. It has been deleted from this iPhone. Bottles already added are in your cellar.",
       "restored": "There was an unfinished batch on this iPhone that can't be opened here, so it has been deleted. A batch can only be opened on the iPhone it was made on: a back-up doesn't bring it to another one. Bottles that were already added are not affected."
     }
+  },
+  "switch": {
+    "title": "Delete your unfinished batch?",
+    "body": "Your batch still has {count, plural, one {# bottle} other {# bottles}} to add. It belongs to this household only, so it is deleted from this iPhone when you go on, photos included. Bottles already added stay where they are.",
+    "confirm": "Delete and go on"
   },
   "choose": "Choose photo",
   "counter": "{count} of {limit} photos",
@@ -82,6 +88,7 @@
     "limitUntil": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here; you can go on after {time}.",
     "budget": "Label reading is paused for now. The photos still waiting stay here; try again later. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
     "refused": "Scanning several bottles isn't available for this household right now. Leave the photos out, and scan them one at a time.",
+    "unchecked": "{app} couldn't check which of these bottles are in your cellar already. The photos still waiting stay here until it can, so that none is read or added twice. Try again in a moment.",
     "unreached": "{app} couldn't be reached. The photos still waiting stay here.",
     "resumed": "{app} was closed before every photo was read. Nothing is sent until you tap the button.",
     "device": "This iPhone couldn't save that a photo is being read, so it wasn't sent. It may be full: make some room, then go on."

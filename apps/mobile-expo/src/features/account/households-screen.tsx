@@ -10,13 +10,16 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { useBatchWarning } from "./batch-warning";
 import { afterSwitch } from "./cache";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
+import type { LeavingBatch } from "./leaving-batch";
 import { WriteFailed } from "./parts";
 
 /**
  * YOUR HOUSEHOLDS, as the web's switcher: each one with my role and how many are in it, one tap to make another the
- * active one (`PUT /households/active`), and a way to start or join another. Switching drops every answer of the
+ * active one (`PUT /households/active`), and a way to start or join another. An unfinished Bulk Scan is warned about first
+ * (batch-warning.ts). Switching drops every answer of the
  * other households and starts the tabs again (features/account/cache.ts, `afterSwitch`); this screen goes with the
  * Profile stack, which starts again on its first screen.
  */
@@ -31,13 +34,18 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
   const router = useRouter();
   const styles = useStyles();
   const write = useAccountWrite(scope);
+  const warn = useBatchWarning(scope, write.current);
   const [switching, setSwitching] = useState<string | null>(null);
 
-  async function switchTo(household: HouseholdSummary) {
+  const ask = (household: HouseholdSummary) => {
+    if (!write.busy) void warn(scope.householdId, (batch) => void switchTo(household, batch));
+  };
+  async function switchTo(household: HouseholdSummary, batch: LeavingBatch) {
     if (write.busy) return;
     setSwitching(household.id);
     await write.run(async () => {
       const next = await setActiveHousehold(scope.api, household.id);
+      await batch.gone();
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: household.name }),
       );
@@ -74,7 +82,7 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
                   disabled={write.busy}
                   kind="secondary"
                   label={t("profile.switch")}
-                  onPress={() => void switchTo(h)}
+                  onPress={() => ask(h)}
                 />
               )}
             </View>

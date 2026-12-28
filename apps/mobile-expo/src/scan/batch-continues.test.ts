@@ -356,6 +356,8 @@ async function wholeBatch(app: App) {
 /** Goes on with what there is, by the taps the screen offers, to the end. */
 async function finish(app: App) {
   const there = await app.flow.kept();
+  // closed between its key and its own file, while it was being deleted: it reads as one without a key, and says so
+  if (there.status === "gone") await app.flow.told();
   if (there.status !== "kept") return there;
   expect(await app.flow.open()).toEqual({ damaged: 0 });
   await app.idle();
@@ -635,6 +637,37 @@ describe("going on with a batch", () => {
     expect(next.store.get()!.items[0]!.saved).not.toBeNull();
   });
 
+  it("reads nothing while the server will not say what went in, and says that, not that it was unreachable", async () => {
+    for (const [status, reason] of [
+      [429, "unchecked"],
+      [403, "unchecked"],
+      [500, "unreached"],
+      [null, "unreached"],
+    ] as const) {
+      const at = world();
+      at.offline = true; // photographed without a connection: none was read
+      const first = launch(at);
+      await first.run(async () => {
+        first.flow.begin("user-a");
+        await first.flow.add("camera");
+      });
+      at.offline = false;
+      const lookup = at.server.lookup;
+      at.server.lookup = () => {
+        throw new ApiError("RATE_LIMITED", "no", true, null, status);
+      };
+      const next = launch(at);
+      await next.run(() => next.flow.open());
+      await next.run(async () => next.flow.resume());
+      expect(next.store.get()!.stop).toEqual({ reason });
+      expect(at.server.readings.size).toBe(0);
+      at.server.lookup = lookup;
+      await next.run(async () => next.flow.resume());
+      expect(next.store.get()!.stop).toBeNull();
+      expect(at.server.readings.size).toBe(1);
+    }
+  });
+
   it("deletes it when the person chooses that, and when nothing is left to do in it", async () => {
     const { at } = await twoRead();
     const next = launch(at);
@@ -872,8 +905,73 @@ describe("whose it is", () => {
   });
 });
 
+describe("a household left in this app, after the warning", () => {
+  const elsewhere = { userId: "user-a", householdId: "house-b" };
+
+  it("says how much would be lost, of a batch in memory and of a kept one, and only of that household's", async () => {
+    const { at, app } = await twoRead();
+    expect(await app.flow.unfinished("house-a")).toEqual({ photos: 2, bottles: 7 });
+    expect(await app.flow.unfinished("house-b")).toBeNull();
+    const next = launch(at);
+    expect(await next.flow.unfinished("house-a")).toEqual({ photos: 2, bottles: 7 });
+    expect(await next.flow.unfinished("house-b")).toBeNull();
+    // of a household that is not the active one: to leave it takes its batch as well
+    expect(await launch(at, Infinity, elsewhere).flow.unfinished("house-a")).toMatchObject({
+      bottles: 7,
+    });
+    // asking changed nothing
+    expect(keysOn(at)).toHaveLength(2);
+    await app.run(() => app.flow.save());
+    expect(await app.flow.unfinished("house-a")).toBeNull();
+  });
+
+  it("deletes the batch of that household, in memory or kept, and no other", async () => {
+    for (const inMemory of [true, false]) {
+      const { at, app: first } = await twoRead();
+      const app = inMemory ? first : launch(at);
+      await app.flow.abandon("house-b");
+      expect(keysOn(at)).toHaveLength(2);
+      await app.flow.abandon("house-a");
+      expect(app.store.get()).toBeNull();
+      expect(at.phone.empty).toBe(true);
+      if (inMemory) expect(app.working.size).toBe(0);
+      app.owner = elsewhere;
+      await app.flow.scopeChanged("user-a", "house-b");
+      expect(await app.flow.kept()).toEqual({ status: "none" });
+    }
+  });
+
+  it("closed at any step of that: it is gone, or said to be of another household, and never opened there", async () => {
+    let done = false;
+    for (let steps = 0; !done; steps += 1) {
+      const { at } = await twoRead();
+      const app = launch(at, steps, elsewhere);
+      await app.run(() => app.flow.abandon("house-a"));
+      done = !app.dead;
+      const next = launch(at, Infinity, elsewhere);
+      await next.flow.scopeChanged("user-a", "house-b");
+      const there = await next.flow.kept();
+      if (there.status === "gone")
+        expect(there.why).toBe("restored"); // between its key and its own file
+      else expect(["none", "household"]).toContain(there.status);
+      expect(await next.flow.open()).toBeNull();
+      if (there.status !== "household") expect(keysOn(at)).toEqual([]);
+    }
+  });
+
+  it("of a newer app: not counted, and not deleted", async () => {
+    const { at } = await twoRead();
+    const item = JSON.parse(at.phone.items.get(KEY)!) as Record<string, unknown>;
+    at.phone.items.set(KEY, JSON.stringify({ ...item, v: 99 }));
+    const next = launch(at);
+    expect(await next.flow.unfinished("house-a")).toBeNull();
+    await next.flow.abandon("house-a");
+    expect(keysOn(at)).toHaveLength(2);
+  });
+});
+
 describe("a batch that is not there any more", () => {
-  it("is said once, and why: too old, or the clock put back", async () => {
+  it("is said until it was read, and why: too old, or the clock put back", async () => {
     for (const [passed, why] of [
       [KEEP_MS + 1, "old"],
       [-CLOCK_BACK_MS - 60_000, "clock"],
@@ -889,7 +987,10 @@ describe("a batch that is not there any more", () => {
       ]);
       await launch(at).flow.scopeChanged("user-a", "house-a");
       const third = launch(at);
-      expect(await third.flow.kept()).toEqual({ status: "gone", why });
+      // said, and the app closed before they tapped OK: it is said again
+      for (const app of [third, third, launch(at)])
+        expect(await app.flow.kept()).toEqual({ status: "gone", why });
+      await third.flow.told();
       expect(await third.flow.kept()).toEqual({ status: "none" });
       expect(at.phone.empty).toBe(true);
       expect(await launch(at).flow.kept()).toEqual({ status: "none" });
@@ -905,15 +1006,30 @@ describe("a batch that is not there any more", () => {
     expect(at.phone.empty).toBe(true);
   });
 
-  it("came with a back-up to another phone, without its key: gone, and said once", async () => {
+  it("came with a back-up to another phone, without its key: gone, and said", async () => {
     const { at } = await twoRead();
     at.phone.items.clear();
     const next = launch(at);
     await next.flow.scopeChanged("user-a", "house-a");
     const later = launch(at);
     expect(await later.flow.kept()).toEqual({ status: "gone", why: "restored" });
+    await later.flow.told();
     expect(at.phone.empty).toBe(true);
     expect(await later.flow.kept()).toEqual({ status: "none" });
+  });
+
+  it("is still said after a batch that was begun before it was read: that one is not kept, and says so", async () => {
+    const { at } = await twoRead();
+    at.clock += KEEP_MS + 1;
+    const next = launch(at);
+    await next.run(async () => {
+      next.flow.begin("user-a");
+      await next.flow.add("camera");
+      await next.idle();
+      expect(next.store.get()!.kept).toBe(false);
+      await next.flow.end();
+    });
+    expect(await launch(at).flow.kept()).toEqual({ status: "gone", why: "old" });
   });
 
   it("of a newer app stays there: a new batch is not kept, and does not take it along when it ends", async () => {

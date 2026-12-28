@@ -2,7 +2,7 @@ import type { RackView } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, useIsFocused, useNavigation, useRouter } from "expo-router";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
@@ -60,13 +60,28 @@ export type ScanMode = "single" | "bulk";
  * cancelled uploads are the flow's. Only reachable while signed in with a household (the layout's guard), and keyed by
  * person and household.
  */
-export function ScannerScreen({ mode = "single" }: { mode?: ScanMode }) {
+export function ScannerScreen({
+  mode = "single",
+  goOn = false,
+}: {
+  mode?: ScanMode;
+  /** The person said so already (kept-question.tsx): the batch this iPhone has is opened without asking again. */
+  goOn?: boolean;
+}) {
   const scope = useAddScope();
   if (!scope) return null;
-  return <Scanner first={mode} key={scope.key} scope={scope} />;
+  return <Scanner first={mode} goOnAtOnce={goOn} key={scope.key} scope={scope} />;
 }
 
-function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
+function Scanner({
+  scope,
+  first,
+  goOnAtOnce,
+}: {
+  scope: AddScope;
+  first: ScanMode;
+  goOnAtOnce: boolean;
+}) {
   const t = useText();
   const styles = useStyles();
   const router = useRouter();
@@ -120,13 +135,19 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   });
 
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
-  const kept = useKeptBatch(scope, scope.me.data !== undefined, readOnly);
+  const kept = useKeptBatch(runtime, scope.me.data !== undefined, readOnly);
   const found = open.length === 0 && kept.answer?.status !== "none" ? kept.answer : null;
   const goOn = async () => {
     if (!(await kept.open()) || !mounted()) return;
     setMode("bulk");
     setList(true);
   };
+  const said = useRef(goOnAtOnce);
+  useEffect(() => {
+    if (!said.current || kept.answer === null) return;
+    said.current = false;
+    if (kept.answer.status === "kept") queueMicrotask(() => void goOn());
+  });
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
@@ -295,7 +316,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
-        {/* said once, by whichever way the scanner was opened: the note of it is gone by now */}
+        {/* said by whichever way the scanner was opened, until it was read */}
         {!bulk && found?.status === "gone" ? keptCard : null}
         {bulk && kept.damaged > 0 ? (
           <Text accessibilityLiveRegion="polite" tone="danger">

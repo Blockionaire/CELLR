@@ -6,8 +6,12 @@ until it is added, ended or too old.
 ## How it goes on
 
 The batch on screen lives in memory, and every change of it is written to the phone: a new photo at once, anything else
-within half a second, and all of it when the app leaves the foreground (`scan/batch-kept.ts`). The next time Bulk Scan is
-opened it asks: continue, delete, or not now. Opening the batch sends nothing by itself:
+within half a second, and all of it when the app leaves the foreground (`scan/batch-kept.ts`).
+
+**At the next start the app asks**, in a sheet over the tabs: "Continue your batch of 87 bottles?", with continue, delete,
+or not now (`features/add/kept-question.tsx`). Once per start, and not over another sheet or
+the keyboard. Bulk Scan asks the same before a new batch is begun; whoever opened the scanner first is asked only there. It
+also works without a connection, when the saved copy names the same household. Opening the batch sends nothing by itself:
 
 - **No photo is read twice.** Right before a photo is sent, its record says so. When that cannot be written (the phone is
   full), the photo is first taken off the phone; when that fails too, or the phone holds its only copy, it is not sent and
@@ -17,7 +21,8 @@ opened it asks: continue, delete, or not now. Opening the batch sends nothing by
   the server is asked which keys have their bottles in (`POST /bottles/lookup`), and those photos show as added. What an add
   sends is written before it goes, so that a try whose answer was lost goes out again as it was.
 - **The photos still waiting are asked about too, and none is read before the answer is there.** A phone put back from its
-  own older back-up has the batch as it was that day, and may have finished it since.
+  own older back-up has the batch as it was that day, and may have finished it since. When the server refuses to say (a
+  limit, for one), the screen says that it could not be checked, and not that CELLR was unreachable.
 - **When the phone cannot keep it**, the batch goes on in memory, and a line of its own says that closing the app would
   lose it. A photo there was no room for is tried again with the next new photo or after half a minute.
 
@@ -50,8 +55,10 @@ once, and says the same in every version of the app.
 
 **The note.** When a batch of this person had to go (too old, the clock, damaged, no key), a note takes the place of that
 Keychain item: their id and the reason, nothing of the batch. It is one step, so a kill never deletes a batch without its
-reason. The scanner says it the next time it is opened, also after other starts, and then the note goes. It is never said to
-anyone else, and a wipe takes it as well.
+reason. The app says it at the start and in the scanner, and the note goes when the person taps OK: not before, so an app
+closed in between says it again. A new batch does not take the note's place: begun before that tap, it is not kept, and
+says so. In the app's screens that cannot happen, as the note stands where the viewfinder would. It is never said to anyone
+else, and a wipe takes it as well.
 
 ## Where, and how it is protected
 
@@ -85,7 +92,13 @@ again later than that would add its bottles twice.
 
 It is looked for at every start of the app, so that it goes in time.
 
-**Another household is active.** The batch is never opened or shown there. Bulk Scan says that there is one, with how many
+**A household is left in this app**: another one is made active, started or joined, or the batch's own is left or deleted.
+The app warns first, with how many bottles are still to be added (`features/account/batch-warning.ts`). When the person goes
+on and the server has done it, the batch is deleted. When it failed, or they cancel, the batch is still there. Closed in the
+moment between, it is a batch of another household, as below.
+
+**Another household became active elsewhere** (on the web, or removed from it by someone else). The batch is never opened or
+shown there. The app says at the start and in Bulk Scan that there is one, with how many
 photos and bottles are left in it, and deletes it when the person says so; back in its own household it goes on. The
 person can also start a new batch past it: until the other one is gone, the new one is not kept, and the screen says that.
 With nothing left to do in it, it goes without a word. While it is not known which household is active, nothing is said of

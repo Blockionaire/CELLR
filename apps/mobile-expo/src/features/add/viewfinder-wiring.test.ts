@@ -13,7 +13,27 @@ const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
 
 describe("a batch the phone keeps", () => {
-  it("that is gone is said in the single scanner too: asking for it took the note away", () => {
+  it("is asked about at the start: over the tabs, once, and the scanner opens it without asking again", () => {
+    const question = read("kept-question.tsx");
+    expect(read("..", "..", "app", "_layout.tsx")).toContain("<KeptQuestion />");
+    expect(question).toContain("aSheetIsOpen() || Keyboard.isVisible()");
+    // the scanner is a sheet itself: only once this one has gone
+    expect(question).toMatch(/onGone=\{[^]*?router\.push\(\{ pathname: "\/scan-batch"/);
+    expect(read("..", "..", "app", "scan-batch.tsx")).toContain('goOn={goOn === "1"}');
+    expect(screen).toContain(
+      'if (kept.answer.status === "kept") queueMicrotask(() => void goOn());',
+    );
+  });
+
+  it("that is gone is said until OK is tapped: a swipe or the cross is not reading it", () => {
+    expect(read("kept-batch.tsx")).toMatch(/dismiss\(\) \{[^}]*batch\.told\(\)/);
+    const question = read("kept-question.tsx");
+    expect(question).toContain("onPress={read}");
+    expect(question).toContain("onClose={close}");
+    expect(question).toContain("const close = () => setOpen(false);");
+  });
+
+  it("that is gone is said in the single scanner too", () => {
     expect(screen).toContain('{!bulk && found?.status === "gone" ? keptCard : null}');
     expect(screen).toContain("keptCard ? (\n      keptCard\n");
   });

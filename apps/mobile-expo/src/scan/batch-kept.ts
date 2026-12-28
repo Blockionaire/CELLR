@@ -17,7 +17,8 @@ import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "
  *   asked for, for free.
  * - ANOTHER HOUSEHOLD is active: the batch leaves the memory at once and stays on the device, unopened, until its person
  *   was told (`look`) and it is thrown away (`discard`), or its household is active again. Only the server says which
- *   household is active: a saved copy that names another one is no reason to say anything.
+ *   household is active: a saved copy that names another one is no reason to say anything. A switch made in this app says
+ *   it beforehand (`left`), and the batch goes with it (`abandon`).
  * - THE COUNT IS NEVER TOO LOW: it is written before a photo comes in, and after one is done.
  * - Never in the way: without room on the device the batch goes on in memory, and says so (`Batch.kept`). What could not
  *   be written is tried again with the next new photo or after a while (`RETRY_MS`), not at every change: each try opens
@@ -42,14 +43,23 @@ export type KeptAnswer =
   | { status: "household"; photos: number | null; bottles: number | null }
   | { status: "kept"; photos: number; bottles: number };
 
+/** What is neither added nor left out of a batch. */
+export type Left = Pick<KeptHead, "photos" | "bottles">;
+
 /** `unsure`: which household is active was said by a saved copy, without a connection. */
 export interface Someone extends Asker {
   unsure?: boolean;
 }
 
 export interface KeptBatches {
-  /** What is kept for who is signed in now. That a batch had to go is said once: the note of it goes with the answer. */
+  /** What is kept for who is signed in now. That a batch had to go is answered until they read it (`told`). */
   look(): Promise<KeptAnswer>;
+  /** They read that their batch is gone: it is not said again. */
+  told(): Promise<void>;
+  /** What is left to do in the kept batch of this household, whichever is active now. Null: there is none. */
+  left(householdId: string): Promise<Left | null>;
+  /** Deletes the kept batch of this household, not opened. One of another household, or of a newer app, stays. */
+  abandon(householdId: string): Promise<void>;
   /** Throws away what is of anyone else, or too old: at every start, and when the person or household changes. */
   tidy(): Promise<void>;
   /** The batch in memory is about to go, and stays on the device: another household is active. */
@@ -301,7 +311,7 @@ export function createKeptBatches(deps: {
     const has = (...reads: BatchItem["read"][]) =>
       items.some((i) => !i.dropped && reads.includes(i.read));
     const { stop } = head;
-    const passed = stop?.reason === "unreached" || stop?.reason === "device";
+    const passed = stop && ["unreached", "unchecked", "device"].includes(stop.reason);
     if (stop && !passed && has("waiting", "paused", "consent")) return stop;
     if (has("consent")) return { reason: "consent" };
     return has("waiting", "paused") ? { reason: "resumed" } : null;
@@ -371,13 +381,23 @@ export function createKeptBatches(deps: {
     };
   };
 
+  const left = async (householdId: string): Promise<Left | null> => {
+    const who = deps.who();
+    if (!who || mine?.handle) return null;
+    const found = await keep.look({ userId: who.userId, household: { id: householdId } });
+    if (found.status !== "kept" || found.head.photos === 0) return null;
+    return { photos: found.head.photos, bottles: found.head.bottles };
+  };
+
   return {
-    async look() {
-      const found = await find();
+    look: find,
+    async told() {
       const userId = deps.who()?.userId;
-      // a note that would not go is said again the next time
-      if (found.status === "gone" && userId) await keep.told(userId).catch(() => undefined);
-      return found;
+      if (userId) await keep.told(userId);
+    },
+    left,
+    async abandon(householdId) {
+      if (await left(householdId)) await keep.clear();
     },
     tidy: async () => void (await find().catch(() => undefined)),
     leave: () => void (mine = null),
