@@ -260,40 +260,78 @@ async function wine(name) {
     rows.push([y, across]);
   }
   const halfStroke = Math.round(height * 0.01);
-  // Low in the bowl the wine runs into the opening between the leaf and the stem, where no line closes it. There it
-  // ends round, touching both: past the middle of this circle, down the opening, it fills nothing outside it.
-  const opening = ([, across]) => {
+  // Low in the bowl the wine runs into the corner between the leaf and the stem, where no line closes it. It fills that
+  // corner to its mouth and ends there hollow, along a circle that touches both from below: no gap, and no drop.
+  const opening = ([y, across]) => {
     const [leaf, stem] = across.slice(-2);
-    return { middle: (leaf.to + stem.from) / 2, wide: stem.from - leaf.to };
+    return { y, middle: (leaf.to + stem.from) / 2, wide: stem.from - leaf.to };
   };
-  const [y0] = rows.at(-1 - 5 * halfStroke);
-  const at = opening(rows.at(-1 - 5 * halfStroke));
-  const slant = opening(rows.at(-1 - 4 * halfStroke)).middle - at.middle;
-  const length = Math.hypot(slant, halfStroke);
-  const down = { x: slant / length, y: halfStroke / length };
-  const across = at.wide * down.y;
-  const radius = across * 1.5;
-  /** How much of this pixel is wine there, 0 to 1. */
+  const mouth = rows.slice(-6 * halfStroke).map(opening);
+  const narrow = mouth.reduce((least, one) => (one.wide < least.wide ? one : least));
+  const slant = Math.hypot(mouth.at(-1).middle - mouth[0].middle, mouth.at(-1).y - mouth[0].y);
+  /** Up the corner, into the bowl. */
+  const up = {
+    x: (mouth[0].middle - mouth.at(-1).middle) / slant,
+    y: (mouth[0].y - mouth.at(-1).y) / slant,
+  };
+  const radius = height * 0.0135;
+  const inked = (x, y) => glass[(y * size.width + x) * 4 + 3] > 100;
+  /** The first place under the mouth where the circle fits between the lines. */
+  const touching = () => {
+    const reach = Math.ceil(radius);
+    const fits = (cx, cy) => {
+      for (let y = cy - reach; y <= cy + reach; y++)
+        for (let x = cx - reach; x <= cx + reach; x++)
+          if (inked(x, y) && Math.hypot(x - cx, y - cy) < radius) return false;
+      return true;
+    };
+    for (let y = narrow.y; ; y++) {
+      const stem = strokes(y).at(-1).from;
+      for (let x = stem - 1; x > stem - 6 * radius; x--) if (fits(x, y)) return { x, y };
+    }
+  };
+  const circle = touching();
+  /** Which side of the way up the corner something lies: the leaf's (below 0) or the stem's. */
+  const side = (d, of) => of.x * d.y - of.y * d.x;
+  /** Where the circle touches a line, from its middle. */
+  const touch = (sign) => {
+    let nearest = null;
+    const reach = Math.ceil(radius) + 2;
+    for (let y = -reach; y <= reach; y++)
+      for (let x = -reach; x <= reach; x++) {
+        const far = Math.hypot(x, y);
+        if (inked(circle.x + x, circle.y + y) && Math.sign(side({ x, y }, up)) === sign)
+          if (!nearest || far < nearest.far) nearest = { x, y, far };
+      }
+    return nearest;
+  };
+  const [leafward, stemward] = [touch(-1), touch(1)];
+  /** How much of this pixel is wine in the corner, 0 to 1: outside the circle, between where it touches the lines. */
   const ending = (x, y) => {
-    const [dx, dy] = [x - at.middle + down.x * across, y - y0 + down.y * across];
-    if (dx * down.x + dy * down.y <= 0) return 1;
-    return Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(dx, dy)));
+    const d = { x: x - circle.x, y: y - circle.y };
+    if (side(d, leafward) < 0 || side(d, stemward) > 0) return 0;
+    return Math.min(1, Math.max(0, Math.hypot(d.x, d.y) - radius + 0.5));
   };
   const out = Buffer.alloc(size.width * height * 4);
-  // the bowl itself ends in the middle of its bottom stroke; the opening beside it ends by itself
+  const pour = (x, y, much) =>
+    out
+      .fill(255, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3)
+      .writeUInt8(Math.round(255 * much), (y * size.width + x) * 4 + 3);
+  // the bowl itself ends in the middle of its bottom stroke; the corner beside it ends by itself
   const bottom = rows.at(-1 - halfStroke)[0];
   for (const [y, across] of rows) {
-    const low = y > y0 - 2 * radius;
     const [first] = across;
+    const leaf = across.at(-2);
     // where the bowl closes its two sides are one long stroke: from just inside its left end
-    const inside = first.to - first.from > 5 * halfStroke ? first.from + halfStroke : first.middle;
-    const start = y > bottom ? across.at(-2).to + 1 : inside;
+    const start = first.to - first.from > 5 * halfStroke ? first.from + halfStroke : first.middle;
+    const corner = y >= mouth[0].y;
     for (let x = start; x <= across.at(-1).middle; x++) {
-      const to = (y * size.width + x) * 4;
-      out.fill(255, to, to + 3);
-      out[to + 3] = Math.round(255 * (low && x > across.at(-2).to ? ending(x, y) : 1));
+      if (corner && x >= leaf.to - 1) pour(x, y, ending(x, y));
+      else if (y <= bottom) pour(x, y, 1);
     }
   }
+  for (let y = rows.at(-1)[0] + 1; y <= circle.y + radius; y++)
+    for (let x = circle.x; x <= strokes(y).at(-1).middle; x++) pour(x, y, ending(x, y));
   return sharp(out, { raw: { width: size.width, height, channels: 4 } })
     .png({ palette: true, compressionLevel: 9 })
     .toFile(path.join(appOut, name));

@@ -100,8 +100,9 @@ describe("a page that waits", () => {
   });
 
   it("keeps it there when something comes or goes above an ancestor, which no view is told", () => {
-    expect(loading).toContain("setInterval(look, GLASS_LOOKS)");
-    expect(loading).toContain("onLayout={look}");
+    expect(loading).toContain("onLayout={() => measured(stand)}");
+    // not while the page scrolls: it would shift in steps
+    expect(loading).toMatch(/if \(y === before\) stand\(y\);\s+before = y;/);
   });
 
   it("has it in the middle of the screen, where the launch scene's is, or under what stands there", () => {

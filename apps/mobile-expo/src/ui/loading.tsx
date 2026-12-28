@@ -74,19 +74,29 @@ function PageGlass({ inView }: { inView: boolean }) {
     const late = setTimeout(() => setDue(true), GLASS_AFTER);
     return () => clearTimeout(late);
   }, []);
-  const look = useCallback(
-    () =>
+  const measured = useCallback(
+    (then: (y: number) => void) =>
       room.current?.measureInWindow((_x, y, width) => {
-        if (width > 0) setTop(glassTop(y, height, space.lg));
+        if (width > 0) then(y);
       }),
-    [height],
+    [],
   );
-  // a banner over a page further up moves this one down, and only its own layout is told to a view
+  const stand = useCallback((y: number) => setTop(glassTop(y, height, space.lg)), [height]);
+  // a banner over a page further up moves this one down, and only its own layout is told to a view. Only once the page
+  // is at rest: while it scrolls, or a banner glides in, the glass goes along with it
   useEffect(() => {
     if (!inView) return;
-    const looks = setInterval(look, GLASS_LOOKS);
+    let before: number | null = null;
+    const looks = setInterval(
+      () =>
+        measured((y) => {
+          if (y === before) stand(y);
+          before = y;
+        }),
+      GLASS_LOOKS,
+    );
     return () => clearInterval(looks);
-  }, [inView, look]);
+  }, [inView, measured, stand]);
   const there = due && top !== null;
   useEffect(() => {
     if (!there) return;
@@ -99,7 +109,12 @@ function PageGlass({ inView }: { inView: boolean }) {
     return () => appear.stop();
   }, [there, reduced, shown]);
   return (
-    <View collapsable={false} onLayout={look} ref={room} style={{ height: (top ?? 0) + GLASS }}>
+    <View
+      collapsable={false}
+      onLayout={() => measured(stand)}
+      ref={room}
+      style={{ height: (top ?? 0) + GLASS }}
+    >
       {there ? (
         <Animated.View style={[styles.glass, { top, opacity: shown }]}>
           <FillingGlass moving={inView} />
