@@ -4,6 +4,7 @@ import {
   matchLabel,
   nameSimilarity,
   normalizeExtraction,
+  countryRead,
   suggestWine,
   type LabelFacts,
   type RawExtraction,
@@ -218,7 +219,13 @@ describe("is it one of the wines you already have?", () => {
     );
     expect(same.outcome).toBe("found");
     const other = matchLabel(
-      facts({ producer: "Antinori", name: "Tignanello", countryCode: "US", region: "Napa" }),
+      facts({
+        producer: "Antinori",
+        name: "Tignanello",
+        countryCode: "US",
+        region: "Napa",
+        appellation: null,
+      }),
       cellar,
     );
     expect(other.outcome).not.toBe("found");
@@ -246,5 +253,80 @@ describe("is it one of the wines you already have?", () => {
       countryCode: null,
     });
     expect(matchLabel(bare, lone).outcome).toBe("choose");
+  });
+});
+
+describe("the place on a label", () => {
+  it("gives the country an appellation is in, marked as worked out, only where none was read", () => {
+    const none = normalizeExtraction(
+      raw({ country_code: null, region: "Alsace", appellation: null }),
+      NOW,
+    )!;
+    expect(none).toMatchObject({ countryCode: "FR", derived: ["countryCode"] });
+    expect(countryRead(none)).toBeNull(); // not read, so it says nothing against a wine that is there
+    const read = normalizeExtraction(raw(), NOW)!;
+    expect(read.countryCode).toBe("FR");
+    expect(read).not.toHaveProperty("derived");
+    const open = normalizeExtraction(
+      raw({ country_code: null, region: "Mosel", appellation: null }),
+      NOW,
+    )!;
+    expect(open.countryCode).toBeNull();
+  });
+
+  it("keeps a country that was read, also when the names say another one", () => {
+    const wrong = normalizeExtraction(
+      raw({ country_code: "DE", region: "Valais", appellation: null }),
+      NOW,
+    )!;
+    expect(wrong.countryCode).toBe("DE");
+    expect(wrong).not.toHaveProperty("derived");
+    expect(countryRead(wrong)).toBeNull();
+  });
+
+  it("a doubted or derived country never makes a second wine of the household's own", () => {
+    const own: WineSummary = {
+      id: "w1",
+      producer: "Domaine Weinbach",
+      name: "Cuvée Théo",
+      type: "white",
+      region: "Alsace",
+      countryCode: "DE", // saved wrong before
+    };
+    const facts = (country_code: string | null) =>
+      normalizeExtraction(
+        raw({
+          producer: own.producer,
+          wine_name: own.name,
+          wine_type: "white",
+          country_code,
+          region: "Alsace",
+          appellation: null,
+        }),
+        NOW,
+      )!;
+    expect(matchLabel(facts(null), [own]).outcome).toBe("found");
+    expect(matchLabel(facts("DE"), [{ ...own, countryCode: "FR" }]).outcome).toBe("found");
+    // a country that was read and fits still tells two wines apart
+    expect(matchLabel(facts("FR"), [own]).outcome).not.toBe("found");
+  });
+
+  it("starts a new wine with the appellation, and the region it lies in", () => {
+    const facts = normalizeExtraction(
+      raw({ country_code: null, region: null, appellation: "Pauillac" }),
+      NOW,
+    )!;
+    expect(suggestWine(facts)).toMatchObject({
+      countryCode: "FR",
+      region: "Bordeaux",
+      appellation: "Pauillac",
+      derived: ["countryCode", "region"],
+    });
+    // where the region is not kept, the appellation stands in for it, as before
+    const other = normalizeExtraction(
+      raw({ country_code: null, region: null, appellation: "Clos Inconnu" }),
+      NOW,
+    )!;
+    expect(suggestWine(other)).toMatchObject({ region: "Clos Inconnu", derived: [] });
   });
 });

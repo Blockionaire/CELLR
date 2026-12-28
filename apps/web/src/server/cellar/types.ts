@@ -106,8 +106,8 @@ export interface OpenedRow {
   openedAt: string;
 }
 
-/** A wine to find or create; an import also knows the appellation. */
-export type NewWine = CreateWine & { appellation?: string | null | undefined };
+/** A wine to find or create; an import may say outright that there is no appellation. */
+export type NewWine = Omit<CreateWine, "appellation"> & { appellation?: string | null | undefined };
 
 export interface NewBottle {
   vintageId: string;

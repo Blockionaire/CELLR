@@ -682,7 +682,7 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [
@@ -690,6 +690,7 @@ const components = [
       W + "server/ai/prompts/label-extraction.ts",
       D + "record-text.ts",
       D + "scan-beta.ts",
+      D + "wine-places.ts",
       M + "20261213000063_scan_record_text.sql",
     ],
     env: ["CELLR_SCAN_BETA_USER_IDS"],
@@ -1004,7 +1005,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup may use four web calls in one attempt of at most 60 s. An answer without a completed search that reported a page is a failure, and booked as one (invalid_output). A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage. The check can also leave out prices per case or without tax and mark auction prices and converted amounts, but the present question does not ask for that. A page that does not state the bottle size counts only near the prices for 75 cl. When no page states one, the prices must agree; the value is then shown on the wine's page with a warning, does not make a new look-up wait, and is in no total, value over time or history (derived from the stored sources). Another size never counts.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup may use four web calls in one attempt of at most 60 s. An answer without a completed search that reported a page is a failure, and booked as one (invalid_output). A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage. The check can also leave out prices per case or without tax and mark auction prices and converted amounts, but the present question does not ask for that. A page that does not state the bottle size counts only near the prices for 75 cl. When no page states one, the prices must agree; the value is then shown on the wine's page with a warning, does not make a new look-up wait, and is in no total, value over time or history (derived from the stored sources). Another size never counts. The profile question names the wine and the facts known about it, never what was paid; what it answers about the place fills empty fields only when country, region and appellation together fit what is already known.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -4264,7 +4265,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.72.3",
+  version: "1.78.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

@@ -2,6 +2,7 @@ import "server-only";
 import {
   checkInsight,
   checkOrigin,
+  fillPlace,
   checkValuation,
   mergeInsight,
   nextValuationAt,
@@ -440,10 +441,7 @@ export function createInsightsService(deps: InsightsDeps) {
               region: detail.wine.region,
               country: detail.wine.countryCode,
               appellation: detail.wine.appellation,
-              currency,
-              // A wine whose profile may be shared is researched from public facts only: what this household paid
-              // is private and must not shape a text other households will read.
-              paidCents: shareable ? null : detail.averagePriceCents,
+              // public facts only: what this household paid is private, and says nothing about the wine
               language: language === "nl" ? "Dutch" : "English",
               research,
             }),
@@ -530,13 +528,9 @@ export function createInsightsService(deps: InsightsDeps) {
         // the checked profile's confidence and evidence (not the model's own claim); what they typed is never
         // overwritten. A wine from the shared catalogue refuses edits, and that is fine.
         if (deps.fillWine) {
-          const known = checkOrigin(result.value, fresh);
+          // as one place, never field by field: "Alsace" from the label with the AI's Germany is no place at all
           const w = detail.wine;
-          const patch = {
-            ...(known.countryCode && !w.countryCode ? { countryCode: known.countryCode } : {}),
-            ...(known.region && !w.region ? { region: known.region } : {}),
-            ...(known.appellation && !w.appellation ? { appellation: known.appellation } : {}),
-          };
+          const patch = fillPlace(w, checkOrigin(result.value, fresh));
           if (Object.keys(patch).length > 0) await deps.fillWine(w.id, patch).catch(() => {});
         }
       }

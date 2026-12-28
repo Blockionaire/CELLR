@@ -1166,6 +1166,23 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.adds()).toHaveLength(1);
   });
 
+  it("a new wine whose country is not where its region is needs a look; putting it right settles it", async () => {
+    const ctx = setup();
+    const swiss = (countryCode: string) =>
+      ({
+        ...unknownWine(),
+        facts: facts({ producer: "Maison Neuve", name: "Rouge", region: "Valais", countryCode }),
+      }) as unknown as ScanResult;
+    let n = 0;
+    ctx.handlers.scan = async () => swiss(++n === 1 ? "DE" : "CH");
+    await ctx.shoot(2);
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual(["check", "found"]);
+    // what was read stays until the person changes it
+    expect(ctx.item(1).fields.countryCode).toBe("DE");
+    ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "CH", name: "Blanc" });
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+
   it("a spot taken meanwhile (409) adds nothing; the same key goes to the next proposal", async () => {
     const ctx = setup();
     await ctx.shoot(1);

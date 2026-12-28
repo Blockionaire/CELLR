@@ -1,16 +1,20 @@
 import {
   countryName,
+  placeIssue,
   WINE_COUNTRIES,
   WINE_TYPES,
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
-  type WineField,
+  type NewWineField,
+  type PlaceFields,
+  type PlaceIssue,
   type WineType,
 } from "@cellr/domain";
 import { useState, type ReactNode } from "react";
 import { Pressable, Switch, View } from "react-native";
 import { useLocale } from "use-intl";
+import { Button } from "../../ui/button";
 import { tintOf } from "../../ui/bottle";
 import { Choice } from "../../ui/choice";
 import { Chip, ChipGroup } from "../../ui/chip";
@@ -24,7 +28,7 @@ import type { Translate } from "./copy";
 /**
  * THE FORM PARTS of adding a bottle: a labelled text field, the kind as chips, a country list, the vintage with NV,
  * and the new wine's fields with the web's quiet line under each that says where its value comes from ("From the
- * label", "Suggested from the grape, check it", "Typed by you" is not said). Built from the shared parts (ui/field.tsx,
+ * label", "Worked out from the label, check it", "Typed by you" is not said). Built from the shared parts (ui/field.tsx,
  * ui/chip.tsx, ui/choice.tsx); each is one VoiceOver element or a group with its label, 44 points or more, and grows
  * with Dynamic Type. Nothing animates.
  */
@@ -210,6 +214,57 @@ export function YearField({
   );
 }
 
+/** What does not fit in a wine's country, region and appellation, in words (the web's sentences). */
+export function placeIssueText(issue: PlaceIssue, locale: string, t: Translate): string {
+  const names = placeNames(issue, locale);
+  return t(
+    `addBottle.placeCheck.${issue.field === "region" ? "region" : issue.word ? "word" : issue.kind}`,
+    { name: issue.because, place: names.join(" / "), count: names.length },
+  );
+}
+
+const placeNames = (issue: PlaceIssue, locale: string) =>
+  issue.options.map((o) => (issue.field === "countryCode" ? (countryName(o, locale) ?? o) : o));
+
+/**
+ * Under the country, region and appellation: what does not fit together ("Alsace is in France"), with one tap to put
+ * it right. Only a suggestion (the domain's wine-places): what was read or typed stays until the person changes it,
+ * and the wine can be saved as it is.
+ */
+export function PlaceCheck({
+  value,
+  onChange,
+  t,
+  disabled = false,
+}: {
+  value: PlaceFields;
+  onChange: (patch: { countryCode?: string; region?: string }) => void;
+  t: Translate;
+  disabled?: boolean;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const issue = placeIssue(value);
+  if (!issue) return null;
+  const names = placeNames(issue, locale);
+  return (
+    <View style={styles.field}>
+      <Text accessibilityLiveRegion="polite" variant="small">
+        {placeIssueText(issue, locale, t)}
+      </Text>
+      {issue.options.map((option, i) => (
+        <Button
+          disabled={disabled}
+          key={option}
+          kind="secondary"
+          label={t("addBottle.placeCheck.use", { value: names[i]! })}
+          onPress={() => onChange({ [issue.field]: option })}
+        />
+      ))}
+    </View>
+  );
+}
+
 /** The fields of a new wine, each with where its value comes from (when `origins` is given: a scan). */
 export function NewWineFields({
   fields,
@@ -221,14 +276,14 @@ export function NewWineFields({
 }: {
   fields: DraftFields;
   onChange: (fields: DraftFields) => void;
-  origins?: Record<WineField, FieldOrigin> | null;
+  origins?: Record<NewWineField, FieldOrigin> | null;
   t: Translate;
   disabled?: boolean;
   /** The field the keyboard comes up on (a scan opened at what could not be read). */
   focus?: "producer" | "name" | null;
 }) {
   const styles = useStyles();
-  const tag = (field: WineField) =>
+  const tag = (field: NewWineField) =>
     origins ? <SourceTag source={origins[field].source} t={t} /> : null;
   const set = (patch: Partial<DraftFields>) => onChange({ ...fields, ...patch });
   return (
@@ -283,6 +338,18 @@ export function NewWineFields({
         tag={tag("region")}
         value={fields.region}
       />
+      <TextField
+        autoCapitalize="words"
+        autoCorrect={false}
+        disabled={disabled}
+        hint={t("addBottle.regionHint")}
+        label={t("vintage.appellation")}
+        maxLength={160}
+        onChange={(appellation) => set({ appellation })}
+        tag={tag("appellation")}
+        value={fields.appellation ?? ""}
+      />
+      <PlaceCheck disabled={disabled} onChange={set} t={t} value={fields} />
     </View>
   );
 }

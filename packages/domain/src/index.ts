@@ -16,6 +16,7 @@ export * from "./pairing";
 export * from "./tonight";
 export * from "./wijnkelder-import";
 export * from "./image";
+export * from "./wine-places";
 export * from "./scan";
 export * from "./scan-provenance";
 export * from "./wine-type-hint";

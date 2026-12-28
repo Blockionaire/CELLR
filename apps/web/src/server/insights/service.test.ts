@@ -478,7 +478,8 @@ describe("a wine profile", () => {
     expect(recorded).toEqual(["ok"]);
     const call = vi.mocked(llm.generateObject).mock.calls[0]![0];
     expect(call.user).toContain("Language: Dutch");
-    expect(call.user).toContain("paid about 30 EUR");
+    // what the household paid stays here (the wine has an average price of 30 euros)
+    expect(call.user).not.toMatch(/paid|30/);
   });
 
   it("fills in only what the person left empty, and never overwrites", async () => {
@@ -487,6 +488,17 @@ describe("a wine profile", () => {
     await service.generate("v1");
     // region and country were already there; only the appellation was missing
     expect(fillWine).toHaveBeenCalledWith("w1", { appellation: "Pauillac" });
+
+    // the reported mistake: Alsace on the label, another country from the AI. One place, or nothing at all.
+    const mixed = vi.fn(async () => ({}));
+    await setup({
+      fillWine: mixed,
+      vintage: async () => ({
+        ...detail,
+        wine: { ...detail.wine, region: "Alsace", countryCode: null, appellation: null },
+      }),
+    }).service.generate("v1");
+    expect(mixed).not.toHaveBeenCalled();
 
     const sure = vi.fn(async () => ({}));
     await setup(

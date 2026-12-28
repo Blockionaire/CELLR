@@ -2,6 +2,7 @@ import {
   knownMessage,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
+  placeContradicts,
   sameName,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
@@ -285,6 +286,8 @@ function confident(item: BatchItem): boolean {
   const r = item.result;
   if (!r || !item.choice || r.outcome === "unread" || r.outcome === "choose") return false;
   if (r.facts && Object.values(r.facts.confidence).includes("low")) return false;
+  // a new wine whose country is not where its region or appellation is: somebody looks at it first
+  if (item.choice.kind === "new" && placeContradicts(item.choice.wine)) return false;
   return item.vintageSet;
 }
 
@@ -346,7 +349,8 @@ const sameFields = (a: DraftFields, b: DraftFields) =>
   a.name === b.name &&
   a.type === b.type &&
   a.countryCode === b.countryCode &&
-  a.region === b.region;
+  a.region === b.region &&
+  (a.appellation ?? "") === (b.appellation ?? "");
 
 export function quickLookOf(item: BatchItem): QuickLook {
   const vintageMissing = !item.vintageSet;

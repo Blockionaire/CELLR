@@ -282,7 +282,7 @@
       "cellar": "Je eigen wijn",
       "remembered": "Eerder door jou bevestigd",
       "record": "Externe bron, controleer",
-      "suggested": "Voorgesteld op basis van de druif, controleer",
+      "suggested": "Afgeleid van het etiket, controleer",
       "typed": "Door jou ingevuld",
       "unknown": "Onbekend",
       "group": "{source}: {fields}",
@@ -1162,6 +1162,13 @@
     "regionLabel": "Regio",
     "regionPlaceholder": "Bordeaux",
     "regionHint": "Optioneel",
+    "placeCheck": {
+      "differs": "{name} ligt in {place}. Controleer het land.",
+      "open": "{count, plural, one {{name} ligt in {place}. Land invullen?} other {{name} kan in {place} liggen. Welk land is het?}}",
+      "word": "{name} komt meestal uit {place}, maar het kan ook een stijl zijn. Komt deze daarvandaan?",
+      "region": "{name} ligt in {place}. Controleer de regio.",
+      "use": "Kies {value}"
+    },
     "continue": "Verder",
     "detailsTitle": "Hoeveel, en waar?",
     "change": "Wijzig",
