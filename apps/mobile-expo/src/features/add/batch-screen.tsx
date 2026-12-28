@@ -7,15 +7,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { Image } from "expo-image";
-import {
-  Fragment,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentRef,
-  type Ref,
-} from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   Alert,
@@ -238,34 +230,38 @@ export function BatchList({
               </Text>
             ) : null}
             {part.map((item, index) => (
-        <Reveal index={index} key={item.key}>
-          <Row
-            batch={batch}
-            item={item}
-            focus={open?.key === item.key ? open.focus : null}
-            onClose={() => setOpen(null)}
-            onConfirmed={(fromCard) => confirmed(item.key, fromCard)}
-            onLook={onLook}
-            onOpen={(focus) => setOpen({ key: item.key, focus })}
-            open={open?.key === item.key}
-            own={own}
-            planItems={planItems}
-            // no plan shown before the places are read: "you have no places" would not be true
-            planned={racks.data ? (plan.get(item.key) ?? null) : null}
-            plan={plan}
-            racks={racks.data}
-            scope={scope}
-            t={t}
-            units={units}
-          />
-        </Reveal>
+              <Reveal index={index} key={item.key}>
+                <Row
+                  batch={batch}
+                  item={item}
+                  focus={open?.key === item.key ? open.focus : null}
+                  onClose={() => setOpen(null)}
+                  onConfirmed={(fromCard) => confirmed(item.key, fromCard)}
+                  onLook={onLook}
+                  onOpen={(focus) => setOpen({ key: item.key, focus })}
+                  open={open?.key === item.key}
+                  own={own}
+                  planItems={planItems}
+                  // no plan shown before the places are read: "you have no places" would not be true
+                  planned={racks.data ? (plan.get(item.key) ?? null) : null}
+                  plan={plan}
+                  racks={racks.data}
+                  scope={scope}
+                  t={t}
+                  units={units}
+                />
+              </Reveal>
             ))}
           </Fragment>
         ) : (
           <ListRow
             accessibilityHint={t("mobile.batch.part.hint")}
             key={at}
-            onPress={() => setOpenPart(at)}
+            onPress={() => {
+              // a review left open goes as when it is closed: the last values that read stay
+              setOpen(null);
+              setOpenPart(at);
+            }}
             subtitle={progressLines(batch, part, t).join(" ")}
             title={partTitle(t, part)}
           />

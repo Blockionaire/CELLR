@@ -529,10 +529,12 @@ describe("150 bottles in one batch", () => {
   const NOON = Date.UTC(2027, 0, 30, 12);
   const shoot = async (app: App, n: number) => {
     app.flow.begin("user-a");
-    for (let i = 0; i < n; i += 1) expect(await app.flow.add("camera")).toEqual({ status: "added" });
+    for (let i = 0; i < n; i += 1)
+      expect(await app.flow.add("camera")).toEqual({ status: "added" });
     await app.idle();
   };
-  const bigOnes = (app: App) => [...app.working.keys()].filter((uri) => uri.endsWith(".jpg") && !uri.includes("/list/"));
+  const bigOnes = (app: App) =>
+    [...app.working.keys()].filter((uri) => uri.endsWith(".jpg") && !uri.includes("/list/"));
   const reads = (app: App) => {
     const count: Record<string, number> = {};
     for (const { read } of app.store.get()!.items) count[read] = (count[read] ?? 0) + 1;

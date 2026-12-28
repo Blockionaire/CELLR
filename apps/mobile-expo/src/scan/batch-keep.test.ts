@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nodeCipher } from "../test/fake-copy";
 import { bytesOf, fakePhone, photoItem, reading } from "../test/fake-batch";
 import type { KeptHead } from "./batch-format";
+import { BATCH_LIMIT } from "./batch-item";
 import {
   CLOCK_BACK_MS,
   createBatchKeep,
@@ -383,7 +384,7 @@ describe("what is not opened", () => {
         touchedAt: now,
         sessionId: undefined,
         counter: 2,
-        limit: 20,
+        limit: BATCH_LIMIT,
         stop: null,
         photos: 2,
         bottles: 7,

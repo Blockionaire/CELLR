@@ -333,7 +333,8 @@ export function createKeptBatches(deps: {
       items.some((i) => !i.dropped && reads.includes(i.read));
     const { stop } = head;
     const passed = stop && ["unreached", "unchecked", "device"].includes(stop.reason);
-    if (stop && !passed && !stopOver(stop, now()) && has("waiting", "paused", "consent")) return stop;
+    if (stop && !passed && !stopOver(stop, now()) && has("waiting", "paused", "consent"))
+      return stop;
     if (has("consent")) return { reason: "consent" };
     return has("waiting", "paused") ? { reason: "resumed" } : null;
   };

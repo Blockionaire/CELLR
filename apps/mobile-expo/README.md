@@ -617,8 +617,9 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The hourly allowance.** The **i** in the viewfinder says reading labels has an hourly limit per household and that the batch pauses
   there. A photo answered with reason `limit` (the server gives that reading back) or a 429 that says when pauses the
   batch: "you can go on after 14:20"; the photos stay, and **Go on** resumes. The AI budget (`budget`) does the same
-  without a time. At most 20 photos at a time (the server's `limit`; 30 different ones with retakes): leaving one out
-  makes room.
+  for the day or the month of this person. Once that has passed, the screen says so and **Read the remaining N** goes on.
+  At most 150 photos (`BATCH_LIMIT`), in batches of the server's of 20, one after another; leaving one out makes room.
+  See [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md), "150 photos".
 - **Correcting.** **Check and correct** opens the single scan's review (`scan-review.tsx`, now over
   `ReviewDraft`/`ReviewActions`) for that photo, and its bottles' count, price and date
   (`features/add/count-price-date.tsx`, shared with add by hand). **Leave out** deletes its files.
@@ -1901,7 +1902,8 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
    then **Close** and at once **Review**: only the first is followed. Press it, then **Review** and at once **End batch**:
    that waits until the photo is in the list.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
-   photo lost, the readings follow one at a time, and the twenty-first is refused in words.
+   photo lost, the readings follow one at a time. Then go on to forty: the tray scrolls as smoothly, **Review** shows them in
+   parts of twenty, and nothing on screen says that a new batch of the server's began.
 5. **The camera taken away.** Start a video call in another app, leave it in picture-in-picture, open the scanner and
    press the shutter; then the same with the scanner opened first. Note what happens: a photo, words that it failed, or
    the app closing. Do it also on a phone that is hot from use, if one is at hand.
@@ -1918,7 +1920,7 @@ with a few free spots, AI consent given (Profile → Label reading), and five la
 same wine and vintage, one wine the household does not have, one photo that is not a label, and one label without a
 year. Do it once in English and once in Dutch, and once with VoiceOver on.
 
-1. **Offered.** Scan → **Bulk**. The **i** in the viewfinder names the 20 photos, the hourly limit and what closing
+1. **Offered.** Scan → **Bulk**. The **i** in the viewfinder names the 150 photos, the hourly limit and what closing
    the app does. On a deployment where the server refuses batches for this household: only "isn't available for this
    household right now" and **Scan one bottle**, no premium or upgrade words.
 2. **Reading.** The picture button five times, quickly, then **Review**. Each is in the tray, and in the list as "Waiting", then "Reading…", one at a time;

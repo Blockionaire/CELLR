@@ -131,7 +131,7 @@ const components = [
       "Bearer API calls",
       "Label photos (multipart) to /api/v1/scans",
       "One bottle add per idempotency key (a scan's bottles with their count, place, price and date), and its placement",
-      "Bulk Scan batches: started, their photos sent with sessionId and sessionItem, lost answers asked back, completed with counts only",
+      "Bulk Scan batches of the server, one after another for up to 150 photos in the app: started, their photos sent with sessionId and sessionItem, lost answers asked back, completed with counts only",
       "Places created, changed (name, kind, size) and deleted; bottles moved",
       "Bottle opens and restores, tasting notes, favourites and wine edits",
       "What was paid, one bottle's vintage, gifts and occasions, label photos (multipart) to /api/v1/images, and merges of two wines",
@@ -4368,7 +4368,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.94.0",
+  version: "1.95.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

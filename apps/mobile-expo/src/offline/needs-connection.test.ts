@@ -112,6 +112,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     'open ? t("mobile.batch.place.close") : t("mobile.batch.place.change")',
     't("mobile.batch.openCellar")',
     'open ? t("mobile.batch.summary.cancel") : t("mobile.batch.summary.choosePlace")',
+    // opens a part of a long list
+    "partTitle(t, part)",
   ],
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
