@@ -36,7 +36,9 @@ export const CLIENT_HOUSEHOLD_HEADER = "x-cellr-household";
  * - `/feedback`, `/events`, `/push`, `/friends`, `/sharing`: the person's own messages, product events, notifications,
  *   friends and what those may see;
  * - `/blocks`, `/reports`: whom a person blocks, and a report of a person or their words. They are about two people,
- *   whichever household is active, and must work at once.
+ *   whichever household is active, and must work at once;
+ * - `/catalog-contribution`: whether the wines this person confirms may help the shared list, in every household of
+ *   theirs. Taking that back must never be refused for a switch made elsewhere.
  */
 export const PERSON_WRITES = [
   "/auth",
@@ -49,6 +51,7 @@ export const PERSON_WRITES = [
   "/sharing",
   "/blocks",
   "/reports",
+  "/catalog-contribution",
 ] as const;
 
 /** Whether a request to `path` (under /api/v1, a query allowed) with `method` names the household it is meant for. */

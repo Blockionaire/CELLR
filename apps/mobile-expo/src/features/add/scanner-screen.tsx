@@ -28,6 +28,7 @@ import { Sheet } from "../../ui/sheet";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
+import { ContributionNote } from "../account/contribution-note";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
@@ -379,6 +380,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                     ? stopText(t, batch.stop, locale)
                     : t("scan.privacy")}
             </Text>
+            <ContributionNote by="scan" scope={scope} />
             <Button
               accessibilityHint={t("mobile.add.byHandHint")}
               busy={waiting === "byHand"}

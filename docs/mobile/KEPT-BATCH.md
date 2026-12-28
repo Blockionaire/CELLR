@@ -1,0 +1,89 @@
+# A Bulk Scan batch that outlives the app
+
+Photographing a cellar takes a while, and iOS may close an app at any moment. A batch scan is therefore to be kept on the
+iPhone until it is added, ended or too old.
+
+**Not used yet.** This describes the store: its format, its encryption and when it goes. Nothing writes to it until the
+scanner does (V1-GAPS point 17). Until then a batch still lives in memory only, and the batch screen says so. Only the
+wipe is wired up already.
+
+## What is stored
+
+| File          | What                                                                                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `batch`       | When it was started and last written, the server's scan session, the last photo number, why it stopped, and how many photos and bottles are still to do                                                                                                                         |
+| `<key>.photo` | One photo's record: its key (also the key its bottles are added with), the session it was sent in, what the server read, the wine, year, number, price, date and place chosen, whether it was confirmed or counted with another, what was sent to add it, and what came of that |
+| `<key>.full`  | The label photo (1600 px), until it cannot be read again                                                                                                                                                                                                                        |
+| `<key>.small` | The small copy (480 px), for the list                                                                                                                                                                                                                                           |
+
+One batch at a time, of one person in one household. A change writes one small file. A photo's record is written after its
+pictures and deleted before them. What a kill leaves without a record goes when the batch is opened. A damaged record
+costs that one photo. A batch file that is damaged or gone is made again from the photos' records.
+
+**A kill never costs a file** (`scan/batch-disk.ts`). iOS, through `expo-file-system`, moves a file over another by
+deleting that one first. So a new one is written as `<name>.half`, called `<name>.next` once it is whole, and only then is
+the old one deleted and the new one given its name. A `.next` without its old one is put in place when it is found; a
+`.half` is deleted unread. The saved copy of the cellar does not do this: there a kill at that moment costs one file, which
+is fetched again.
+
+In the Keychain, per environment: the key, whose batch it is (person and household) and when it began. That is written
+once, and says the same in every version of the app.
+
+## Where, and how it is protected
+
+In the app's own Documents, folder `BulkScan`. Not in `Library/Caches`, where the saved copy of the cellar lies: iOS
+empties that when the phone is full, and a photo that was not read yet is nowhere else.
+
+Every file is encrypted (AES-256-GCM, by iOS's own CryptoKit through `expo-crypto`). The key is in the iPhone's Keychain,
+readable only while the phone is unlocked and never carried to another phone. Every batch gets a new key. While a batch is
+open its key is also in the app's memory, so that it can be written when the phone is locked.
+
+**Documents goes into iCloud and computer back-ups**, and `expo-file-system` cannot leave a file out of them. So a back-up
+can hold these files, also for a while after the batch was deleted from the phone. They cannot be read there, nor on a
+phone the back-up is put on: the key is not in it. Such files without their key are deleted when they are found.
+
+## When it goes
+
+| When                                                                  | How                                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Sign-out, a deleted account, the session is over, a fresh install     | On the one list of what a wipe clears (`wipe.ts`): the key first, then the files, also at a start with nobody |
+| Another person                                                        | Deleted when it is looked for; they are told nothing of it                                                    |
+| Another household of theirs, or none any more                         | See below                                                                                                     |
+| Not touched for 7 days, or started 14 days ago                        | Deleted when it is looked for, and said; after 14 days also while it is open                                  |
+| The phone's clock is more than a day before the last write (put back) | The same: its age cannot be known any more                                                                    |
+| Nothing of it can be read any more                                    | The same                                                                                                      |
+
+The 7 and 14 days are the web's. They are there because the server knows the key of an add for 30 days: an add that is sent
+again later than that would add its bottles twice.
+
+It is to be looked for at every start of the app, so that it goes in time.
+
+**Another household is active.** The batch is never opened or shown there. The app says that there is one, with how many
+photos and bottles are left in it, and deletes it once the person has read that; someone who switches household on this
+iPhone is warned beforehand. With nothing left to do in it, it goes without a word. While it is not known which household
+is active, nothing is said of it and nothing is done to it: "not known yet" and "none" are different answers in the code.
+
+When the Keychain or the disk does not answer, nothing is known, and nothing is deleted.
+
+## Versions of the app
+
+There is one version number, in the Keychain item and in every record.
+
+- **A newer version's batch is neither opened, nor deleted, nor written over.** Only a wipe, another person, or 14 days
+  since it began ends it, or its person once they were told that it is of another household: whose it is and when it began
+  stay readable in every version.
+- **What this version does not know is kept.** A name in a record that is not one of ours is written again as it was, also
+  inside what the server read, the new wine's fields, the place, what was sent to add it, where its bottles went and why
+  the batch stopped, and so is a picture of another side of the bottle. A later version can add to a photo that way without
+  a new version number. This version keeps such names but does not use them: an add that is sent again holds only what this
+  version knows, and its key keeps it from adding twice.
+- **A new field in what the server answers** (`ScanResult`, `WineSummary`, `AddBottlesResult` in `packages/domain`) is
+  optional, or the version number goes up. One that is not optional does not compile until `scan/batch-format.ts` checks it.
+  A kept reading without it then counts as a lost answer, which the server gives again for free; it is never read by the AI
+  a second time.
+- The number goes up only for a change an older app would read wrongly. A newer app that opens an older batch then writes
+  the number in the Keychain item first, and its records after that.
+- A field added to a photo in the app (`scan/batch-item.ts`) does not compile until `scan/batch-format.ts` says how it is
+  kept.
+
+A value that cannot be right is replaced by the careful one: not chosen, not confirmed, perhaps added, perhaps read.

@@ -11,7 +11,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from "react";
-import { CatalogScanNote } from "@/features/account/catalog-section";
+import { CatalogNote } from "@/features/account/catalog-note";
 import { LabelImage } from "@/features/cellar/label-image";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -322,7 +322,7 @@ export function Capture({
       ) : (
         <p className="text-center text-caption text-ink-3">{t("privacy")}</p>
       )}
-      <CatalogScanNote />
+      <CatalogNote by="scan" />
     </div>
   );
 }

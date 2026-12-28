@@ -17,6 +17,7 @@ import {
   copyFrom,
   listEntries,
   parseList,
+  pricedAnew,
   serializeList,
   slimWine,
   unconfirmed,
@@ -61,8 +62,8 @@ import type { CopyVault } from "./vault";
  *    from the copy has been fetched again. On a weak signal the small answer comes and the large one does not: then it is
  *    still a copy, says so, and nothing can be written from it. A copy is never a permission: `aiConsent` is not in it.
  * 4. WRITTEN FROM ANSWERS THE APP GETS ANYWAY, `SAVE_AFTER_MS` after one came and when the app leaves the foreground, only
- *    when they say something new (`SAME_FOR_MS`), and only while the server has confirmed who this is. The list and the
- *    places are asked for once more when what is known of them is older than a day or than the last change, and the pages
+ *    when they say something new (`SAME_FOR_MS`), and only while the server has confirmed who this is. Who this is,
+ *    the list and the places are asked for once more when older than a day, the last two also after a change, and the pages
  *    of all wines are fetched a few at a time (filler.ts). A wine's page that was fetched before a list which says
  *    something else about that wine is not kept: it may hold words that were taken back.
  * 5. ONE QUEUE. Reading, writing and deleting never overlap, and work for a session that has ended writes nothing: a
@@ -81,7 +82,7 @@ export const SAVE_AFTER_MS = 10_000;
 export const ASK_AGAIN_MS = 30_000;
 /** The same answers again are not written again within this time: the copy then says it is a little older than it is. */
 export const SAME_FOR_MS = 5 * 60_000;
-/** Older than this, the list and the places are asked for once. */
+/** Older than this, who this is, the list and the places are asked for once. */
 export const TOP_UP_AFTER_MS = 86_400_000;
 
 export interface SavedCopies {
@@ -133,6 +134,8 @@ interface Visit {
   list: Saved<CellarView> | null;
   /** By wine: a page fetched before this moment is not kept (rule 4). */
   notBefore: Map<string, number>;
+  /** By wine: the list that had another price than the one before. Its page is fetched again soon (filler.ts). */
+  due: Map<string, number>;
   /** What the server refused since it last gave it (gone, or not theirs): not shown from the copy. */
   refused: Set<string>;
   /** How much the cellar held when it was too large for a copy (`bulkOf`): not tried again until that changes. */
@@ -252,7 +255,12 @@ export function createSavedCopies(deps: {
     const found = await vault.read(mine.userId);
     const list = found && parseList(found.text, mine.userId, now());
     if (!found || !list || list.householdId !== found.householdId) {
-      if (found) await vault.delete();
+      if (found) {
+        // With its pictures. Those first: when they cannot go now, the copy is still there, and the next look tries again.
+        await deps.clearPictures();
+        await vault.delete();
+        filler.stop({ forget: true }); // nothing that was fetched is there any more
+      }
       mine.copy = null;
       return null;
     }
@@ -361,13 +369,14 @@ export function createSavedCopies(deps: {
     const old = [...mine.filled.values()].filter(
       (key) => now() - (stateOf(key)?.dataUpdatedAt ?? 0) > COPY_MAX_AGE_MS,
     );
-    if (!old.some(([kind]) => kind === "cellar" || kind === "racks")) {
+    if (old.every(([kind]) => kind === "wine")) {
       if (old.length === 0) return;
       drop(mine, old);
       tell(mine);
       return settle(mine);
     }
-    // the list itself: then the whole copy is over, as when it is read from the phone (`parseList`)
+    // The list, the places or who this is: then the whole copy is over, as when it is read from the phone (`parseList`).
+    // One of them alone cannot go: without who this is the app has no screen for the others.
     mine.copy = undefined;
     const all = [...mine.filled.values()];
     connection.setCopy("none");
@@ -470,25 +479,36 @@ export function createSavedCopies(deps: {
     if (last && next.at < last.at) return;
     mine.list = next;
     if (!last || last.data === next.data) return;
+    for (const id of pricedAnew(last.data, next.data)) mine.due.set(id, next.at);
     const own = mine.changedAt > last.at ? mine.changedAt : Infinity;
     for (const id of await changedWines(last.data, next.data))
       mine.notBefore.set(id, Math.min(next.at, own));
   };
 
-  /** Rule 4: the list and the places once more, when what is known of them is too old. */
+  /** Rule 4: who this is, the list and the places once more, when what is known of them is too old. */
   const topUp = async (mine: Visit, household: string) => {
-    const old = (key: QueryKey, kept: number | undefined) => {
+    const old = (key: QueryKey, kept: number | undefined, since: number) => {
       const at = Math.max(stateOf(key)?.dataUpdatedAt ?? 0, kept ?? 0);
-      return now() - at > TOP_UP_AFTER_MS || at < mine.changedAt;
+      return now() - at > TOP_UP_AFTER_MS || at < since;
     };
+    const { changedAt } = mine;
     const list = copyOf(mine, household)?.list;
-    const lists = [
-      { key: cellarKey(mine.userId, household), fetch: fetchCellar, at: list?.cellar.at },
-      { key: racksKey(mine.userId, household), fetch: fetchRacks, at: list?.racks.at },
+    const parts = [
+      // Its age is the copy's as well (`parseList`), and an app that stays open asks it by itself only now and then. A
+      // change in the cellar says nothing about it.
+      { key: meKey(mine.userId), fetch: fetchMe, at: undefined, since: 0 },
+      {
+        ...{ key: cellarKey(mine.userId, household), fetch: fetchCellar },
+        ...{ at: list?.cellar.at, since: changedAt },
+      },
+      {
+        ...{ key: racksKey(mine.userId, household), fetch: fetchRacks },
+        ...{ at: list?.racks.at, since: changedAt },
+      },
     ];
-    for (const { key, fetch, at } of lists) {
+    for (const { key, fetch, at, since } of parts) {
       if (!alive(mine) || mine.household !== household || connection.readOnly()) return;
-      if (!old(key, at)) continue;
+      if (!old(key, at, since)) continue;
       await client
         .fetchQuery<unknown>({
           queryKey: key,
@@ -639,7 +659,15 @@ export function createSavedCopies(deps: {
     if (mine.household !== list.householdId) return null;
     const room = COPY_MAX_BYTES - bytes - bytesOf(shelf);
     const { householdId } = list;
-    return { visit: mine, householdId, list, shelf, notBefore: mine.notBefore, room };
+    return {
+      visit: mine,
+      householdId,
+      list,
+      shelf,
+      notBefore: mine.notBefore,
+      due: mine.due,
+      room,
+    };
   };
   const filler = createFiller({
     api,
@@ -718,6 +746,7 @@ export function createSavedCopies(deps: {
         changedAt: 0,
         list: null,
         notBefore: new Map(),
+        due: new Map(),
         refused: new Set(),
         tooLarge: null,
       };

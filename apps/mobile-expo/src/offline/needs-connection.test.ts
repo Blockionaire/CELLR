@@ -115,6 +115,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
+  // puts the country or region it names in the field, nothing more
+  "add/fields.tsx": ['t("addBottle.placeCheck.use", { value: names[i]! })'],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
   "add/scan-review.tsx": [
     't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',

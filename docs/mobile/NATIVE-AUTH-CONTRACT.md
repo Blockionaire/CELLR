@@ -232,7 +232,7 @@ answers and the same five tries per account. What remains is in §5, S4, and the
   show. The server refuses it with a 409 `HOUSEHOLD_CHANGED` when that is not the active one, before it does
   anything (S8). Which writes is one rule for both clients (`sendsHousehold`, packages/domain/src/client-household.ts):
   every write except those about the person (`/auth`, `/me`, `/feedback`, `/events`, `/push`, `/friends`, `/sharing`, `/blocks`,
-  `/reports`) and about which household is active (`/households`).
+  `/reports`, `/catalog-contribution`) and about which household is active (`/households`).
 
 ### 3.4 Renew
 

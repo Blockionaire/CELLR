@@ -1,4 +1,10 @@
-import type { CreateStorage, RackUnit, StorageConfig, StorageKind } from "@cellr/domain";
+import type {
+  CreateStorage,
+  RackUnit,
+  SmartStorageUnitView,
+  StorageConfig,
+  StorageKind,
+} from "@cellr/domain";
 import { checkNewPlace, placeNamed, type FormProblem } from "./model";
 import { createdAfterAll, type WriteResult } from "./writes";
 
@@ -39,8 +45,8 @@ export const madeByUs = (
   unit.bottles.length === 0;
 
 export type NewPlaceOutcome =
-  /** It is there: made now, or by the attempt before. */
-  | { status: "made"; id: string; label: string }
+  /** It is there: made now, or by the attempt before (`found`: read back, not answered by this attempt). */
+  | { status: "made"; id: string; label: string; found?: true }
   /** Something in the form has to change first; nothing was sent. */
   | { status: "problem"; problem: FormProblem }
   /** Not made, or not known: the write's own state says what to show. */
@@ -62,6 +68,12 @@ export async function makePlace(
   },
 ): Promise<NewPlaceOutcome> {
   const made = ({ id, label }: Named): NewPlaceOutcome => ({ status: "made", id, label });
+  const found = ({ id, label }: Named): NewPlaceOutcome => ({
+    status: "made",
+    id,
+    label,
+    found: true,
+  });
   const taken: NewPlaceOutcome = {
     status: "problem",
     problem: { kind: "nameTaken", name: draft.label.trim() },
@@ -70,7 +82,7 @@ export async function makePlace(
   if (deps.uncertain) {
     known = (await deps.reread()) ?? deps.units;
     const earlier = placeNamed(known, draft.label);
-    if (earlier) return madeByUs(earlier, draft, deps.before) ? made(earlier) : taken;
+    if (earlier) return madeByUs(earlier, draft, deps.before) ? found(earlier) : taken;
   }
   const checked = checkNewPlace(draft, known);
   if (!checked.ok) return { status: "problem", problem: checked.problem };
@@ -78,7 +90,7 @@ export async function makePlace(
   if (result.status === "done") return made(result.value);
   if (result.status === "failed" && createdAfterAll(result.error, deps.uncertain)) {
     const earlier = placeNamed((await deps.reread()) ?? [], checked.place.label);
-    if (earlier) return madeByUs(earlier, draft, deps.before) ? made(earlier) : taken;
+    if (earlier) return madeByUs(earlier, draft, deps.before) ? found(earlier) : taken;
   }
   return { status: "failed" };
 }
@@ -90,7 +102,28 @@ export type DesignedOutcome =
    * to hide that: the place is a plain one with the chosen name, shelves and positions until its design is saved.
    * Trying again sends only the design, for this same place (`pending`), so a second place is never made.
    */
-  | { status: "partial"; id: string; label: string; error: unknown };
+  | { status: "partial"; id: string; label: string; error: unknown }
+  /**
+   * A place of this name read back after an attempt without an answer has a design already: not this attempt's (its
+   * design is only ever sent after an answered make), so it is left as it is and nothing is sent to it.
+   */
+  | { status: "designedAlready"; label: string };
+
+/** Whether a place has a design: `unknown` where that cannot be read (the Smart Cellar closed, or no answer). */
+export type DesignState = "none" | "designed" | "unknown";
+
+/**
+ * A place's design state in the Smart Cellar's list (`GET /smart-cellar/storage`; null where it is closed): a place
+ * made plain (`POST /storage`) has no template (migration 0043: no default, on purpose), one designed has one.
+ */
+export function designStateIn(
+  places: readonly Pick<SmartStorageUnitView, "id" | "templateId">[] | null,
+  placeId: string,
+): DesignState {
+  const place = places?.find((p) => p.id === placeId);
+  if (!place) return "unknown";
+  return place.templateId === null ? "none" : "designed";
+}
 
 /**
  * MAKING A PLACE FROM A TEMPLATE, as the website's builder does: two writes, said so.
@@ -98,7 +131,9 @@ export type DesignedOutcome =
  * 2. Its design (`PUT /smart-cellar/storage/:id/layout`), for that place's id. The same design sent again replaces
  *    the place's design with the same one, so a retry, or a second answer to an attempt that had none, never makes
  *    anything twice and never leaves half a design: the database saves it whole in one transaction, or not at all.
- * With a place made by an earlier attempt whose design was not saved (`pending`), only step 2 is sent.
+ * With a place made by an earlier attempt whose design was not saved (`pending`), only step 2 is sent. A place read back
+ * after an attempt without an answer (`found`) gets it only when it has no design yet (`designState`, read fresh);
+ * where that cannot be read, madeByUs's checks stand alone.
  * Without a design (a type made plain, or a server that does not save designs), it is step 1 alone, as before.
  */
 export async function makeDesignedPlace(
@@ -109,6 +144,8 @@ export async function makeDesignedPlace(
     pending: Named | null;
     /** The one write (usePlaceWrite), around the layout save. */
     saveLayout: (placeId: string, config: StorageConfig) => Promise<WriteResult<unknown>>;
+    /** Whether a place has a design, read fresh (`GET /smart-cellar/storage`). */
+    designState: (placeId: string) => Promise<DesignState>;
   },
 ): Promise<DesignedOutcome> {
   let place: Named;
@@ -117,6 +154,8 @@ export async function makeDesignedPlace(
     const made = await makePlace(draft, deps);
     if (made.status !== "made" || config === null) return made;
     place = { id: made.id, label: made.label };
+    if (made.found && (await deps.designState(place.id)) === "designed")
+      return { status: "designedAlready", label: place.label };
   }
   if (config === null) return { status: "made", ...place };
   const saved = await deps.saveLayout(place.id, config);

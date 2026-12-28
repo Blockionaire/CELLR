@@ -1,7 +1,8 @@
 import { ZONE_TEMP_C, type ZonePurpose } from "@cellr/domain";
 import { useRef, useState } from "react";
 import { AccessibilityInfo, useWindowDimensions, View } from "react-native";
-import { saveLayout } from "../../api/smart-places";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { fetchSmartPlaces, saveLayout } from "../../api/smart-places";
 import { createPlace } from "../../api/places";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
@@ -10,8 +11,9 @@ import { Notice } from "../../ui/states";
 import { Stepper } from "../../ui/stepper";
 import { usePageLight } from "../../ui/page-light";
 import { Text } from "../../ui/text";
+import { useTabBarSpace } from "../../ui/tab-bar-space";
 import { makeStyles } from "../../ui/theme";
-import { spacing } from "../../ui/tokens";
+import { space, spacing } from "../../ui/tokens";
 import { errorText, problemText } from "./copy";
 import { NameField } from "./form";
 import {
@@ -23,7 +25,7 @@ import {
 } from "./hooks";
 import { KIND_SYMBOL } from "./kinds";
 import { uniqueName } from "./model";
-import { makeDesignedPlace } from "./new-place";
+import { designStateIn, makeDesignedPlace } from "./new-place";
 import {
   designConfig,
   designOf,
@@ -44,7 +46,7 @@ import {
   type PlaceType,
 } from "./place-design";
 import { PlacePreview } from "./place-preview";
-import { previewHeight } from "./preview-size";
+import { pageChrome, previewHeight, sheetChrome } from "./preview-size";
 import { WriteFailed } from "./states";
 import { tempWords } from "./templates";
 
@@ -160,6 +162,14 @@ export function useNewPlace(
           write.run(() => createPlace(scope.api, place), { refresh: config === null }),
         pending,
         saveLayout: (id, layout) => write.run(() => saveLayout(scope.api, id, layout)),
+        // read fresh: a design given meanwhile is never overwritten; no answer leaves madeByUs's checks alone
+        designState: async (id) => {
+          try {
+            return designStateIn(await fetchSmartPlaces(scope.api), id);
+          } catch {
+            return "unknown";
+          }
+        },
       },
     );
     if (!write.current()) return; // another person or household is on screen now
@@ -167,6 +177,11 @@ export function useNewPlace(
       // the place of this name is not this attempt's: nothing of it is waiting, and the form is free again
       if (outcome.problem.kind === "nameTaken") write.clear();
       return setProblem(problemText(t, outcome.problem));
+    }
+    if (outcome.status === "designedAlready") {
+      // not this attempt's place: left as it is, and the form is free again for another name
+      write.clear();
+      return setProblem(t("mobile.places.new.designedAlready", { name: outcome.label }));
     }
     if (outcome.status === "partial") {
       void write.refresh(); // the place is there all the same
@@ -254,10 +269,14 @@ export function NewPlacePreview({ form, where }: { form: NewPlaceForm; where: "p
   const styles = useStyles();
   const light = usePageLight("bar");
   const { width, height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // the tab bar is under the page, not under a sheet over it
+  const tabBar = useTabBarSpace();
+  const chrome = where === "sheet" ? sheetChrome(insets) : pageChrome(insets, tabBar);
   const preview = (
     <PlacePreview
       design={form.design}
-      height={previewHeight({ height, fontScale }, where)}
+      height={previewHeight({ height, fontScale }, chrome)}
       name={form.label}
       t={t}
       width={Math.max(160, width - 2 * spacing.gutter)}
@@ -269,10 +288,12 @@ export function NewPlacePreview({ form, where }: { form: NewPlaceForm; where: "p
 }
 
 const useStyles = makeStyles(({ colors }) => ({
+  // a few points above and below, so a tall cooler never touches the navigation bar or the controls
   band: {
     backgroundColor: colors.canvas,
     marginHorizontal: -spacing.gutter,
     paddingHorizontal: spacing.gutter,
+    paddingVertical: space.sm,
   },
 }));
 

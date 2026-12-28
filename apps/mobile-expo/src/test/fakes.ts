@@ -10,6 +10,7 @@ import { Entrances } from "../features/home/tonight-motion";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
 import { createBatchStore } from "../scan/batch";
+import { fakePhone } from "./fake-batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
 import { fakeCopyFiles } from "./fake-copy";
@@ -121,7 +122,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs, copy: fakeCopyFiles() };
+  return { files, failing, fs, copy: fakeCopyFiles(), batch: fakePhone() };
 }
 
 /** A small text file of the app's own (device/price-rounds-file.ts), in memory. */
@@ -169,6 +170,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     swipeHint: createHint(fakeHintMarker()),
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
+    keptBatch: { clear: async () => undefined },
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }

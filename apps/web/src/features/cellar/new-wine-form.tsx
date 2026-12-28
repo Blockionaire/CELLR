@@ -12,7 +12,7 @@ import {
   type CatalogRecordPage,
   type CatalogSearchHit,
   type CreateWine,
-  type WineField,
+  type NewWineField,
   type WineSummary,
   type WineType,
 } from "@cellr/domain";
@@ -23,6 +23,7 @@ import { cn } from "@/ui/cn";
 import { Field } from "@/ui/field";
 import { CheckIcon } from "@/ui/icons";
 import { useCreateWine } from "./hooks";
+import { PlaceCheck } from "./place-check";
 import { STAGE } from "./wine-card";
 import { WineStage } from "./wine-stage";
 import { shapeFor } from "./wine-visuals";
@@ -34,6 +35,7 @@ export interface NewWineDraft {
   type: WineType | null;
   countryCode: string | null;
   region: string | null;
+  appellation?: string | null;
   /** R-27: the external record this draft came from; sent along so the server can keep where the data came from. */
   recordId?: string | null;
 }
@@ -67,6 +69,7 @@ export function draftOfRecordPage(r: CatalogRecordPage): NewWineDraft {
       ? r.countryCode
       : null,
     region: r.region,
+    appellation: r.appellation,
     recordId: r.recordId,
   };
 }
@@ -79,6 +82,7 @@ export interface WineFieldsValue {
   /** "" = not sure */
   countryCode: string;
   region: string;
+  appellation: string;
 }
 
 export const fieldsOfDraft = (
@@ -90,6 +94,7 @@ export const fieldsOfDraft = (
   type: draft ? draft.type : "red",
   countryCode: draft?.countryCode ?? "",
   region: draft?.region ?? "",
+  appellation: draft?.appellation ?? "",
 });
 
 /**
@@ -109,6 +114,7 @@ export function checkWineFields(
     type: value.type,
     ...(value.countryCode ? { countryCode: value.countryCode } : {}),
     region: value.region,
+    appellation: value.appellation,
     ...(recordId ? { sourceRecordId: recordId } : {}),
   });
   return parsed.success
@@ -181,7 +187,7 @@ export function NewWineForm({
 }
 
 /**
- * The fields that say which wine it is (producer, name, kind, country, region), under a live preview of the bottle,
+ * The fields that say which wine it is (producer, name, kind, country, region, appellation), under a live preview of the bottle,
  * controlled by the caller: the add flow's "new wine" step and the scan's review share them.
  */
 export function WineFields({
@@ -200,9 +206,10 @@ export function WineFields({
   /** The typeset bottle above the fields (the scan's review shows the label photo instead). */
   preview?: boolean;
   /** Per field, a quiet line saying where its value comes from (the scan's review: the label, a record, unknown). */
-  sources?: Partial<Record<WineField, ReactNode>> | undefined;
+  sources?: Partial<Record<NewWineField, ReactNode>> | undefined;
 }) {
   const t = useTranslations("addBottle");
+  const tVintage = useTranslations("vintage");
   const tTypes = useTranslations("wineTypes");
   const locale = useLocale();
   const listId = useId();
@@ -341,7 +348,16 @@ export function WineFields({
           value={region}
           onChange={(e) => setRegion(e.target.value)}
         />
+        <Field
+          label={tVintage("appellation")}
+          hint={sources?.appellation ?? t("regionHint")}
+          autoComplete="off"
+          autoCapitalize="words"
+          value={value.appellation}
+          onChange={(e) => set({ appellation: e.target.value })}
+        />
       </div>
+      <PlaceCheck value={value} onChange={set} />
     </>
   );
 }

@@ -19,6 +19,7 @@ import {
   shareWord,
   type FieldOrigin,
   type FieldSource,
+  type NewWineField,
   type WineField,
   type AddBottlesResult,
   type BottleArtRef,
@@ -180,6 +181,8 @@ export function ScanReview({
     const wine = facts ? suggestWine(facts) : undefined;
     return fieldsOfDraft(wine && { ...wine, type: wine.type ?? hintedType });
   });
+  // The country or region that follows from an appellation on the label: worked out, and marked so.
+  const [derived] = useState(() => (facts ? suggestWine(facts).derived : []));
   // What the person has in the new-wine fields: kept while another wine is tried, so nothing typed is lost.
   const [fields, setFields] = useState<WineFieldsValue>(read);
   // What the fields were started from (the label's reading, or a record): a field still as started says so.
@@ -330,10 +333,13 @@ export function ScanReview({
   }
 
   /** A quiet line per field of a new wine: where it comes from, and only when that says something. */
-  const draftSources = (origins: Record<WineField, FieldOrigin>) =>
+  const draftSources = (origins: Record<NewWineField, FieldOrigin>) =>
     Object.fromEntries(
-      WINE_FIELDS.map((f) => [f, <SourceTag key={f} field={f} source={origins[f].source} />]),
-    ) as Record<WineField, ReactNode>;
+      ([...WINE_FIELDS, "appellation"] as const).map((f) => [
+        f,
+        <SourceTag key={f} field={f} source={origins[f].source} />,
+      ]),
+    ) as Record<NewWineField, ReactNode>;
 
   const status =
     outcome === "unread"
@@ -579,7 +585,9 @@ export function ScanReview({
                       fields,
                       start.value,
                       start.from,
-                      hintedType && start.from === "label" ? ["type"] : [],
+                      start.from === "label"
+                        ? [...(hintedType ? (["type"] as const) : []), ...derived]
+                        : [],
                     ),
                   )}
                 />
@@ -772,7 +780,7 @@ function ChevronLeft() {
 }
 
 /** Under a field of a new wine: where its value comes from. Nothing for what the person typed themselves. */
-function SourceTag({ field, source }: { field: WineField; source: FieldSource }) {
+function SourceTag({ field, source }: { field: NewWineField; source: FieldSource }) {
   const t = useTranslations("scan.source");
   if (source === "typed") return null;
   return (

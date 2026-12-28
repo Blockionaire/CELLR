@@ -10,6 +10,7 @@ import type { ImportMarks } from "./features/import/marks";
 import type { PriceRoundsStore } from "./features/insights/price-rounds";
 import type { lastTaken } from "./features/places/rack3d/last-taken";
 import type { BatchStore } from "./scan/batch";
+import type { BatchKeep } from "./scan/batch-keep";
 import type { SavedCopies } from "./offline/saved-copy";
 import type { PhotoFileRegistry } from "./scan/photo-files";
 import type { ScanStore } from "./scan/store";
@@ -39,7 +40,8 @@ import type { ScanStore } from "./scan/store";
  * 13. that the bottle on a wine's page can be turned: an empty file each (features/cellar/once-hint.ts), so that the
  *     next person is shown them too;
  * 14. the look-ups of missing prices, going on or stopped, and which wines nothing was found for: in memory and their
- *     file (features/insights/price-rounds.ts).
+ *     file (features/insights/price-rounds.ts);
+ * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -70,6 +72,7 @@ export interface WipeParts {
   swipeHint: Pick<Hint, "clear">;
   turnHint: Pick<Hint, "clear">;
   priceRounds: Pick<PriceRoundsStore, "clear">;
+  keptBatch: Pick<BatchKeep, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -89,5 +92,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.swipeHint.clear(),
     () => parts.turnHint.clear(),
     () => parts.priceRounds.clear(),
+    () => parts.keptBatch.clear(),
   ];
 }
