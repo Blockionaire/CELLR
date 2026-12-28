@@ -3362,6 +3362,8 @@ const edges: SystemEdge[] = [
     web("server/privileged/server-calls.ts", '.from("analytics_events")'),
     web("server/privileged/server-calls.ts", '.from("beta_feedback")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
+    // the usage and its hold in one step (0092)
+    web("server/privileged/ai-usage.ts", 'db.rpc("ai_usage_settle"'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold_for"'),
   ),

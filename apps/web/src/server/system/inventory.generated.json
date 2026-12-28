@@ -168,6 +168,7 @@
     "ai_budget_hold_for",
     "ai_consent_after_restore",
     "ai_spend_running",
+    "ai_usage_settle",
     "app_rate_limit_retry_after",
     "attach_back_label_if_empty",
     "block_person",

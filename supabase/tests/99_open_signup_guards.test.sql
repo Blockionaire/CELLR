@@ -10,6 +10,15 @@ declare
   v_used bigint;
   day_start timestamptz := date_trunc('day', now(), 'UTC');
   month_start timestamptz := date_trunc('month', now(), 'UTC');
+  edge timestamptz;
+  h1 uuid;
+  h2 uuid;
+  p_day bigint;
+  p_month bigint;
+  v_start bigint;
+  before_settling text;
+  said text;
+  what text;
 begin
   perform test.mk_users(3);
 
@@ -19,6 +28,7 @@ begin
   perform test.rec('...nor take an AI hold for someone', test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, null, null, null)', test.uid(2))));
   perform test.rec('...nor read what /admin watches', test.denied('select public.admin_sign_up_watch()'));
   perform test.rec('...nor purge', test.denied('select public.sign_in_purge()'));
+  perform test.rec('...nor settle a call', test.denied(format('select public.ai_usage_settle(%L, ''{}'')', gen_random_uuid())));
   perform test.rec('...nor read a count or a salt', test.denied('select 1 from private.sign_in_uses') and test.denied('select 1 from private.sign_in_salts'));
   perform test.as_anon();
   perform test.rec('nor can a visitor', test.denied('select * from public.sign_in_budget(''code'', ''user1@example.test'', ''x'')')
@@ -255,12 +265,15 @@ begin
   -- the whole start of 1000, reserved a minute before the month began
   hold := public.ai_budget_hold_for('x', 1000, null, null, test.uid(2), 1, 1, 1000);
   update public.ai_budget_holds set at = month_start - interval '1 minute' where id = (hold ->> 'hold')::uuid;
-  insert into public.ai_budget_holds (task, estimate_usd_micro, at) values ('nobody', 777, month_start - interval '1 minute');
+  insert into public.ai_budget_holds (task, estimate_usd_micro, at) values ('nobody', 777, month_start - interval '1 day 1 minute'),
+    ('nobody_yet', 777, month_start - interval '1 minute');
   perform public.ai_budget_hold_for('x', 1, null, null, test.uid(1), null, null, null);
   perform public.ai_budget_hold('x', 1, null, null);
   perform test.rec('somebody else''s request in the new month leaves the hold of a call that still runs',
     exists (select 1 from public.ai_budget_holds where id = (hold ->> 'hold')::uuid));
-  perform test.rec('...and clears one that is in nobody''s name', not exists (select 1 from public.ai_budget_holds where task = 'nobody'));
+  perform test.rec('...and clears one that is in nobody''s name, a day after its month and not before: its call may still run',
+    not exists (select 1 from public.ai_budget_holds where task = 'nobody')
+    and exists (select 1 from public.ai_budget_holds where task = 'nobody_yet'));
   perform test.rec('...so the start is not given again while it runs',
     public.ai_budget_hold_for('x', 1000, null, null, test.uid(2), 1, 1, 1000) = '{"refused": "person-month"}'::jsonb
     and public.ai_budget_hold_for('x', 2, null, null, test.uid(2), 1, null, 1000) = '{"refused": "person-day"}'::jsonb);
@@ -291,12 +304,127 @@ begin
   perform test.rec('/admin counts the holds in somebody''s name that are more than a day old, of whatever month',
     (public.admin_sign_up_watch() ->> 'holds_unsettled')::int = 1);
   insert into auth.users (id, email) values (test.uid(23), 'gone23@example.test');
-  insert into public.ai_budget_holds (task, estimate_usd_micro, at, user_id) values ('left', 5, month_start - interval '1 minute', test.uid(23));
+  insert into public.ai_budget_holds (task, estimate_usd_micro, at, user_id) values ('left', 5, month_start - interval '1 day 1 minute', test.uid(23));
   delete from auth.users where id = test.uid(23);
   perform test.as_service();
   perform public.ai_budget_hold('x', 1, null, null);
   perform test.rec('an old hold of an account that is deleted goes', not exists (select 1 from public.ai_budget_holds where task = 'left'));
   delete from public.ai_budget_holds;
+
+  -- ---- calls over midnight, of a day and of a month: neither limit is passed ------------------------------------------------
+  -- Room for 100. One call takes it a minute before midnight and one after; both end after midnight.
+  foreach edge in array array[day_start, month_start] loop
+    what := case when edge = month_start and p_day is not null then 'month' else 'day' end;
+    p_day := case when what = 'day' then 100 end;
+    p_month := case when what = 'month' then 100 end;
+    foreach v_start in array array[0, 1000] loop -- without a start, and with one that was used up long ago
+      perform test.su();
+      delete from public.ai_budget_holds; delete from public.ai_usage; delete from private.ai_spend_deleted;
+      perform test.as_service();
+      if v_start > 0 then
+        insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at)
+          values (test.uid(1), 'x', 'm', 'ok', v_start, edge - interval '40 days');
+      end if;
+      h1 := (public.ai_budget_hold_for('x', 100, null, null, test.uid(1), p_day, p_month, v_start) ->> 'hold')::uuid;
+      update public.ai_budget_holds set at = edge - interval '1 minute' where id = h1;
+      h2 := (public.ai_budget_hold_for('x', 100, null, null, test.uid(1), p_day, p_month, v_start) ->> 'hold')::uuid;
+      before_settling := public.ai_budget_hold_for('x', 1, null, null, test.uid(1), p_day, p_month, v_start) ->> 'refused';
+      perform public.ai_usage_settle(h2, jsonb_build_object('user_id', test.uid(1), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+      perform public.ai_usage_settle(h1, jsonb_build_object('user_id', test.uid(1), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+      perform test.rec(format('one person over midnight of a %s, a start of %s: a hundred on each side, never two hundred', what, v_start),
+        h1 is not null and h2 is not null
+        and (select sum(cost_usd_micro) from public.ai_usage where at >= edge) = 100
+        and (select sum(cost_usd_micro) from public.ai_usage where at < edge and at > edge - interval '1 hour') = 100
+        and not exists (select 1 from public.ai_budget_holds));
+      perform test.rec('...and it is full before and after they are settled', before_settling = 'person-' || what
+        and public.ai_budget_hold_for('x', 1, null, null, test.uid(1), p_day, p_month, v_start) ->> 'refused' = 'person-' || what);
+    end loop;
+    -- the total, for a call in nobody's name (the server from before) and one in somebody's
+    perform test.su();
+    delete from public.ai_budget_holds; delete from public.ai_usage; delete from private.ai_spend_deleted;
+    perform test.as_service();
+    h1 := public.ai_budget_hold('x', 100, p_day, p_month);
+    update public.ai_budget_holds set at = edge - interval '1 minute' where id = h1;
+    h2 := (public.ai_budget_hold_for('x', 100, p_day, p_month, test.uid(2), null, null, null) ->> 'hold')::uuid;
+    perform test.rec(format('the total over midnight of a %s: full while both run', what),
+      h1 is not null and h2 is not null and public.ai_budget_hold('x', 1, p_day, p_month) is null);
+    perform public.ai_usage_settle(h1, jsonb_build_object('user_id', test.uid(1), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+    perform test.rec('...with one settled', public.ai_budget_hold('x', 1, p_day, p_month) is null
+      and (select sum(cost_usd_micro) from public.ai_usage where at >= edge) is null);
+    perform public.ai_usage_settle(h2, jsonb_build_object('user_id', test.uid(2), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+    perform test.rec('...and with both: a hundred on each side', public.ai_budget_hold('x', 1, p_day, p_month) is null
+      and (select sum(cost_usd_micro) from public.ai_usage where at >= edge) = 100
+      and (select sum(cost_usd_micro) from public.ai_usage where at < edge) = 100);
+  end loop;
+  -- a start of 150 that the two use up together: 50 of today is beyond it, before and after
+  perform test.su();
+  delete from public.ai_budget_holds; delete from public.ai_usage; delete from private.ai_spend_deleted;
+  perform test.as_service();
+  h1 := (public.ai_budget_hold_for('x', 100, null, null, test.uid(1), 100, null, 150) ->> 'hold')::uuid;
+  update public.ai_budget_holds set at = day_start - interval '1 minute' where id = h1;
+  h2 := (public.ai_budget_hold_for('x', 100, null, null, test.uid(1), 100, null, 150) ->> 'hold')::uuid;
+  hold := public.ai_budget_hold_for('x', 51, null, null, test.uid(1), 100, null, 150);
+  perform public.ai_usage_settle(h1, jsonb_build_object('user_id', test.uid(1), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+  perform public.ai_usage_settle(h2, jsonb_build_object('user_id', test.uid(1), 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 100));
+  perform test.rec('a start that is used up over midnight: the same room before and after they are settled',
+    hold = '{"refused": "person-day"}'::jsonb
+    and public.ai_budget_hold_for('x', 51, null, null, test.uid(1), 100, null, 150) = '{"refused": "person-day"}'::jsonb
+    and (public.ai_budget_hold_for('x', 50, null, null, test.uid(1), 100, null, 150) ->> 'hold') is not null);
+
+  -- ---- a call is settled once ------------------------------------------------------------------------------------------------
+  perform test.su();
+  delete from public.ai_budget_holds; delete from public.ai_usage; delete from private.ai_spend_deleted;
+  perform test.as_service();
+  h1 := (public.ai_budget_hold_for('x', 1000, null, null, test.uid(1), null, null, 1000) ->> 'hold')::uuid;
+  w := jsonb_build_object('user_id', test.uid(1), 'household_id', null, 'task', 'x', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 600,
+    'tokens_in', 11, 'tokens_out', 12, 'tokens_cached_in', 3, 'web_search_calls', 2, 'latency_ms', 9, 'pricing_version', 'v1');
+  -- asked first and looked at after: one statement would still see the rows from before
+  said := public.ai_usage_settle(h1, w);
+  perform test.rec('settling writes the usage and removes the hold',
+    said = 'recorded' and not exists (select 1 from public.ai_budget_holds)
+    and (select (u.user_id, u.task, u.model, u.status, u.cost_usd_micro, u.cost_hold_usd_micro, u.tokens_in, u.tokens_out, u.tokens_cached_in,
+                 u.web_search_calls, u.latency_ms, u.pricing_version, u.hold_id)
+              is not distinct from (test.uid(1), 'x'::text, 'm'::text, 'ok'::text, 600::bigint, null::bigint, 11, 12, 3, 2, 9, 'v1'::text, h1)
+           from public.ai_usage u));
+  said := public.ai_usage_settle(h1, w) || ' ' || public.ai_usage_settle(h1, w || '{"cost_usd_micro": 5}');
+  perform test.rec('...a repeat changes nothing, whatever it says', said = 'repeated repeated'
+    and (select count(*) = 1 and sum(cost_usd_micro) = 600 from public.ai_usage));
+  perform test.rec('...so of a start of 1000 exactly 400 is left, not less',
+    public.ai_budget_hold_for('x', 402, null, null, test.uid(1), 1, null, 1000) = '{"refused": "person-day"}'::jsonb
+    and (public.ai_budget_hold_for('x', 401, null, null, test.uid(1), 1, null, 1000) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
+  h1 := (public.ai_budget_hold_for('x', 70, null, null, test.uid(1), null, null, null) ->> 'hold')::uuid;
+  perform test.rec('usage the table refuses: neither is changed, the hold stays',
+    test.denied(format('select public.ai_usage_settle(%L, %L)', h1, w || '{"status": "nonsense"}'))
+    and exists (select 1 from public.ai_budget_holds where id = h1) and (select count(*) from public.ai_usage) = 1);
+  said := public.ai_usage_settle(h1, w || jsonb_build_object('cost_usd_micro', null, 'household_id', gen_random_uuid()));
+  perform test.rec('...an unknown cost counts at what was held, and a household that is gone is left out', said = 'recorded'
+    and (select cost_usd_micro is null and cost_hold_usd_micro = 70 and household_id is null from public.ai_usage where hold_id = h1));
+  said := public.ai_usage_settle(gen_random_uuid(), w);
+  perform test.rec('a hold that was cleared meanwhile: the usage is still written, now', said = 'recorded' and (select count(*) from public.ai_usage where at = now()) = 3);
+  perform test.rec('no hold, or nobody: refused', test.denied(format('select public.ai_usage_settle(null, %L)', w))
+    and test.denied(format('select public.ai_usage_settle(%L, ''{}'')', gen_random_uuid())));
+  -- the account is deleted while its call runs
+  perform test.su();
+  delete from public.ai_usage; delete from private.ai_spend_deleted;
+  insert into auth.users (id, email) values (test.uid(24), 'gone24@example.test');
+  perform test.as_service();
+  h1 := (public.ai_budget_hold_for('x', 1000, null, null, test.uid(24), null, null, null) ->> 'hold')::uuid;
+  perform test.su();
+  delete from auth.users where id = test.uid(24);
+  perform test.as_service();
+  w := w || jsonb_build_object('user_id', test.uid(24));
+  said := public.ai_usage_settle(h1, w);
+  said := said || ' ' || public.ai_usage_settle(h1, w);
+  perform test.rec('the account went while its call ran: the amount is kept without a name, once', said = 'account-gone repeated'
+    and not exists (select 1 from public.ai_budget_holds) and not exists (select 1 from public.ai_usage)
+    and public.ai_budget_hold('x', 401, 1000, 1000) is null and public.ai_budget_hold('x', 400, 1000, 1000) is not null);
+  perform test.su();
+  delete from public.ai_budget_holds; delete from private.ai_spend_deleted;
+  perform test.as_service();
+  -- user 2 as before: 500 this day and 300 before this month
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (test.uid(2), 'wine_insight', 'm', 'ok', 500);
+
   perform test.rec('no amount below zero, and no month of zero',
     test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 1, -1)', test.uid(2)))
     and test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 0, null)', test.uid(2))));

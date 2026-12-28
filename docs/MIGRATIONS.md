@@ -1143,8 +1143,8 @@ With `canceling statement due to lock timeout` `beta_feedback` was busy, the onl
 **What it does.** `20270111000092_open_signup_guards.sql` adds four private tables (`private.sign_in_uses` and
 `private.sign_in_salts`: counts and salts; `private.sign_in_clean_up`: one row once the clean-up has run;
 `private.ai_spend_deleted`: one amount per UTC day and AI task, for the running UTC month), one nullable
-column with an index (`ai_budget_holds.user_id`), a trigger on `ai_usage`, four functions for the service role only
-(`sign_in_budget`, `ai_budget_hold_for`, `admin_sign_up_watch`, `sign_in_purge`), three in `private`, and an hourly
+column with an index on each of two tables (`ai_budget_holds.user_id`, `ai_usage.hold_id`), a trigger on `ai_usage`, five functions for the service role only
+(`sign_in_budget`, `ai_budget_hold_for`, `ai_usage_settle`, `admin_sign_up_watch`, `sign_in_purge`), three in `private`, and an hourly
 pg_cron job (`sign-in-counts-purge`). It **replaces two functions** with the same name, arguments, kind of answer and rights:
 
 - `ai_budget_hold` (0017), the budget for everybody. It also counts what deleted accounts had used, and reads everything it
@@ -1157,7 +1157,8 @@ No row is changed. What accounts deleted before 0092 had used is gone and does n
 total can still be too low by that much.
 
 **The server from before** keeps working on both sides of it: it never calls the new functions, and the replaced ones answer
-as before, more completely.
+as before, more completely. It goes on writing a call's usage and removing its hold in two steps, dated when the call ends;
+until step 3 a call that runs over midnight can therefore still count for the next day, as it always could.
 
 **The order: the migration, then a run of its clean-up job, and only then the app, on each database.** The new server
 asks the database to count every sign-in code. Only the hourly job deletes those counts and their salts, and the privacy
@@ -1204,12 +1205,12 @@ select relname, relrowsecurity from pg_class
 -- before the job's first run: 0, 0, 0 (nothing is recorded yet)
 select (select count(*) from private.sign_in_clean_up) as clean_up_ran,
        (select count(*) from private.sign_in_uses) as counts, (select count(*) from private.sign_in_salts) as salts;
--- six rows, each t, f, f
+-- seven rows, each t, f, f
 select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as server,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute')          as visitor
   from pg_proc p where p.pronamespace = 'public'::regnamespace
-   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'admin_sign_up_watch', 'sign_in_purge',
+   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'ai_usage_settle', 'admin_sign_up_watch', 'sign_in_purge',
                      'ai_budget_hold', 'admin_budget_status');
 -- one row: ai_usage_deleted, O (on)
 select tgname, tgenabled from pg_trigger where tgrelid = 'public.ai_usage'::regclass and not tgisinternal;
@@ -1288,6 +1289,38 @@ private.sign_in_uses;` gives everybody a fresh start.
 
 **If step 1 aborts.** The file goes in one transaction with its history row: nothing of it is applied. With `canceling
 statement due to lock timeout` `ai_budget_holds`, `ai_usage` or `auth.users` was busy: rerun at a quieter moment.
+
+**What the 5 seconds of `lock_timeout` bound, and what not.** They bound how long **one statement waits** to get a lock: then
+the file stops and nothing of it stays. They do not bound:
+
+- the sum of it: each statement that takes a lock can wait up to 5 seconds, one after the other;
+- how long a lock is **held**: once taken, until the whole file is done. From then on nobody can read or write
+  `ai_budget_holds` and `ai_usage`, and nobody can be added or changed in `auth.users` (a sign-in waits). While the file
+  itself waits for such a lock, requests that come after it wait behind it;
+- how long a statement **runs**: the two indexes are built while the table is locked, which takes longer the more rows
+  `ai_usage` has. Look first: `select count(*) from public.ai_usage;`. Up to some hundred thousand rows it is a matter of
+  seconds; with more, choose a quiet hour.
+
+**"AI calls never settled" on `/admin`.** A call that was cut off, or whose usage could not be written after two tries. What
+it cost is not known here. Leaving it is safe: it counts for no day or month after its own, and lowers that person's start by
+what was held. A few need nothing. When the number grows, first look for `ai_usage_not_recorded` in the server's log and mend
+the cause. To look at them, read-only and without a name:
+
+```sql
+select id, at, task, estimate_usd_micro from public.ai_budget_holds
+ where user_id is not null and at < now() - interval '1 day' order by at;
+```
+
+Compare the time and the task with the usage page at OpenAI. A call is there, or it cannot be told: leave the hold. Certainly
+no call was made: with the owner's go it can be removed, which gives that person this part of their start back:
+
+```sql
+delete from public.ai_budget_holds where id = '<id>' and at < now() - interval '1 day';
+```
+
+**The limits do not hold when they cannot be checked.** If the database cannot answer, the five AI tasks go on without asking
+(`METRICS.md`, "Platform AI budget"), on purpose. So the monthly limit at OpenAI itself stays necessary, also after this release
+(`OPEN-SIGNUP.md` §2).
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

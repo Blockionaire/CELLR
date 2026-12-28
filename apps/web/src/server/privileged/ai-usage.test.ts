@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const insert = vi.fn<(row: Record<string, unknown>) => Promise<{ error: unknown }>>();
 const release = vi.fn<(id: string) => Promise<void>>(async () => {});
-let db: { from: () => { insert: typeof insert } } | null = null;
+const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>>();
+let db: { from: () => { insert: typeof insert }; rpc: typeof rpc } | null = null;
 
 vi.mock("./client", () => ({ createServiceClient: () => db }));
 vi.mock("./ai-budget", () => ({ releaseAiBudget: (id: string) => release(id) }));
-vi.mock("@/server/log", () => ({ logError: () => {} }));
+const logError = vi.fn();
+vi.mock("@/server/log", () => ({ logError: (...a: unknown[]) => logError(...a) }));
 
 const { recordAiUsage } = await import("./ai-usage");
 
@@ -28,10 +30,63 @@ const entry = {
 beforeEach(() => {
   insert.mockReset();
   release.mockClear();
-  db = { from: () => ({ insert }) };
+  logError.mockClear();
+  rpc.mockReset();
+  db = { from: () => ({ insert }), rpc };
 });
 
-describe("a budget hold is released only once the spending is durably recorded", () => {
+describe("a call that held room is settled in one step (0092)", () => {
+  it("the usage and the hold go together, by the hold's id", async () => {
+    rpc.mockResolvedValue({ error: null });
+    await recordAiUsage(entry);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("ai_usage_settle", {
+      p_hold: "hold-1",
+      p_usage: expect.objectContaining({
+        user_id: "u1",
+        household_id: null,
+        task: "sommelier_chat",
+        status: "ok",
+        tokens_in: 1000,
+        cost_usd_micro: expect.any(Number) as number,
+        cost_hold_usd_micro: null,
+      }) as unknown,
+    });
+    expect(insert).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("an answer that got lost: the same once more, which changes nothing if the first arrived", async () => {
+    rpc.mockResolvedValueOnce({ error: { code: "57014" } }).mockResolvedValueOnce({ error: null });
+    await recordAiUsage(entry);
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("twice refused: said in the log, and nothing is written past it, so the hold keeps counting", async () => {
+    rpc.mockResolvedValue({ error: { code: "57014" } });
+    await recordAiUsage(entry);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(logError).toHaveBeenCalledExactlyOnceWith("ai_usage_not_recorded", { code: "57014" });
+    expect(insert).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("a call that held nothing is only written down", async () => {
+    insert.mockResolvedValueOnce({ error: null });
+    const { budgetHold, ...usage } = entry.usage;
+    expect(budgetHold).toBeDefined();
+    await recordAiUsage({ ...entry, usage });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("before 0092: a budget hold is released only once the spending is durably recorded", () => {
+  beforeEach(() => {
+    rpc.mockResolvedValue({ error: { code: "PGRST202" } });
+  });
+
   it("released after the row is written", async () => {
     insert.mockResolvedValueOnce({ error: null });
     await recordAiUsage(entry);

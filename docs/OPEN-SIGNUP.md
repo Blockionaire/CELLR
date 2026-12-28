@@ -54,7 +54,7 @@ All of this can be done, and checked, while CELLR is still invite-only.
       [one such rule](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) and a million counted
       requests a month. Try signing in afterwards.
 - [ ] **AI budget.** `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` are set in Production. **Without them nothing
-      limits the total.** `/admin/ai` shows them. OpenAI's own monthly limit is set as well.
+      limits the total.** `/admin/ai` shows them. OpenAI's own monthly limit is set as well, and stays: when CELLR cannot check its own limits, the AI goes on without them.
 - [ ] **AI limits per person.** Three amounts in Production; the owner decides them: `AI_BUDGET_PERSON_DAILY_USD`,
       `AI_BUDGET_PERSON_MONTHLY_USD` and `AI_BUDGET_PERSON_START_USD` (used first, once per account: enough to add a whole
       cellar; section 4). The total per day should be well above one person's start, or a few people who fill their cellar on
@@ -215,7 +215,9 @@ applied), and the age question on the web. Size: S is up to a day, M a few days.
    Supabase's spend cap.
 5. **Several accounts, several shares.** Somebody who makes ten accounts has ten times the limits per person, and ten times
    the start. So has somebody who deletes their account and makes it again: the account is new, and nothing is kept that could
-   say otherwise. What limits it: every new account takes a code by e-mail and, once it is on, the robot check; the totals
+   say otherwise. The limits on codes slow this down and do not make it dear: one visitor on the web can ask for 200 codes a
+   day, so for at most 200 new starts, and the e-mails per hour and day allow fewer. What bounds the money is the total per day
+   and month, and then everybody goes without AI. What limits it: every new account takes a code by e-mail and, once it is on, the robot check; the totals
    (the AI budget, the e-mails per hour) hold, also over accounts that were deleted; and `/admin` shows what deleted accounts
    used this month, so that it is seen. Without personal data nothing more is possible than making it smaller:
    - a start in steps (a part at once, the rest after the first week, say): a new account is then worth less. **S**, no

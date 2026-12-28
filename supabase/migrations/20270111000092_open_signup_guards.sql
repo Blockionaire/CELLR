@@ -17,7 +17,8 @@
 --    has the new code when this is applied, such as an older preview, then records nothing that is never deleted.
 -- 2. The AI budget. The total no longer forgets what a deleted account had used, and reads everything it counts in one
 --    statement. Per person: ai_budget_hold_for checks what one person used, this UTC day and this UTC month, after an
---    amount to start with, before it asks the total (ai_budget_hold) for room, under the same lock.
+--    amount to start with, before it asks the total (ai_budget_hold) for room, under the same lock. ai_usage_settle ends a
+--    call: its usage is written, dated as its hold, and the hold removed, in one transaction and once however often it is asked.
 -- 3. admin_sign_up_watch: counts for the warnings on /admin. No name, address or id.
 -- 4. The clean-up, hourly by pg_cron (sign_in_purge).
 -- Every function here is for the server's service role only. Every statement can run again. Waiting for a table lock is
@@ -176,7 +177,8 @@ create or replace trigger ai_usage_deleted after delete on public.ai_usage
 -- And a hold in somebody's name (2c) no longer goes when its month is over. It is there because its call still runs or its
 -- usage could not be written, and is then the only sign that this person used that much: without it their start would be
 -- given again. The total looks at the month of a hold, so an older one does not count for it. Holds without a name are of
--- no use after their month and go, as before; so do those of an account that is deleted.
+-- no use after their month and go, as before, and so do those of an account that is deleted; but a day later than that, so
+-- never while their call can still run: its usage takes its date from the hold (2d).
 alter table public.ai_budget_holds
   add column if not exists user_id uuid references auth.users on delete set null;
 create index if not exists ai_budget_holds_user_idx on public.ai_budget_holds (user_id, at) where user_id is not null;
@@ -195,7 +197,7 @@ begin
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtext('cellr.ai_budget'));
-  delete from public.ai_budget_holds where at < month_start and user_id is null;
+  delete from public.ai_budget_holds where at < month_start - interval '1 day' and user_id is null;
   select coalesce(sum(x.usd_micro) filter (where x.at >= day_start), 0), coalesce(sum(x.usd_micro), 0)
     into used_day, used_month
     from (
@@ -301,6 +303,60 @@ begin
   return jsonb_build_object('hold', v_hold);
 end $$;
 
+-- 2d. The end of a call: its usage is written and its hold removed in ONE transaction, so there is never both or neither.
+-- Which hold it was is kept with the usage, and once per hold: asked again (the answer got lost, a second try, two at the
+-- same moment) nothing changes.
+-- The usage gets the date of the hold. So an amount belongs to one UTC day and one month from the moment room is taken for
+-- it, before and after it is settled: a call that runs over midnight cannot leave the day it was allowed in and turn up in
+-- the next, where nobody had seen it, and it is never in both or in neither. What a day or a month counts is the calls that
+-- began in it.
+-- The server from before 0092 still writes ai_usage and deletes the hold itself; that keeps working (hold_id is then null).
+alter table public.ai_usage add column if not exists hold_id uuid;
+create unique index if not exists ai_usage_hold_idx on public.ai_usage (hold_id) where hold_id is not null;
+
+-- p_usage: the columns of ai_usage by name. An unknown cost counts at what was held. Answers 'recorded', 'repeated' (it was
+-- settled before: nothing changed) or 'account-gone' (the account was deleted meanwhile: the amount goes to the sum of 2a).
+create or replace function public.ai_usage_settle(p_hold uuid, p_usage jsonb)
+  returns text language plpgsql security definer set search_path = '' as $$
+declare
+  u           record;
+  v_user      uuid;
+  v_household uuid;
+  v_at        timestamptz;
+  v_estimate  bigint;
+  v_id        bigint;
+begin
+  select * into u from jsonb_to_record(p_usage) as x(
+    user_id uuid, household_id uuid, task text, model text, tokens_in int, tokens_out int, tokens_cached_in int,
+    web_search_calls int, latency_ms int, status text, cost_usd_micro bigint, cost_hold_usd_micro bigint, pricing_version text);
+  if p_hold is null or u.user_id is null then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  -- the account first and the hold after it, the order in which deleting an account takes them: so the two wait for each
+  -- other in a line, never in a circle. Either may be gone by now.
+  select a.id into v_user from auth.users a where a.id = u.user_id for key share;
+  select h.id into v_household from public.households h where h.id = u.household_id for key share;
+  delete from public.ai_budget_holds h where h.id = p_hold returning h.at, h.estimate_usd_micro into v_at, v_estimate;
+  if v_user is null then
+    if v_at is null then return 'repeated'; end if;
+    if v_at >= date_trunc('month', now(), 'UTC') and coalesce(u.cost_usd_micro, v_estimate) > 0 then
+      insert into private.ai_spend_deleted as d (day, task, usd_micro)
+      values ((v_at at time zone 'UTC')::date, u.task, coalesce(u.cost_usd_micro, v_estimate))
+      on conflict (day, task) do update set usd_micro = d.usd_micro + excluded.usd_micro;
+    end if;
+    return 'account-gone';
+  end if;
+  insert into public.ai_usage (user_id, household_id, task, model, tokens_in, tokens_out, tokens_cached_in,
+      web_search_calls, latency_ms, status, cost_usd_micro, cost_hold_usd_micro, pricing_version, at, hold_id)
+  values (v_user, v_household, u.task, u.model, coalesce(u.tokens_in, 0), coalesce(u.tokens_out, 0),
+      coalesce(u.tokens_cached_in, 0), coalesce(u.web_search_calls, 0), u.latency_ms, u.status, u.cost_usd_micro,
+      case when u.cost_usd_micro is null then coalesce(v_estimate, u.cost_hold_usd_micro) end, u.pricing_version,
+      coalesce(v_at, now()), p_hold)
+  on conflict (hold_id) where hold_id is not null do nothing
+  returning id into v_id;
+  return case when v_id is null then 'repeated' else 'recorded' end;
+end $$;
+
 -- ---- 3. What /admin watches ------------------------------------------------------------------------------------------
 -- Numbers only. New accounts are auth.users rows, so an address that asked for a code and never finished counts too, on
 -- the web and in the app. Codes and refusals: CELLR's own server only (1). Hours are whole UTC hours, the newest one
@@ -308,8 +364,8 @@ end $$;
 -- saying which. ai_person_day: the most one person used this UTC day, without saying who. ai_deleted_month: what accounts
 -- that are gone by now had used of the AI this UTC month (2a). Much of it: accounts may be made and deleted for a new start.
 -- counting: whether codes are counted here at all (1); false: the numbers of codes are 0 because nobody counts.
--- holds_unsettled: holds in somebody's name more than a day old, of whatever month. No call runs that long: its usage was
--- not written, or its hold could not be given back, and that person's start is lower by it.
+-- holds_unsettled: holds in somebody's name more than a day old, of whatever month. No call runs that long: it was cut off,
+-- or its usage could not be written, so what it cost is not known here, and that person's start is lower by what was held.
 create or replace function public.admin_sign_up_watch(p_now timestamptz default now())
   returns jsonb language sql stable security definer set search_path = '' as $$
   with counts as (
@@ -374,11 +430,11 @@ end $$;
 
 revoke all on function public.sign_in_budget(text, text, text),
   public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint, bigint, bigint),
-  public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
+  public.ai_usage_settle(uuid, jsonb), public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
   from public, anon, authenticated;
 grant execute on function public.sign_in_budget(text, text, text),
   public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint, bigint, bigint),
-  public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
+  public.ai_usage_settle(uuid, jsonb), public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
   to service_role;
 
 -- Every hour at minute 12. On Supabase pg_cron is available and this creates (or keeps) the job; elsewhere (plain

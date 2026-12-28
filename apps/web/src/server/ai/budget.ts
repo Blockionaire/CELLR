@@ -50,7 +50,8 @@ export const BUDGET_FAIL_OPEN: ReadonlySet<string> = new Set(
  * The platform-wide AI budget around any provider. Before a call, its deliberately high estimate is held
  * against the daily and monthly limits (atomically, in the database); a call that would cross a limit is not
  * made and answers `budget`, so each feature takes its plain, no-AI path. The hold rides on the usage and is
- * released when the usage is recorded (with its real cost, or, when that is unknown, the hold's amount).
+ * settled when the usage is recorded (with its real cost, or, when that is unknown, the hold's amount), for the day and
+ * month in which it was taken.
  *
  * If the budget cannot be checked (no database, a missing migration) a call of one of the EXISTING tasks goes
  * ahead: a broken guard must not switch AI off for everyone. That is the documented trade-off of an

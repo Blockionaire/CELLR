@@ -133,7 +133,7 @@ export function SignUpWatch({ watch, personLimits }: { watch: Watch; personLimit
           <Kpi
             label="AI calls never settled"
             value={num(n.holds_unsettled)}
-            hint="More than a day old: what was held for the call still counts towards that person's start"
+            hint="Cut off or never written down, so the cost is not known. What was held still counts towards that person's start"
           />
         </Kpis>
       </div>

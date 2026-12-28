@@ -113,8 +113,8 @@ export async function holdAiBudgetFor(
 }
 
 /**
- * Removes a hold once its call's usage is recorded, with one more try. One that stays all the same counts beside that usage:
- * for its day and month, and in a person's name towards their start until somebody removes it. /admin counts those.
+ * Removes a hold once its call's usage is recorded, with one more try. Only for a database without migration 0092: with it
+ * the two are one step (recordAiUsage).
  */
 export async function releaseAiBudget(holdId: string): Promise<void> {
   const db = createServiceClient();

@@ -115,10 +115,14 @@ are counted in UTC.
   moment is not missed: usage and holds are read in one statement).
 - **Spent** = recorded costs since the start of the UTC day / month. A call whose cost is unknown counts with
   its hold. Every call still in flight counts too.
-- The hold is released only after the call's usage row has been durably written. If that write fails (or
+- **Settling a call** (0092): its usage row is written and its hold removed in one step in the database
+  (`public.ai_usage_settle`), both or neither, and once per hold: a second try changes nothing. The row gets **the date of
+  the hold**. So an amount belongs to one UTC day and month from the moment room is taken for it: a call that runs over
+  midnight counts for the day it began in, before and after it is settled, and cannot pass the limits of two days at once.
+  If that step fails (or
   the process dies first), the hold is kept and keeps counting as spent for its UTC day and month: spending
   that was never accounted for is not forgotten. A hold counts for its own day and
-  month only. Once its month is over it is cleared, unless it is in a person's name (0092): then it stays until its call's
+  month only. A day after its month is over it is cleared, unless it is in a person's name (0092): then it stays until its call's
   usage is recorded or the account is deleted, because it still counts towards their start.
 - **Deleted accounts** (0092): an account's usage rows go with it, and what they had cost is added to
   `private.ai_spend_deleted`, one amount per UTC day and task for everybody who left, naming nobody. Only the running
@@ -135,7 +139,10 @@ are counted in UTC.
 - Over budget: the call is not made. The feature takes its existing plain, no-AI path (the Sommelier says
   its limit is reached; scans fall back to typing the wine in). Everything else in the cellar keeps working.
 - If the budget cannot be checked (no service role, migration not applied, database error), the call goes
-  ahead and the error is logged. A broken guard does not switch AI off for everyone.
+  ahead and the error is logged. A broken guard does not switch AI off for everyone. **This is on purpose, for the five
+  tasks there are now** (reading a label, the purchase check, wine profiles, prices, the Sommelier; `BUDGET_MODES` in
+  `server/ai/budget.ts`; a new task is refused instead). While the check is broken none of the limits here holds, only the
+  number of calls per person per hour. **So OpenAI's own limit stays necessary.**
 
 **Limitations.**
 
@@ -145,11 +152,10 @@ are counted in UTC.
 - Usage from outside this app is not seen.
 - An unreleased hold counts its (deliberately high) estimate, not the real cost, so after failed writes the
   budget errs on the careful side until the day / month rolls over. A person's start stays lower by that estimate for good.
-  There are two kinds, and the hold alone does not say which: a call that was cut off or whose usage could not be written,
-  where nobody can tell afterwards whether it was paid for; and a call whose usage **is** written and whose hold could not be
-  given back after two tries, which then counts twice. The second kind is in the server's log
-  (`ai_budget_release_failed`). `/admin` shows how many holds in somebody's name are more than a day old ("AI calls never
-  settled"). A few do no harm; a number that grows is a fault to look for.
+  Such a call was cut off, or its usage could not be written after two tries (`ai_usage_not_recorded` in the server's log):
+  what it really cost is not known here. `/admin` shows how many holds in somebody's name are more than a day old ("AI calls
+  never settled"). A few do no harm; a number that grows is a fault to look for. What to do with one: `docs/MIGRATIONS.md`,
+  "Release 0092". (Only a call of the server from before 0092 can leave its usage **and** its hold.)
 - A usage report missing its input or output token count is treated as unknown (NULL cost, counted with its
   hold), never as zero. A missing cached-token count only means nothing is priced as cached (errs high).
 - Per-user rate limits are unchanged and still apply first.

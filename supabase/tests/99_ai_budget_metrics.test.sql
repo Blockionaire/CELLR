@@ -58,10 +58,10 @@ begin
   perform test.rec('an unreleased hold keeps counting: spending that was never recorded is not forgotten',
     public.ai_budget_hold('x', 1000, 50000, null) is null);
   -- Moved to yesterday it no longer counts for today, but still for its month (unless today is the 1st, when
-  -- yesterday was last month); holds from an earlier month are cleared.
+  -- yesterday was last month); holds from an earlier month are cleared, a day later (0092: a call may still run).
   update public.ai_budget_holds set at = date_trunc('day', now(), 'UTC') - interval '1 minute';
   insert into public.ai_budget_holds (task, estimate_usd_micro, at)
-    values ('x', 777, date_trunc('month', now(), 'UTC') - interval '1 minute');
+    values ('x', 777, date_trunc('month', now(), 'UTC') - interval '1 day 1 minute');
   perform test.rec('a hold from an earlier day no longer counts for today',
     public.ai_budget_hold('x', 1000, 50000, null) is not null);
   perform test.rec('...but does for its month (40 560 + 9 000 + 1 000 + 1 000 > 50 000)',

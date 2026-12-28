@@ -12,6 +12,9 @@
 #    by a hold, by usage, or by what a deleted account had used.
 # 5. Two sessions delete accounts at the same moment, over and over, each with usage of the same forty tasks written in the
 #    opposite order. They add to the same forty amounts: neither may wait for the other in a circle, and nothing is lost.
+# 6. 20 sessions settle the same call at once, one that began yesterday: one usage row, dated as the call, and no hold.
+# 7. A call is settled while its account is deleted, each made to wait for the other, and 200 of both at once: no circle,
+#    and every amount is there once, with the account or without it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/temp-cluster.sh
@@ -83,6 +86,26 @@ begin
 end \$\$;
 SQL
 }
+# The same with the function of 0092, which writes the usage and removes the hold in one transaction.
+settle_at_once() {
+  sql <<SQL
+do \$\$
+declare h uuid; stop_at timestamptz := clock_timestamp() + interval '9 seconds'; n int := 0;
+begin
+  while clock_timestamp() < stop_at loop
+    select id into h from public.ai_budget_holds where task = 'settled' limit 1;
+    perform public.ai_usage_settle(h, jsonb_build_object('user_id', '$U', 'task', 'settled', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 1000));
+    commit;
+    insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000);
+    commit;
+    update public.ai_usage set cost_usd_micro = 0 where hold_id = h;
+    commit;
+    n := n + 1;
+  end loop;
+  raise notice 'settled % calls', n;
+end \$\$;
+SQL
+}
 # The same, and the account is deleted before the hold is given back: at every commit at least 1000 is used, by the hold,
 # by the usage or by the sum of deleted accounts. That sum is made empty again only when the next account holds its 1000.
 settle_and_leave() {
@@ -128,16 +151,18 @@ end \$\$;
 select asked || ' ' || granted from seen;
 SQL
 }
-for f in ai_budget_hold_before ai_budget_hold; do
-  sql -c "delete from public.ai_budget_holds" -c "insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000)"
-  settle 2>"$OUT/settled" & settling=$!
+for how in "ai_budget_hold_before settle" "ai_budget_hold settle" "ai_budget_hold settle_at_once"; do
+  read -r f by <<<"$how"
+  sql -c "delete from public.ai_budget_holds" -c "update public.ai_usage set cost_usd_micro = 0 where task = 'settled'" \
+    -c "insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000)"
+  "$by" 2>"$OUT/settled" & settling=$!
   sleep 1
   read -r asked wrongly < <(ask "$f")
   wait "$settling"
-  echo "• $f: asked $asked times while $(grep -o 'settled [0-9]* calls' "$OUT/settled"), granted $wrongly (must be 0 from 0092 on)"
+  [ "$f" = ai_budget_hold_before ] || { [ "$asked" -ge 20 ] && [ "$wrongly" = 0 ]; } || bad=1
+  echo "• $f ($by): asked $asked times while $(grep -o 'settled [0-9]* calls' "$OUT/settled"), granted $wrongly (must be 0 from 0092 on)"
 done
-# the last of the two is the function as it is now
-[ "$asked" -ge 20 ] && [ "$wrongly" = 0 ] || exit 1
+[ -z "${bad:-}" ] || exit 1
 
 # ---- 4. accounts deleted while their calls are settled -------------------------------------------------------------
 sql -c "delete from public.ai_budget_holds" -c "delete from public.ai_usage where task = 'settled'" \
@@ -180,4 +205,59 @@ wait "$two" || circle=1
 left=$(cat "$OUT/left1" "$OUT/left2" | grep -o 'left [0-9]*' | awk '{ n += $2 } END { print n + 0 }')
 kept=$(sql -c "select coalesce(sum(usd_micro), 0) from private.ai_spend_deleted")
 echo "• two at once: $left accounts deleted, kept $kept micro-USD (must be 40 each)"
-[ "$left" -ge 20 ] && [ "$kept" = $((left * 40)) ]
+[ "$left" -ge 20 ] && [ "$kept" = $((left * 40)) ] || exit 1
+
+# ---- 6. one call settled twenty times at once ----------------------------------------------------------------------
+usage() { echo "jsonb_build_object('user_id', $1, 'task', '$2', 'model', 'm', 'status', 'ok', 'cost_usd_micro', 600)"; }
+sql -c "delete from public.ai_budget_holds"
+h=$(sql -c "insert into public.ai_budget_holds (task, estimate_usd_micro, user_id, at)
+            values ('once', 1000, '$U', now() - interval '1 day') returning id" | head -1)
+rm -f "$OUT"/*
+for i in $(seq 1 20); do sql -c "select public.ai_usage_settle('$h', $(usage "'$U'" once))" >"$OUT/$i" & done
+wait
+recorded=$(cat "$OUT"/* | grep -c '^recorded$' || true)
+repeated=$(cat "$OUT"/* | grep -c '^repeated$' || true)
+rows=$(sql -c "select count(*) || ' ' || sum(cost_usd_micro) || ' ' || bool_and(at < now() - interval '23 hours')
+                 || ' ' || (select count(*) from public.ai_budget_holds) from public.ai_usage where task = 'once'")
+echo "• one call settled 20 times at once: $recorded recorded, $repeated repeated; rows, amount, dated as the call, holds left: $rows"
+[ "$recorded" = 1 ] && [ "$repeated" = 19 ] && [ "$rows" = "1 600 true 0" ] || exit 1
+
+# ---- 7. settling against deleting the account ----------------------------------------------------------------------
+sql -c "delete from private.ai_spend_deleted" -c "
+  insert into auth.users (id, email) select ('bbbbbbbb-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'pair' || i || '@example.test'
+    from generate_series(1, 202) i" -c "
+  insert into public.ai_budget_holds (id, task, estimate_usd_micro, user_id)
+  select ('cccccccc-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'pair', 1000, ('bbbbbbbb-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid
+    from generate_series(1, 202) i"
+u201=bbbbbbbb-0000-0000-0000-000000000201 h201=cccccccc-0000-0000-0000-000000000201
+u202=bbbbbbbb-0000-0000-0000-000000000202 h202=cccccccc-0000-0000-0000-000000000202
+# the deletion is held open and the settling waits for it; and the other way round
+sql -c "begin" -c "delete from auth.users where id = '$u201'" -c "select pg_sleep(1.5)" -c "commit" >/dev/null & one=$!
+sleep 0.5
+first=$(sql -c "select public.ai_usage_settle('$h201', $(usage "'$u201'" pair))")
+wait "$one"
+sql -c "begin" -c "select public.ai_usage_settle('$h202', $(usage "'$u202'" pair))" -c "select pg_sleep(1.5)" -c "commit" >"$OUT/second" & two=$!
+sleep 0.5
+sql -c "delete from auth.users where id = '$u202'"
+wait "$two"
+second=$(head -1 "$OUT/second")
+both() {
+  sql -c "do \$\$
+begin
+  for i in 1..200 loop
+    $1
+    commit;
+  end loop;
+end \$\$"
+}
+both "delete from auth.users where id = ('bbbbbbbb-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid;" & one=$!
+both "perform public.ai_usage_settle(('cccccccc-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid,
+        $(usage "('bbbbbbbb-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid" pair));" & two=$!
+circle=0
+wait "$one" || circle=1
+wait "$two" || circle=1
+[ "$circle" = 0 ] || exit 1
+end=$(sql -c "select (select coalesce(sum(cost_usd_micro), 0) from public.ai_usage where task = 'pair') || ' '
+                 || (select sum(usd_micro) from private.ai_spend_deleted) || ' ' || (select count(*) from public.ai_budget_holds)")
+echo "• settled while the account is deleted: $first, and the other way round $second; 202 calls of 600: with an account, without one, holds left: $end"
+[ "$first" = account-gone ] && [ "$second" = recorded ] && [ "$end" = "0 $((202 * 600)) 0" ]

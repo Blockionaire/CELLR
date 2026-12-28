@@ -147,6 +147,7 @@ export type Database = {
           cost_hold_usd_micro: number | null;
           cost_micro: number;
           cost_usd_micro: number | null;
+          hold_id: string | null;
           household_id: string | null;
           id: number;
           latency_ms: number | null;
@@ -166,6 +167,7 @@ export type Database = {
           cost_hold_usd_micro?: number | null;
           cost_micro?: number;
           cost_usd_micro?: number | null;
+          hold_id?: string | null;
           household_id?: string | null;
           id?: never;
           latency_ms?: number | null;
@@ -184,6 +186,7 @@ export type Database = {
           cost_hold_usd_micro?: number | null;
           cost_micro?: number;
           cost_usd_micro?: number | null;
+          hold_id?: string | null;
           household_id?: string | null;
           id?: never;
           latency_ms?: number | null;
@@ -3654,6 +3657,7 @@ export type Database = {
         Args: { p_actor: string; p_household_id: string; p_kind: string; p_vintage_id: string };
         Returns: boolean;
       };
+      ai_usage_settle: { Args: { p_hold: string; p_usage: Json }; Returns: string };
       app_rate_limit_retry_after: {
         Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: number;

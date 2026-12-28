@@ -49,7 +49,7 @@ export const LEGAL_PATHS = {
   support: "/support",
 } as const satisfies Record<LegalDoc, string>;
 
-/** The date the texts were last changed: bump it with every change to a `legal.*` text, to the day it goes live. */
+/** The date the texts were last changed: bump it with every change to a `legal.*` text. */
 export const LEGAL_TEXT_DATE = "2026-12-28";
 
 /** The pages with a text that changes on the day sign-up opens (`bodyOpen`, docs/OPEN-SIGNUP.md). */
