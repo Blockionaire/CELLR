@@ -7,16 +7,18 @@ import {
   EXTRAS_COLUMNS,
   INSIGHT_COLUMNS,
   MAX_VALUATIONS,
+  PRICE_MISS_COLUMNS,
   toExtras,
   toInsightRow,
+  toPriceMiss,
   toValuation,
   VALUATION_COLUMNS,
 } from "./repository";
-import type { InsightRow } from "./types";
+import type { InsightRow, StoredPriceMiss } from "./types";
 
 /**
- * What is stored about many vintages at once, for `GET /cellar/pages`: the reads of `getInsight`, `listValuations` and
- * `listExtras`, each in one question for all of them. Null = that database step has not been taken, as there.
+ * What is stored about many vintages at once, for `GET /cellar/pages`: the reads of `getInsight`, `listValuations`,
+ * `getPriceMiss` and `listExtras`, each in one question for all of them. Null = that database step has not been taken, as there.
  *
  * Reads only, as the person. It is built without the AI, without a budget and without the server's own writes
  * (services.ts), so nothing that starts here can ask the model or keep anything.
@@ -66,6 +68,25 @@ export function createInsightPages(db: Db) {
       }
       for (const list of newest.values()) list.reverse();
       return newest;
+    },
+
+    /** The last look-up of each that found no price. None as well when that database step has not been taken. */
+    async priceMisses(
+      householdId: string,
+      vintageIds: readonly string[],
+    ): Promise<ReadonlyMap<string, StoredPriceMiss>> {
+      const { data, error } = await allRows((from, to) =>
+        db
+          .from("valuation_misses")
+          .select(`vintage_id, ${PRICE_MISS_COLUMNS}`)
+          .eq("household_id", householdId)
+          .in("vintage_id", [...vintageIds])
+          .order("vintage_id")
+          .range(from, to),
+      );
+      if (error && isMissingTable(error)) return new Map();
+      if (error) throw mapDbError(error);
+      return new Map(data.map((r) => [r.vintage_id, toPriceMiss(r)]));
     },
 
     /** Of every bottle in the cellar of these vintages, by bottle. */

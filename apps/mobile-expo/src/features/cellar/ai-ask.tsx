@@ -91,7 +91,15 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   const errorMessage = useErrorText();
   const { state } = ask;
   if (state.step === "waiting") return <Notice message={tCellar("ai.waiting")} tone="info" />;
-  if (state.step === "consent") return <AskConsent ask={ask} context={context} />;
+  if (state.step === "consent")
+    return (
+      <AskConsent
+        onAllowed={ask.ask}
+        onDecline={ask.dismiss}
+        runtime={context.runtime}
+        userId={context.userId}
+      />
+    );
   if (state.step !== "failed") return null;
   const { error, uncertain } = state;
   const problem = askProblem(ask.kind, error);
@@ -116,15 +124,26 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
 }
 
 /**
- * The person's consent, asked where they asked for the profile or the value, with the app's own consent panel: the
- * whole text, "Allow" and "Not now". "Allow" goes on with what was asked; "Not now" leaves the page as it was.
+ * The person's consent, asked where they asked for the profile, the value or the missing prices, with the app's own
+ * consent panel: the whole text, "Allow" and "Not now". "Allow" goes on with what was asked; "Not now" leaves the page as
+ * it was.
  */
-function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
+export function AskConsent({
+  runtime,
+  userId,
+  onAllowed,
+  onDecline,
+}: {
+  runtime: CellarContext["runtime"];
+  userId: string;
+  onAllowed: () => void;
+  onDecline: () => void;
+}) {
   const t = useText();
-  const control = useWineConsent(context.runtime, context.userId, t);
+  const control = useWineConsent(runtime, userId, t);
   const allow = async () => {
     const allowed = await control.allow();
-    if (allowed) ask.ask();
+    if (allowed) onAllowed();
     return allowed;
   };
   // Refused by the server, yet allowed here: given meanwhile, on the web or another device.
@@ -137,15 +156,15 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
   if (allowedNow)
     return (
       <Notice
-        action={{ label: t("common.retry"), onPress: ask.ask, needsConnection: true }}
+        action={{ label: t("common.retry"), onPress: onAllowed, needsConnection: true }}
         message={t("aiConsent.allowedNow")}
         tone="info"
       />
     );
-  // a part of the wine's page here, not a page of its own
+  // a part of the page here, not a page of its own
   return (
     <LoadingAs shape="lines">
-      <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+      <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={onDecline} t={t} />
     </LoadingAs>
   );
 }

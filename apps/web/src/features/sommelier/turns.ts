@@ -5,6 +5,7 @@ import {
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
+import { randomId } from "@/lib/random-id";
 
 /**
  * One step of a conversation on screen. In the general chat a question and its answer carry the ids they are kept
@@ -100,15 +101,8 @@ export const ratingIn = (state: ChatState | undefined, messageId: string) => {
   return turn?.role === "sommelier" ? (turn.rating ?? null) : null;
 };
 
-/** A new random id (RFC 4122 v4) for a question, also where `crypto.randomUUID` is missing (older Safari). */
-export function newQuestionId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6]! & 0x0f) | 0x40;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+/** A new random id for a question. */
+export const newQuestionId = randomId;
 
 /**
  * The wines on the cards of the latest answer that showed any (its plan's other bottles are not cards), at most 12,

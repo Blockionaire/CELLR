@@ -39,7 +39,7 @@ A note or a tasting that was changed or deleted must not live on in a copy. When
   wine goes: its notes, score, photo, occasion, name or own drinking window. It is kept again when it is opened again. After
   a change made on this phone, a page read after that change stays. What changes by itself does not count, or a new month
   would empty the copy: an estimated window's phase, a worked-out value, where the bottles are. A value the household
-  gave a wine itself does count (the list says so since register 1.73.0, `worth.own`; with an older server it is one of
+  gave a wine itself does count (the list says so since register 1.78.0, `worth.own`; with an older server it is one of
   the things the list does not show);
 - as soon as CELLR says that a wine is gone or not theirs, its saved page goes, and it is not shown from the copy again when
   the next answer fails;
@@ -201,7 +201,8 @@ wine as for fifty. A server from before it answers 404.
 
 While the phone has no connection, or a copy is shown:
 
-- every button that writes is off and says "Needs a connection"; reading one label is off too, while photos for a batch can
+- every button that writes is off and says "Needs a connection", bringing a Wijnkelder backup over included (choosing the
+  file too: it is read by the server); reading one label is off too, while photos for a batch can
   still be taken: they wait in the app's memory, as always, until the person has them read;
 - the one API client refuses to send anything but a read, so nothing leaves by a door that was missed;
 - nothing is queued. Signing out always works.

@@ -125,7 +125,7 @@ export function tempWords(tempC: number | null, locale: string): string | null {
  */
 export function zoneWords(
   t: (key: string, values?: Record<string, string | number>) => string,
-  cooler: Cooler | null,
+  cooler: Pick<Cooler, "zones"> | null,
   locale: string,
 ): string[] {
   return (cooler?.zones ?? []).map((z) => {

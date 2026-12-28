@@ -159,13 +159,16 @@ function slimSources(sources: ValuationSource[]): ValuationSource[] {
 }
 
 /**
- * The stored profile and value, without the pages they were read from: opening one needs a connection. Nor what the AI
+ * The stored profile and value, and what other years cost when no price was found, without the pages they were read from: opening one needs a connection. Nor what the AI
  * wrote about what a value rests on (`basis`): free text, which can name a shop.
  */
 function slimInsight(view: VintageInsightView): VintageInsightView {
-  const { insight, valuation } = view;
+  const { insight, valuation, priceMiss } = view;
+  const other = priceMiss?.otherVintages;
   const value = insight?.output.value;
-  const links = insight?.output.sources.length || linksOf(valuation?.sources ?? []).length;
+  const links =
+    insight?.output.sources.length ||
+    linksOf([...(valuation?.sources ?? []), ...(other?.sources ?? [])]).length;
   if (!links && !value?.basis && !valuation?.basis) return view;
   return {
     ...view,
@@ -178,6 +181,12 @@ function slimInsight(view: VintageInsightView): VintageInsightView {
       basis: "",
       sources: slimSources(valuation.sources),
     },
+    ...(other && {
+      priceMiss: {
+        ...priceMiss,
+        otherVintages: { ...other, sources: slimSources(other.sources) },
+      },
+    }),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { ImportReport } from "@cellr/domain";
+import { skippedCode, type ImportOutcome, type ImportReport } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import { clockTime } from "../add/copy";
 import { errorText, type Translate } from "../places/copy";
@@ -53,6 +53,15 @@ export function problemText(t: Translate, problem: Problem, locale: string): str
 /** Why it may be here already, one sentence each. */
 export function cautionLines(t: Translate, caution: Caution, locale: string): string[] {
   const lines: string[] = [];
+  if (caution.known) {
+    const { at, mine, counts } = caution.known;
+    lines.push(
+      t(mine ? "import.earlier.mine" : "import.earlier.other", {
+        date: fullDay(Date.parse(at), locale),
+        count: counts.bottles + counts.opened,
+      }),
+    );
+  }
   if (caution.earlier)
     lines.push(
       t(`mobile.import.caution.${caution.earlier.state}`, {
@@ -78,4 +87,27 @@ export const warningTexts = (t: Translate, report: ImportReport): string[] =>
   report.warnings.map((w) => t(`import.warning.${w.code}`, { count: w.count, example: w.example }));
 
 export const skippedTexts = (t: Translate, report: ImportReport): string[] =>
-  report.skipped.map((s) => t(`import.skipped.${s.what}-${s.reason}`, { example: s.example }));
+  report.skipped.map((s) => t(`import.skipped.${skippedCode(s)}`, { example: s.example }));
+
+/** What never comes over; a server from before wishes and own values came along leaves those behind as well. */
+export const notOverTexts = (t: Translate, report: ImportReport): string[] => [
+  t("import.notOver"),
+  ...(report.counts.wishes === undefined ? [t("mobile.import.notOverOlder")] : []),
+];
+
+/** After the import: the wishes and own values that came in, and those that were here already and stayed. */
+export function extrasText(t: Translate, { report, written }: ImportOutcome): string | null {
+  if (!written) return null;
+  const { wishes = 0, values = 0 } = written;
+  const kept = (report.counts.wishes ?? 0) + (report.counts.values ?? 0) - wishes - values;
+  const lines = [
+    wishes > 0 ? t("import.doneWishes", { count: wishes }) : "",
+    values > 0 ? t("import.doneValues", { count: values }) : "",
+    kept > 0 ? t("import.doneKept", { count: kept }) : "",
+  ];
+  return lines.filter(Boolean).join(" ") || null;
+}
+
+/** After the import: wines of the shared catalogue that came in as a copy of their own. Nothing when not known. */
+export const ownCopiesText = (t: Translate, { ownCopies = 0 }: ImportOutcome): string | null =>
+  ownCopies > 0 ? t("import.doneOwn", { count: ownCopies }) : null;

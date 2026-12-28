@@ -2687,6 +2687,46 @@ export type Database = {
           },
         ];
       };
+      valuation_misses: {
+        Row: {
+          household_id: string;
+          looked_up_at: string;
+          other_vintages: Json | null;
+          question: string;
+          vintage_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          household_id: string;
+          looked_up_at?: string;
+          other_vintages?: Json | null;
+          question: string;
+          vintage_id: string;
+        };
+        Update: {
+          household_id?: string;
+          looked_up_at?: string;
+          other_vintages?: Json | null;
+          question?: string;
+          vintage_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "valuation_misses_household_id_fkey";
+            columns: ["household_id"];
+            isOneToOne: false;
+            referencedRelation: "households";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "valuation_misses_vintage_id_fkey";
+            columns: ["vintage_id"];
+            isOneToOne: false;
+            referencedRelation: "wine_vintages";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       vintage_insights: {
         Row: {
           cache_checked_at: string | null;
@@ -3917,6 +3957,16 @@ export type Database = {
         Returns: boolean;
       };
       content_reports_purge: { Args: Record<PropertyKey, never>; Returns: number };
+      count_price_lookup: {
+        Args: {
+          p_outcome: string;
+          p_reason: string;
+          p_searches: number;
+          p_sources: number;
+          p_vintage_given: boolean;
+        };
+        Returns: undefined;
+      };
       create_household: { Args: { p_currency?: string; p_name: string }; Returns: string };
       create_invite: {
         Args: { p_household: string; p_max_uses?: number; p_ttl_hours?: number };
@@ -4018,6 +4068,16 @@ export type Database = {
       health_record_round: {
         Args: { p_outcome: string; p_round: number; p_samples: Json };
         Returns: number;
+      };
+      import_wijnkelder_once: {
+        Args: {
+          p_file_hash: string;
+          p_household: string;
+          p_key: string;
+          p_plan: Json;
+          p_seen: string;
+        };
+        Returns: Json;
       };
       join_household: { Args: { p_code: string }; Returns: string };
       merge_wines: { Args: { p_source: string; p_target: string }; Returns: number };
@@ -4139,6 +4199,16 @@ export type Database = {
           p_vintage: string;
         };
         Returns: Json;
+      };
+      record_valuation_miss: {
+        Args: {
+          p_actor: string;
+          p_household_id: string;
+          p_other_vintages?: Json;
+          p_question: string;
+          p_vintage_id: string;
+        };
+        Returns: undefined;
       };
       record_wine_origin: {
         Args: { p_household_id: string; p_record_id: string; p_wine_id: string };
@@ -4323,6 +4393,10 @@ export type Database = {
       unlink_wine_origin: {
         Args: { p_household_id: string; p_origin_id: number };
         Returns: string;
+      };
+      wijnkelder_import_lookup: {
+        Args: { p_file_hash: string; p_household: string; p_key: string };
+        Returns: Json;
       };
       wine_bottle_art_for: {
         Args: { p_wine_ids: string[] };

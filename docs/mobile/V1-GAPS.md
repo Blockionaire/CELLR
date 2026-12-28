@@ -50,7 +50,7 @@ because code comments point to them.
 | **Friends**, sharing, recommendations, blocking a person                                       | later | Built (#343, #346) and off in production builds (`eas.json`); on in the preview build, so the first TestFlight build shows it. Decided: a later version                                                                                                                                                                                                                                                                                                                                                                                                                                                         | no            |
 | **Reminders** for a kept bottle                                                                | open  | Home shows them. A push needs a server part for iPhones; the server knows browsers only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | no            |
 | **Theme choice** (12)                                                                          | open  | The app follows the iPhone. A choice in the design plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | no            |
-| **Import from Wijnkelder** (`app/features/import`)                                             | done  | From Profile, or an empty cellar (#351). Open: one file coming over only once (#357, draft, migration 0091), and the wishlist and own values (#364, draft)                                                                                                                                                                                                                                                                                                                                                                                                                                                      | no            |
+| **Import from Wijnkelder** (`app/features/import`)                                             | done  | From Profile, or an empty cellar (#351); off without a connection. Open: one file coming over only once, and the wishlist and own values (#404, draft, migration 0091)                                                                                                                                                                                                                                                                                                                                                                                                                                          | no            |
 | **Sommelier, Tonight, purchase check**                                                         | later | Decided: version 1.1 ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) D2)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | no            |
 | **Points, bottle photos for the library, catalogue contribution, record pages**                | later | Partly behind server flags                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | no            |
 | **The cellar without internet** (`app/offline`, #408)                                          | done  | More than the web: the whole cellar from an encrypted copy on the phone, to look at only: the list, the places, every wine's page and its label picture, fetched quietly while the app is open, and Profile says how far it is ([SAVED-CELLAR.md](SAVED-CELLAR.md)). Open: changing something without a connection, to be sent later                                                                                                                                                                                                                                                                            |
@@ -81,6 +81,21 @@ the plain page behind it hardly shows.
 
 Worth, for later: an own value on a vintage held only in two odd sizes (say a half and a magnum) counts for neither, and
 the value over time counts an older look-up in the household's currency, also when today's is in another.
+
+The import from Wijnkelder, for later (from the review of migration 0091, 2026-12-25; none of them loses or doubles a
+bottle):
+
+- A wine of the shared catalogue that comes in as the household's own, because one of its years is refused or the import is
+  over its 150 new years (`server/cellar/import-years.ts`), while the household already has bottles of the catalogue's
+  one: the wine is then there twice. Nothing is lost, and merging the two puts it right. The page after the import says
+  how many came in that way, on the web and in the app; it does not name them, and a repeat after a lost answer does not
+  say it, because it is not kept with the import.
+- Two wines merged while an import that had just found one of them is under way: the import is refused whole, and trying
+  again works. What the person reads then is the general "That is still in use, so it can't be removed yet", which is
+  about something else (`apps/web/src/server/db/errors.ts`, 23503). It should say that something changed meanwhile and
+  to try again.
+- After a lost answer the website sends the same request again, which is safe. It does not first ask what became of it
+  (`GET /api/v1/import/wijnkelder?key=`), as the app does, so the person has to press the button to find out.
 
 Wishes that are not web gaps: the short introduction before the first sign-in is built (`app/features/intro`): your cellar
 in your pocket, scan a label, know when to open it. Its words still need the owner's agreement, and it has to be seen on
@@ -128,14 +143,16 @@ template from the smart-cellar requests when they are open; and its renderer lea
 places lack: rods, angled boards, and bottles lying sideways on wall pegs. Until then such a place shows in the app as
 its kind, rows and columns.
 
-The first of those is in: the wine coolers. Where `GET /smart-cellar/storage` answers, a place built on the website as
-a single, dual-zone or undercounter cooler is drawn as one in Racks (`app/features/places/front-model.ts`: a head and
-a display, an insulated bar between zones, the light in each zone, a glass door or a solid one standing open, a foot,
-built in under a worktop) and
-in 3D (`rack3d/scene-model.ts`), in the colour chosen on the website, with each zone's set temperature in words under
-the plan. Still to come, in this order: choosing a template with a preview when making a place (that needs the Smart
-Cellar layout write, `PUT /smart-cellar/storage/:id/layout`, open only where `CELLR_SMART_CELLAR=write`), then
-changing a cooler's zones and temperatures in the app.
+The first two of those are in: the wine coolers. Where `GET /smart-cellar/storage` answers, a place built on the
+website as a single, dual-zone or undercounter cooler is drawn as one in Racks (`app/features/places/front-model.ts`:
+a head and a display, an insulated bar between zones, the light in each zone, a glass door or a solid one standing
+open, a foot, built in under a worktop) and in 3D (`rack3d/scene-model.ts`), in the colour chosen on the website,
+with each zone's set temperature in words under the plan. And making a place offers the builder's classic rack and its
+three coolers with a live preview (`place-design.ts`, `place-preview.tsx`): shelves, positions, zones and set
+temperatures within the template's own limits, saved as the place and then its design
+(`PUT /smart-cellar/storage/:id/layout`) where `GET /smart-cellar` says designs are saved, and made plain, said
+before saving, where it does not or that could not be checked (with a way to check again). Its look (material, colour, light, door) is the template's default for now: the
+website changes it. Still to come: changing a cooler's zones and temperatures in the app, after it was made.
 
 The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none
 leaves a bottle behind; each ends within the flight's own limits):
@@ -211,13 +228,13 @@ full run of any of them.
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                     | Waits for              |
-| ------------------- | ------------------------------------------------------------------ | ---------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | Review, migration 0091 |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089  |
-| #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092 |
-| #353 (draft)        | A better price look-up                                             | Review, migration 0090 |
-| #335                | The design pass, prepared (documents only)                         | Review                 |
+| Pull request | What it brings                                                     | Waits for              |
+| ------------ | ------------------------------------------------------------------ | ---------------------- |
+| #404 (draft) | One backup comes over once; the wishlist and own values too        | Review, migration 0091 |
+| #347 (draft) | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089  |
+| #361 (draft) | Protections for an open sign-up                                    | Review, migration 0092 |
+| #353 (draft) | A better price look-up                                             | Review, migration 0090 |
+| #335         | The design pass, prepared (documents only)                         | Review                 |
 
 None of these is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
 

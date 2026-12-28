@@ -41,6 +41,7 @@ export default async function ScanPage({ searchParams }: Props) {
     <ClientMessages
       namespaces={[
         "bulkProfiles",
+        "prices",
         "profile.catalog",
         "quickAdd",
         "scan",
