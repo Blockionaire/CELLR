@@ -1373,6 +1373,12 @@ check) was busy. Rerun later.
   is deleted (see "What clears the list"). Its file is usually already gone.
 - A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
   its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+- Deleting a sign-in clears `wines.created_by` (on delete set null) on that person's wines in the order the database
+  finds them, while a merge locks its two wines in the order of their ids. When both meet on the same two wines, the
+  database aborts one side (40P01): a merge changed nothing and can be tried again, and the deletion finishes at its
+  next try.
+- Applying 0089 can meet a sign-in deletion under way (it takes the same tables' locks): step 1 then stops at its
+  lock timeout with nothing applied. Pick a quiet moment and rerun.
 
 **For a later migration (low, not in this release).**
 
@@ -1381,6 +1387,10 @@ check) was busy. Rerun later.
   loop adds an entry each time; nothing bounds the entries per person. The files named need not exist. Each entry is
   that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
   letting only the server set the path.
+- **A merge loses the extra wine's saved valuations** (`vintage_valuations` of its vintages go with them). The next
+  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge.
+- **`removeAccountAvatar` (`server/account/content.ts`) has no time budget**, unlike the steps around it. A slow
+  Storage can make one request of the deletion run long; the next try carries on. A fix: give it the same budget.
 
 **0084** (the postponed Sommelier) needs a version above `20270108000089`.
 
