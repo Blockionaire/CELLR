@@ -163,6 +163,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("scan.tryAgain")',
     't("mobile.consent.readNow")',
   ],
+  "dinner/answer-screen.tsx": ['t("cellar.emptyScan")', 't("mobile.dinner.another")'],
   "friends/entry.tsx": ['t("friends.entryTitle")'],
   "friends/find-card.tsx": ['t("friends.findButton")', 't("friends.view")'],
   "friends/friend-screen.tsx": ['t("friends.back")'],
@@ -268,6 +269,8 @@ describe("one answer to whether there is a connection", () => {
     expect(read("ui", "states.tsx")).toContain("export const useOffline = useReadOnly;");
     expect(read("ui", "offline-banner.tsx")).toContain("useReadOnly()");
     expect(read("runtime.ts")).toContain("mayWrite: () => !connection.readOnly()");
+    // a page over the tabs that is made from the saved list has the banner of its own
+    expect(read("features", "dinner", "answer-screen.tsx")).toContain("<OfflineBanner />");
     // nothing else asks the iPhone for itself
     for (const path of screens(SRC))
       expect(readFileSync(path, "utf8"), path).not.toContain("useNetworkState");

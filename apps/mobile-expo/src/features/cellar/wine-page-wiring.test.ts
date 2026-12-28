@@ -214,8 +214,8 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
 
   it("pins open (or add more), move, rate and edit to the foot of the screen, on glass, as one group", () => {
     const pinned = wine.slice(wine.indexOf("<WineBar"), wine.indexOf("</WineBar>"));
-    expect(pinned).toContain('label={t("open")} onPress={showOpen}');
-    expect(pinned).toContain('label={t("addMore")} onPress={addMore}');
+    expect(pinned).toMatch(/label=\{t\("open"\)\}\s+onPress=\{showOpen\}/);
+    expect(pinned).toMatch(/label=\{t\("addMore"\)\}\s+onPress=\{addMore\}/);
     expect(pinned).toContain('label={t("move")}');
     expect(pinned).toContain('pathname: "/places/move", params: { bottle: toMove.id }');
     expect(pinned).toContain('label={tTasting("howWasIt")}');
@@ -240,11 +240,11 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
     expect(banner).toContain("const bottom = clear ? clear + space.sm : insets.bottom + space.lg;");
   });
 
-  it("stands in the shell's page light, loading or loaded, with no fill of its own over it", () => {
+  it("stands in the shell's page light, loading, loaded or known from the list only, with no fill of its own over it", () => {
     expect(wine).toContain('import { usePageLight } from "../../ui/page-light";');
     // the page starts at the top of the screen (no bar over the wine): the web's radial light
     expect(wine.match(/const light = usePageLight\(\);/g)).toHaveLength(2);
-    expect(wine.match(/<View style=\{\[styles\.screen, light\]\}>/g)).toHaveLength(2);
+    expect(wine.match(/<View style=\{\[styles\.screen, light\]\}>/g)).toHaveLength(3);
     expect(wine).not.toMatch(/pageGlow/);
     expect(title).not.toMatch(/backgroundColor/);
   });
