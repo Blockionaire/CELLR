@@ -5,8 +5,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { createAvatarService, AVATAR_RESERVATION_MS, AvatarAssignmentUnknown } =
-  await import("./avatar");
+const {
+  createAvatarService,
+  createAvatarRepository,
+  AVATAR_RESERVATION_MS,
+  AvatarAssignmentUnknown,
+  profileUpdateRefused,
+} = await import("./avatar");
 type Repo = Parameters<typeof createAvatarService>[0];
 
 /** A tiny but well-formed JPEG of the given size (header, tables, one scan): what the browser would send. */
@@ -403,5 +408,76 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     const seconds = Number(/^export const maxDuration = (\d+);\r?$/m.exec(route)?.[1]);
     expect(seconds).toBeGreaterThan(0);
     expect(seconds * 1_000 * 5).toBeLessThanOrEqual(AVATAR_RESERVATION_MS);
+  });
+});
+
+describe("the answer to putting a photo on my profile: a refusal, or unknown", () => {
+  /** The repository over a database that answers the profile update with this error. */
+  function answering(status: number, code: string) {
+    const chain = {
+      update: () => chain,
+      eq: () => chain,
+      select: () => chain,
+      maybeSingle: () => Promise.resolve({ data: null, error: { code, message: "x" }, status }),
+    };
+    const db = { from: () => chain, storage: { from: () => ({}) } };
+    return createAvatarRepository({ db } as unknown as Parameters<
+      typeof createAvatarRepository
+    >[0]);
+  }
+
+  it("only a refusal we know means nothing was committed", () => {
+    for (const code of [
+      "22023",
+      "23505",
+      "28000",
+      "42501",
+      "P0001",
+      "40001",
+      "40P01",
+      "55P03",
+      "57014",
+    ])
+      expect(profileUpdateRefused(400, code), code).toBe(true);
+    for (const code of ["PGRST116", "PGRST204", "PGRST301"])
+      expect(profileUpdateRefused(406, code), code).toBe(true);
+    for (const code of [
+      "08000",
+      "08006",
+      "08003",
+      "40003",
+      "57P01",
+      "57P03",
+      "53300",
+      "58030",
+      "XX000",
+    ])
+      expect(profileUpdateRefused(500, code), code).toBe(false);
+    for (const code of [
+      "PGRST000",
+      "PGRST001",
+      "PGRST002",
+      "PGRST003",
+      "PGRST999",
+      "99999",
+      "",
+      "502",
+    ])
+      expect(profileUpdateRefused(503, code), code).toBe(false);
+    // no answer at all: nothing is certain, whatever the code says
+    expect(profileUpdateRefused(0, "42501")).toBe(false);
+  });
+
+  it("a known refusal is the refusal; a lost connection or 40003 is an unknown outcome, so the photo is kept reserved", async () => {
+    await expect(answering(403, "42501").setPath("me", "me/a.jpg")).rejects.not.toBeInstanceOf(
+      AvatarAssignmentUnknown,
+    );
+    await expect(answering(403, "42501").setPath("me", "me/a.jpg")).rejects.toBeInstanceOf(
+      DomainError,
+    );
+    for (const code of ["08006", "40003", "57P01", "PGRST001"])
+      await expect(answering(503, code).setPath("me", "me/a.jpg"), code).rejects.toBeInstanceOf(
+        AvatarAssignmentUnknown,
+      );
   });
 });

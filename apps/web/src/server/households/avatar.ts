@@ -29,6 +29,25 @@ export class AvatarAssignmentUnknown extends Error {
   }
 }
 
+/**
+ * Whether an error answer to the profile update is a refusal that certainly left nothing committed, so the uploaded
+ * file may go at once. Only refusals we know: the statement or the request was rejected before or while it ran, and
+ * its transaction rolled back. A data, constraint or access error (classes 22, 23, 28, 42), a raised exception (P0),
+ * a serialization failure or deadlock (40001, 40P01), a lock not available (55P03), a cancelled statement (57014), or
+ * PostgREST refusing the request itself (PGRST1xx to PGRST3xx: the request, the schema cache, the token). Everything
+ * else is unknown and keeps the reservation: a lost connection (08xxx), 40003 (completion unknown), a shutdown
+ * (57P0x), lack of resources (53xxx), a system or internal error (58xxx, XX), PostgREST's own connection errors
+ * (PGRST0xx), a code we have never seen, or an answer without status (status 0: none came).
+ */
+export function profileUpdateRefused(status: number, code: string | null | undefined): boolean {
+  if (!(status > 0) || !code) return false;
+  return (
+    /^(22|23|28|42|P0)[0-9A-Z]{3}$/.test(code) ||
+    ["40001", "40P01", "55P03", "57014"].includes(code) ||
+    /^PGRST[123]\d\d$/.test(code)
+  );
+}
+
 export interface AvatarRepository {
   /** The photo's path on someone's profile (RLS: yourself and your household's members; others read as null). */
   getPath(userId: string): Promise<string | null>;
@@ -204,10 +223,9 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
           },
         );
       if (error) {
-        // An answer of the database or of PostgREST carries a SQLSTATE or a PGRST code: the request's transaction was
-        // then not committed. Anything else (status 0: no answer; a gateway's 5xx; a dropped connection) is unknown.
-        if (status > 0 && /^([0-9A-Z]{5}|PGRST\d+)$/.test(error.code ?? ""))
-          throw mapDbError(error);
+        // Only a known refusal means the update was certainly not committed (profileUpdateRefused). Anything else (no
+        // answer; a gateway's 5xx; a lost connection, 08xxx; 40003, completion unknown; a shutdown) is unknown.
+        if (profileUpdateRefused(status, error.code)) throw mapDbError(error);
         throw new AvatarAssignmentUnknown(mapDbError(error));
       }
       return data !== null;

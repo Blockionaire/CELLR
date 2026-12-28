@@ -1184,11 +1184,14 @@ that step:
   about Storage, not something the database or a test can see.** So a deletion never waits for ever (at most 10
   minutes for an upload that died), and a file no list knows can only come from a write Storage completes more than
   10 minutes after its request.
-  When the answer to putting the photo on the profile is lost (no answer, a gateway's error, a dropped connection),
+  When the answer to putting the photo on the profile is lost or uncertain (no answer, a gateway's error, a dropped
+  connection; also a database answer that does not prove a rollback: 08xxx, 40003 "completion unknown", a shutdown
+  57P0x, 53xxx, 58xxx, XX000, PostgREST's own connection errors PGRST0xx, or any code it does not know),
   the server removes nothing: had the change been committed, it resolved the reservation in the same transaction and
   the photo is the person's; had it not, the reservation stays and the photo goes once its 10 minutes are over, at the
   person's next change of photo or by their deletion. Only an upload that failed, or a change the database answered
-  with a refusal, has its new file removed at once.
+  with a refusal it knows (classes 22, 23, 28, 42 and P0; 40001, 40P01, 55P03, 57014; PostgREST's PGRST1xx to
+  PGRST3xx: `profileUpdateRefused` in `server/households/avatar.ts`), has its new file removed at once.
 - **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
   after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
   and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
@@ -1227,6 +1230,11 @@ that step:
     before its members and wines, so the two wait for each other, and a merge after the deletion is "not found".)
   - an import (0091, once it is released), which runs up to 45 s: a merge waits up to that long for it, or one side is
     aborted whole in the same way; the import is undone with its key, so a retry with the same key imports once.
+  - (known, from before this release, left for later) another member's account deletion: a merge that copies or
+    holds a wish or bottle that member added (`added_by`, `note_by`) checks their user row while the deletion's last
+    step waits to clear those columns on the rows the merge holds. One of the two is aborted (40P01) and can be tried
+    again; an aborted deletion is finished by trying it again, as any of its steps. The merge before 0089 has the
+    same case.
 
 **What clears the list for people who keep their account.** The new server, after each change of their photo:
 it removes and crosses off everything listed for them that their profile does not name, a reservation once it is
