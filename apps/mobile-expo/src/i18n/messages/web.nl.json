@@ -105,7 +105,7 @@
       "intro": "Om een etiket te lezen, een fles in de winkel te herkennen, een wijnprofiel te schrijven of een waarde te schatten, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
       "sent1": "de etiketfoto die je voor een scan maakt of kiest",
       "sent2": "de foto van een fles in de winkel, voor een aankoopcheck",
-      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta en taal, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
+      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, en je valuta en taal",
       "outro": "Voor een profiel of waardeschatting zoekt OpenAI ook op internet. Een foto gaat mee met alles wat erop staat; je accountgegevens (naam, e-mailadres) niet. Zonder toestemming vul je wijnen zelf in, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
     },
     "sommelier": {

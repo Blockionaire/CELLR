@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { countryName, placeIssue, type PlaceFields } from "@cellr/domain";
+import { countryName, namesToChoose, placeIssue, type PlaceFields } from "@cellr/domain";
 import { Button } from "@/ui/button";
 
 /**
@@ -30,7 +30,7 @@ export function PlaceCheck({
           <p className="text-small text-ink">
             {t(issue.field === "region" ? "region" : issue.word ? "word" : issue.kind, {
               name: issue.because,
-              place: new Intl.ListFormat(locale, { type: "disjunction" }).format(names),
+              place: namesToChoose(names, locale),
               count: names.length,
             })}
           </p>

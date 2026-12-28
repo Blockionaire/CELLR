@@ -1,4 +1,10 @@
-import { placeIssue, type RackUnit, type RackView, type WineSummary } from "@cellr/domain";
+import {
+  countryName,
+  placeIssue,
+  type RackUnit,
+  type RackView,
+  type WineSummary,
+} from "@cellr/domain";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
@@ -30,6 +36,7 @@ import {
   sendableOf,
   stateOf,
   summaryOf,
+  workedOutOf,
   type AddResult,
   type Batch,
   type BatchItem,
@@ -72,7 +79,7 @@ import {
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
-import { placeIssueText } from "./fields";
+import { placeIssueText, SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -461,6 +468,13 @@ function Row({
                 ? unreadText(t, item.result.reason)
                 : null;
   const changeable = editable(item);
+  const derived = workedOutOf(item);
+  const workedOut = [
+    derived.region,
+    derived.countryCode && (countryName(derived.countryCode, locale) ?? derived.countryCode),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Card>
       <View style={styles.row}>
@@ -494,6 +508,12 @@ function Row({
                     .filter(Boolean)
                     .join(" · ")}
             </Text>
+          ) : null}
+          {workedOut ? (
+            <>
+              <Text variant="small">{workedOut}</Text>
+              <SourceTag source="suggested" t={t} />
+            </>
           ) : null}
           {item.saved && replayText(t, item.saved) ? (
             <Text variant="small">{replayText(t, item.saved)}</Text>

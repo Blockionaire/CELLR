@@ -47,6 +47,7 @@ import {
   fieldsProblem,
   nearlyOwn,
   newWineOf,
+  newWineOrigins,
   offeredBy,
   reviewOf,
   type NearWine,
@@ -409,6 +410,23 @@ export function quickLookOf(item: BatchItem): QuickLook {
         missing: null,
       }
     : none(review.offered.length);
+}
+
+/**
+ * What of a new wine's place was worked out from the label and not read off it (the country of "Alsace"), and stands
+ * as it was filled in: named on the card, also of a photo that needs no look, so nothing worked out is added unseen.
+ */
+export function workedOutOf(item: BatchItem): {
+  countryCode: string | null;
+  region: string | null;
+} {
+  const nothing = { countryCode: null, region: null };
+  const result = item.result;
+  if (!result || item.saved || quickLookOf(item).wine?.choice.kind !== "new") return nothing;
+  const origins = newWineOrigins(reviewOf(result), item.fields);
+  const of = (field: "countryCode" | "region") =>
+    origins[field].source === "suggested" ? item.fields[field] : null;
+  return { countryCode: of("countryCode"), region: of("region") };
 }
 
 const NONE: readonly WineSummary[] = [];

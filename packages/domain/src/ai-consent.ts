@@ -13,8 +13,8 @@ import { z } from "zod";
  *
  * - `wine`, version "wine-2026-12-23": wine recognition and wine information. Sent to OpenAI: a label photo taken or
  *   chosen for a scan; the photo of a bottle in a shop for a purchase check; and, for a wine profile or a value
- *   estimate, the wine's producer, name, vintage, type, region, country and appellation, with the currency, the
- *   language and, for a profile that only the household sees, the average price the household paid per bottle. For a
+ *   estimate, the wine's producer, name, vintage, type, region, country and appellation, with the currency and
+ *   the language; never what was paid (the text once said more than is sent: a correction, the same version). For a
  *   profile and a value estimate the provider also searches the web. CELLR adds no account details (name, email
  *   address); a photo goes with whatever is pictured, and wine fields as they were filled in. (Label text read on the
  *   device goes only to CELLR's own server, for a lookup in its wine list, and needs no consent.)

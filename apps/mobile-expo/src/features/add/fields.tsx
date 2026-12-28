@@ -1,5 +1,6 @@
 import {
   countryName,
+  namesToChoose,
   placeIssue,
   WINE_COUNTRIES,
   WINE_TYPES,
@@ -219,7 +220,7 @@ export function placeIssueText(issue: PlaceIssue, locale: string, t: Translate):
   const names = placeNames(issue, locale);
   return t(
     `addBottle.placeCheck.${issue.field === "region" ? "region" : issue.word ? "word" : issue.kind}`,
-    { name: issue.because, place: names.join(" / "), count: names.length },
+    { name: issue.because, place: namesToChoose(names, locale), count: names.length },
   );
 }
 

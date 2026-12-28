@@ -29,6 +29,7 @@ import {
   sessionSummaryOf,
   SETTLE_MS,
   stateOf,
+  workedOutOf,
   summaryOf,
   type Batch,
 } from "./batch";
@@ -1181,6 +1182,27 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.item(1).fields.countryCode).toBe("DE");
     ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "CH", name: "Blanc" });
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+
+  it("names a country that was worked out, also on a card that needs no look, until the person changes it", async () => {
+    const ctx = setup();
+    const read = { producer: "Maison Neuve", name: "Rouge", region: "Alsace", countryCode: "FR" };
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ({
+        ...unknownWine(),
+        facts: facts({
+          ...read,
+          ...(++n === 1 ? { derived: ["countryCode"] } : { name: "Blanc" }),
+        }),
+      }) as unknown as ScanResult;
+    await ctx.shoot(2);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: "FR", region: null });
+    // printed on the label: nothing to say
+    expect(workedOutOf(ctx.item(2))).toEqual({ countryCode: null, region: null });
+    ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "LU" });
+    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: null, region: null });
   });
 
   it("a spot taken meanwhile (409) adds nothing; the same key goes to the next proposal", async () => {

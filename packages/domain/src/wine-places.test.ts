@@ -3,11 +3,13 @@ import { normalizeText, WINE_COUNTRIES } from "./cellar";
 import { WINE_KNOWLEDGE } from "./pairing-engine/knowledge";
 import {
   allPlaces,
+  ALSO_IN,
   ALSO_WORDS,
   CROSS_BORDER,
   derivePlace,
   fillPlace,
   knownPlace,
+  namesToChoose,
   placeContradicts,
   placeIssue,
   type PlaceFields,
@@ -102,6 +104,132 @@ describe("a country that is not where the names are", () => {
     expect(knownPlace("Barolo DOCG")?.countries).toEqual(["IT"]);
     expect(knownPlace("Rioja Denominación de Origen Calificada")?.countries).toEqual(["ES"]);
     expect(knownPlace("Rioja, Barolo")).toBeNull(); // contradicts itself: decides nothing
+  });
+});
+
+describe("a name that is not one country's place", () => {
+  it.each([
+    // each once decided a country it should not have (review of #425)
+    ["Patagonia", "CL", ["AR", "CL"]],
+    ["Zuid-Limburg", "BE", ["NL", "BE"]],
+    ["Heuvelland", "NL", ["BE", "NL"]],
+    ["Mergelland", "BE", ["NL", "BE"]],
+    ["Vin Santo", "GR", ["IT", "GR"]],
+    ["Vinsanto", "IT", ["GR", "IT"]],
+    ["Geneva", "US", ["CH", "US"]],
+    ["Neuenburg", "DE", ["CH", "DE"]],
+  ])("%s: asked, and right with %s", (name, other, options) => {
+    expect(derivePlace(place(null, name, null)).countryCode).toBeNull();
+    expect(placeIssue(place(null, name, null))).toMatchObject({ kind: "open", options });
+    expect(placeIssue(place(other, name, null))).toBeNull();
+  });
+
+  it.each([
+    ["Tawny Port", "US"],
+    ["Ruby Port", "AU"],
+    ["Vintage Port", "ZA"],
+    ["White Port", "AU"],
+    ["Port Wine", "US"],
+    ["Madeira Wine", "US"],
+    ["Orange", "FR"],
+    ["Orange", "GE"],
+    ["Hermitage", "AU"],
+    ["Crémant", "DE"],
+    ["Crémant", "BE"],
+    ["Alicante", "IT"],
+  ])("%s is also a style or a grape: nothing worked out, nothing wrong with %s", (name, other) => {
+    for (const fields of [place(null, name, null), place(null, null, name)])
+      expect(derivePlace(fields)).toEqual({ countryCode: null, region: null });
+    expect(placeIssue(place(other, null, name))).toBeNull();
+  });
+
+  it("Hermitage and Crémant with their legal words are the place", () => {
+    expect(derivePlace(place(null, null, "Hermitage AOC"))).toEqual({
+      countryCode: "FR",
+      region: "Rhône",
+    });
+    expect(placeIssue(place("DE", "Pfalz", "Crémant"))).toBeNull();
+    expect(derivePlace(place(null, null, "Crémant d'Alsace")).countryCode).toBe("FR");
+  });
+
+  it("means its own country when none is given, and is not wrong with the other one that carries it", () => {
+    for (const [name, others] of Object.entries(ALSO_IN)) {
+      const known = knownPlace(name)!;
+      expect(known, name).toMatchObject({ word: false, also: others });
+      expect(derivePlace(place(null, name, null)).countryCode, name).toBe(known.countries[0]);
+      for (const c of others) expect(placeIssue(place(c, name, null)), `${name} ${c}`).toBeNull();
+      // but a profile does not fill that other country in by itself
+      for (const c of others)
+        expect(fillPlace(place(null, name, null), place(c, null, null))).toEqual({});
+    }
+    expect(placeIssue(place("CH", "Neuchâtel", "Jura"))).toBeNull();
+    expect(placeIssue(place("DE", "Rioja", null))).toMatchObject({ options: ["ES"] });
+  });
+
+  it("follows the country the text itself names", () => {
+    for (const [text, country] of [
+      ["Patagonia – Chile", "CL"],
+      ["Rioja, Argentina", "AR"],
+      ["Rioja, Spanje", "ES"],
+      ["Tawny Port, Australia", "AU"],
+      ["Champagne, France", "FR"],
+    ] as const)
+      expect(derivePlace(place(null, text, null)).countryCode, text).toBe(country);
+    expect(knownPlace("Barolo, France")).toBeNull(); // contradicts itself: decides nothing
+    expect(knownPlace("France")).toBeNull(); // a country is no region
+  });
+});
+
+describe("names as people here write them", () => {
+  it.each([
+    ["Elzas", "FR"],
+    ["Bourgondië", "FR"],
+    ["Burgund", "FR"],
+    ["Toscane", "IT"],
+    ["Toskana", "IT"],
+    ["Sicilië", "IT"],
+    ["Apulië", "IT"],
+    ["Zuid-Tirol", "IT"],
+    ["Catalonië", "ES"],
+    ["Palts", "DE"],
+    ["Californië", "US"],
+    ["Westkaap", "ZA"],
+    ["D.O.Ca. Rioja", "ES"],
+    ["A.O.C. Margaux", "FR"],
+    ["Barolo D.O.C.G.", "IT"],
+    ["D.O. Cava", "ES"],
+    ["Vin de Pays d'Oc", "FR"],
+    ["Pays d'Oc I.G.P.", "FR"],
+    ["Vino de la Tierra de Castilla", "ES"],
+    ["Vino de la Tierra", "ES"],
+    ["Qualitätswein Pfalz", "DE"],
+  ])("%s is in %s", (name, country) => {
+    expect(knownPlace(name)?.countries).toEqual([country]);
+  });
+  it("Elzas with Germany is what people complained about: said, and never filled in", () => {
+    expect(placeIssue(place("DE", "Elzas", null))).toMatchObject({
+      kind: "differs",
+      options: ["FR"],
+    });
+    expect(fillPlace(place(null, "Elzas", null), place("DE", "Pfalz", null))).toEqual({});
+    expect(placeIssue(place("FR", "Bourgondië", "Meursault"))).toBeNull();
+    expect(placeIssue(place("IT", "Toscane", "Chianti Classico"))).toBeNull();
+    expect(placeIssue(place(null, "Moezel", null))).toMatchObject({ options: ["DE", "LU", "FR"] });
+  });
+  it("names the choice the same way everywhere", () => {
+    expect(namesToChoose(["Duitsland", "Luxemburg", "Frankrijk"], "nl")).toBe(
+      "Duitsland, Luxemburg of Frankrijk",
+    );
+    expect(namesToChoose(["France", "Luxembourg"], "en")).toBe("France or Luxembourg");
+    expect(namesToChoose(["France"], "en")).toBe("France");
+  });
+});
+
+describe("an appellation of two regions", () => {
+  it("names no region: Colli di Luni, Orvieto", () => {
+    expect(placeIssue(place("IT", "Toscana", "Colli di Luni"))).toBeNull();
+    expect(placeIssue(place("IT", "Lazio", "Orvieto Classico"))).toBeNull();
+    expect(derivePlace(place(null, null, "Orvieto"))).toEqual({ countryCode: "IT", region: null });
   });
 });
 
