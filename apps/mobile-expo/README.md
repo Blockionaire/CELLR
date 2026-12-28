@@ -901,15 +901,31 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
   a large file takes on a real iPhone.
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
-  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
-  take: label photos, the wishlist, own drinking dates and values.
-- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+  only partly, what is left out, the scale of the old scores (the old app's were out of 100, in whole stars; a file
+  changed by hand keeps a tenth of a star), and what never comes over: label photos, classifications, alcohol
+  percentages and the log of bottles added or removed.
+- **More than bottles.** With migration 0091 the wishlist and the own current values come along; without it the server
+  says that they stay behind. A wish that is on the list already and an own value that is there already are never
+  replaced. CELLR keeps one own value per vintage, so one is only taken when every bottle of it in the file had that
+  value; else each value goes in the note of its own bottles. What CELLR has no field for becomes a line in the bottle's note, in the app's language (`language` in the
+  request): grapes, the own drinking window, the occasion, whether they would buy it again, and the rack's name for a bottle
+  without an exact spot. The person's own words are never shortened for such a line. When
+  the old app counted in another currency than the household, prices paid keep that currency, own values and wishlist
+  prices go into the notes, and the review says so: nothing is converted. A file that does not say its currency (the old
+  app always does) is read in the household's, and the review says that too.
+- **Never twice without asking, with migration 0091 on the server** (the dry run's answer says so: `once`). The review
+  has a key that goes with every try of it. The server knows the file again (by a fixed part of it, `wijnkelderFileText`
+  in the domain, so also from an older or newer build), also when another member or the website brought it over, and
+  refuses it (409) until the person saw that import and ticked it. After a lost answer the app asks
+  what became of the key (`GET /import/wijnkelder?key=`): in, being written, or not in, and then it may be tried again
+  at once: with the same key it never comes in twice. Nothing is kept on the phone.
+- **Without 0091** the server adds everything again for every import (register: R-IMP-1). So the app sends
   once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
   backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
   look, so that it is never another household's cellar; and remembers in a Keychain item
   (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
   busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
-- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+- **A lost answer, without 0091,** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
   server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
   renewal and the upload come first), as the route may run for 60. The server can still take everything back until
   then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
