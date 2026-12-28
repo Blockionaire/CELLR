@@ -27,7 +27,8 @@ vi.mock("./client", () => ({
   createServiceClient: () => (there ? { from: () => query } : null),
 }));
 
-const { lookUpEstimateUsdMicro, readPriceMonth } = await import("./price-month");
+const { countUnrecordedLookUp, lookUpEstimateUsdMicro, readPriceMonth } =
+  await import("./price-month");
 
 const who = { householdId: "h1", userId: "u1" };
 const now = new Date("2026-12-28T12:00:00Z");
@@ -88,6 +89,26 @@ describe("what a household may still look up this month", () => {
     expect((await readPriceMonth(who, now)).kind).toBe("done");
     rows = Array.from({ length: Math.ceil(2_000_000 / lookUpEstimateUsdMicro()) }, () => row(null));
     expect((await readPriceMonth(who, now)).kind).toBe("done");
+  });
+
+  it("counts a look-up whose row could not be written, for its month, household and person only", async () => {
+    const usage = {
+      model: "a model without a price",
+      tokensIn: 1,
+      tokensOut: 1,
+      latencyMs: 1,
+      reported: false,
+      budgetHold: { id: "hold", estimateUsdMicro: 1_990_000 },
+    };
+    // A month no other test reads: what is counted here stays for as long as the process lives.
+    const later = new Date("2027-03-10T12:00:00Z");
+    countUnrecordedLookUp({ householdId: "h8", userId: "u8" }, usage, later);
+    const kind = async (householdId: string, userId: string, at = later) =>
+      (await readPriceMonth({ householdId, userId }, at)).kind;
+    expect(await kind("h8", "u9")).toBe("done");
+    expect(await kind("h9", "u8")).toBe("done");
+    expect(await kind("h9", "u9")).toBe("room");
+    expect(await kind("h8", "u8", new Date("2027-04-01T00:00:00Z"))).toBe("room");
   });
 
   it("reads past the first thousand rows", async () => {

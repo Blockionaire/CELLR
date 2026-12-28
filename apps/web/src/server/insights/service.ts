@@ -700,7 +700,7 @@ export function createInsightsService(deps: InsightsDeps) {
               status: !result.ok ? STATUS[result.kind] : pages ? "ok" : STATUS.invalid,
               usage: result.usage,
             })
-            .catch(() => {});
+            .catch((error: unknown) => logError("price_lookup_not_recorded", error));
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok && result.kind === "budget") throw noRoom();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
