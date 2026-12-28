@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  highlightKey,
   highlightsOf,
   litCount,
   litOf,
@@ -54,6 +55,19 @@ describe("a highlight", () => {
     expect(litOf(bottle("c", "red"), { kind: "ready" }, phaseOf)).toBe(true);
     // a vintage the list does not know is not ready
     expect(litOf(bottle("x", "red"), { kind: "ready" }, phaseOf)).toBe(false);
+  });
+
+  it("lights these very bottles and no other of the same kind, as the same highlight whatever their order", () => {
+    const these = { kind: "bottles" as const, ids: new Set(["a", "c"]) };
+    expect(litOf(bottle("a", "red"), these, phaseOf)).toBe(true);
+    expect(litOf(bottle("b", "red"), these, phaseOf)).toBe(false);
+    const again = { kind: "bottles" as const, ids: new Set(["c", "a"]) };
+    // a refresh does not make the rings glow up again; another bottle does
+    expect(highlightKey(again)).toBe(highlightKey(these));
+    expect(sameHighlight(again, these)).toBe(true);
+    expect(sameHighlight({ kind: "bottles", ids: new Set(["a"]) }, these)).toBe(false);
+    expect(sameHighlight({ kind: "ready" }, these)).toBe(false);
+    expect(sameHighlight(null, these)).toBe(false);
   });
 
   it("offers a chip only for what the places hold, kinds in the domain's order, with counts", () => {

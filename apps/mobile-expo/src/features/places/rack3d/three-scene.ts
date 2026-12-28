@@ -8,7 +8,15 @@ import { WINE_TINT } from "../kinds";
 import { eyeOf, type Orbit } from "./camera";
 import { evictionPlan, LABEL_BUDGET, textureBytes } from "./label-cache";
 import { labelFit, type LabelPhoto } from "./label-photo";
-import type { Board, BoardMaterial, RackScene, SceneBottle } from "./scene-model";
+import {
+  GHOST_SHAPE,
+  ghostOpacity,
+  spotKey,
+  type Board,
+  type BoardMaterial,
+  type RackScene,
+  type SceneBottle,
+} from "./scene-model";
 import type { Pose } from "./showcase";
 
 /**
@@ -18,6 +26,8 @@ import type { Pose } from "./showcase";
  * - one InstancedMesh per bottle shape for the glass, and one for the capsules, coloured per bottle (a 30 by 30 rack
  *   is a handful of draw calls, not 1,800);
  * - one InstancedMesh per kind of board (frame, shelf, back, lip, light strip);
+ * - one InstancedMesh for every empty spot's ghost bottle, with one material (its tone an instance colour), and one
+ *   small mesh for the ghost that is lit while its sheet is open: a 200-spot place is still a handful of draw calls;
  * - a coarser bottle for a big place (`detail: "light"`), which at that distance looks the same;
  * - no shadows, no post-processing, and one texture only: the label photo of the bottle on display; it draws only when
  *   the view asks (draw-loop.ts).
@@ -34,8 +44,8 @@ export interface RackRenderer {
   setShowcase: (bottleId: string | null, pose: Pose | null) => void;
   /** Light or dark, with the page's background colour behind the place. */
   setScheme: (scheme: Scheme, background: string) => void;
-  /** The gold ring round a bottle's spot: the last one taken out. */
-  setRing: (bottleId: string | null) => void;
+  /** The gold rings round bottles' spots: the last one taken out, or the ones that are looked for. */
+  setRings: (bottleIds: readonly string[]) => void;
   /**
    * Which label each bottle of the place wears now, by its key (label-photo.ts, `labelKey`). A texture kept for any
    * other label (a photo replaced or removed, a bottle gone, another household) is freed at once, and the bottle on
@@ -51,6 +61,15 @@ export interface RackRenderer {
   hasLabel: (key: string) => boolean;
   /** A new reading of the place (a bottle added, moved or taken out). */
   setScene: (scene: RackScene) => void;
+  /** The empty spots drawn as ghost bottles (only where a bottle can be added: with a connection). */
+  setGhosts: (on: boolean) => void;
+  /** The ghost of this spot ("row:col") lit in gold, while its sheet is open; null: none. */
+  setGhostLit: (spot: string | null) => void;
+  /**
+   * A bottle just put in a ghost's spot, filling from the gold ghost into itself: `progress` 0 (the lit ghost's gold,
+   * a little larger) to 1 (itself). Null: none.
+   */
+  setArrival: (bottleId: string | null, progress: number) => void;
   /** The view changed size. */
   resize: () => void;
   render: () => void;
@@ -66,7 +85,7 @@ export interface RackRenderer {
 const SKY: Record<Scheme, number> = { light: 0.55, dark: 0.35 };
 /** The warm light inside the place, at the top: the website's warm strip (palette.ts, LIGHT_TONES.warm). */
 const INSIDE = "#ffd7a3";
-/** The ring round the last bottle taken out: the app's gold (ui/tokens, hero.gold). */
+/** The rings round the last bottle taken out, or the ones looked for: the app's gold (ui/tokens, hero.gold). */
 const RING = "#e3c285";
 
 const SURFACE: Record<"wood" | "brushed" | "steel", { roughness: number; metalness: number }> = {
@@ -114,6 +133,12 @@ function bottleGeometry(profile: [number, number][], segments: number): THREE.Bu
 
 interface Built {
   group: THREE.Group;
+  /** The ghost bottles, one instance per empty spot, by spot key; null when the place has no empty spot. */
+  ghosts: {
+    mesh: THREE.InstancedMesh;
+    geometry: THREE.BufferGeometry;
+    index: Map<string, { i: number; at: readonly [number, number, number] }>;
+  } | null;
   /** Where each bottle is in its shape's meshes. */
   index: Map<
     string,
@@ -254,8 +279,42 @@ function build(scene: RackScene): Built {
     }
   }
 
+  // the empty spots: one see-through Bordeaux outline each, as the website's quick-add placeholders
+  let ghosts: Built["ghosts"] = null;
+  if (scene.ghosts.length > 0) {
+    const geometry = bottleGeometry(
+      thin(lathePoints(GHOST_SHAPE), detail.every * 2),
+      scene.detail === "full" ? 14 : 8,
+    );
+    geometry.deleteAttribute("uv");
+    const material = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      roughness: 0.18,
+      metalness: 0,
+      transparent: true,
+      opacity: ghostOpacity(scene.ghosts.length),
+      depthWrite: false,
+    });
+    geometries.push(geometry);
+    materials.push(material);
+    const mesh = new THREE.InstancedMesh(geometry, material, scene.ghosts.length);
+    const ghostIndex = new Map<string, { i: number; at: readonly [number, number, number] }>();
+    scene.ghosts.forEach((g, i) => {
+      m.makeTranslation(g.at[0], g.at[1], g.at[2]);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, colour.set(GHOST_REST));
+      ghostIndex.set(spotKey(g.row, g.col), { i, at: g.at });
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.visible = false; // until the view says a bottle can be added here (setGhosts)
+    group.add(mesh);
+    ghosts = { mesh, geometry, index: ghostIndex };
+  }
+
   return {
     group,
+    ghosts,
     index,
     bottles: new Map(scene.bottles.map((b) => [b.bottleId, b])),
     dispose: () => {
@@ -265,6 +324,13 @@ function build(scene: RackScene): Built {
     },
   };
 }
+
+/** A ghost at rest: pale glass (the website's GHOST_TONES.rest). */
+const GHOST_REST = "#efe7d6";
+/** The ghost that is tapped, and the gold a bottle put there fills from: the website's chosen tone. */
+const GHOST_GOLD = "#e9b955";
+/** How much larger the lit ghost is drawn (the website's GHOST_LIFT). */
+const GHOST_LIFT = 1.05;
 
 /** The capsule in the wine's colour, the map's colour. */
 const capsuleTint = (type: WineType) => WINE_TINT[type];
@@ -589,12 +655,16 @@ export function createRackRenderer(
   fitBackdrop();
   world.add(camera);
 
-  // The ring round the last bottle taken out, at the mouth of its spot.
+  // The rings round the last bottle taken out, or the ones looked for, at the mouth of each spot: one draw call for all.
   const ringMaterial = new THREE.MeshBasicMaterial({ color: RING, toneMapped: false });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.035, 8, 48), ringMaterial);
+  const ringShape = new THREE.TorusGeometry(0.47, 0.035, 8, 48);
+  let ring = new THREE.InstancedMesh(ringShape, ringMaterial, 1);
   ring.visible = false;
+  // its instances lie anywhere in the place, which the shape's own bounds do not know
+  ring.frustumCulled = false;
   world.add(ring);
-  let ringOn: string | null = null;
+  let ringsOn: readonly string[] = [];
+  const ringAt = new THREE.Matrix4();
 
   const applyScheme = (next: Scheme, behind: string) => {
     world.background = new THREE.Color(behind);
@@ -614,6 +684,71 @@ export function createRackRenderer(
 
   let built = build(first);
   world.add(built.group);
+
+  // The lit ghost: the same outline in gold, clearly there, over its spot while its sheet is open.
+  const litMaterial = new THREE.MeshStandardMaterial({
+    color: GHOST_GOLD,
+    emissive: GHOST_GOLD,
+    emissiveIntensity: 0.35,
+    roughness: 0.25,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  /** What the lit ghost wears between two builds: nothing (the outline is the build's, and goes with it). */
+  const nothing = new THREE.BufferGeometry();
+  const lit = new THREE.Mesh(nothing, litMaterial);
+  lit.visible = false;
+  world.add(lit);
+  const gm = new THREE.Matrix4();
+  let ghostsOn = false;
+  let litSpot: string | null = null;
+  /** The ghosts as asked (on or off, which one lit), on the place as it is built now. */
+  const applyGhosts = () => {
+    const g = built.ghosts;
+    const entry = ghostsOn && litSpot ? g?.index.get(litSpot) : undefined;
+    lit.visible = entry !== undefined;
+    if (!g) return;
+    g.mesh.visible = ghostsOn;
+    // the lit one's own instance steps aside under it, so the two are not drawn over each other; the rest in place
+    for (const [, spot] of g.index) {
+      if (spot === entry) gm.makeScale(0, 0, 0);
+      else gm.makeTranslation(spot.at[0], spot.at[1], spot.at[2]);
+      g.mesh.setMatrixAt(spot.i, gm);
+    }
+    g.mesh.instanceMatrix.needsUpdate = true;
+    if (!entry) return;
+    lit.geometry = g.geometry;
+    lit.position.set(entry.at[0], entry.at[1], entry.at[2]);
+    lit.scale.setScalar(GHOST_LIFT);
+  };
+  /** The bottle filling from a ghost now, so it is put back as itself when another comes or it is done. */
+  let arriving: string | null = null;
+  const arrivalColour = new THREE.Color();
+  const gold = new THREE.Color(GHOST_GOLD);
+  const real = new THREE.Color();
+  const drawArrival = (bottleId: string, progress: number) => {
+    const entry = built.index.get(bottleId);
+    const bottle = built.bottles.get(bottleId);
+    if (!entry || !bottle) return;
+    const p = Math.min(1, Math.max(0, progress));
+    // ease out: most of the change at the start, settling into the bottle
+    const e = 1 - (1 - p) * (1 - p);
+    const size = GHOST_LIFT + (1 - GHOST_LIFT) * e;
+    gm.makeScale(size, size, size).setPosition(entry.at[0], entry.at[1], entry.at[2]);
+    const [bodies, caps] = entry.meshes;
+    for (const [mesh, tone] of [
+      [bodies, GLASS[bottle.type]],
+      [caps, capsuleTint(bottle.type)],
+    ] as const) {
+      if (!mesh) continue;
+      mesh.setMatrixAt(entry.i, gm);
+      mesh.setColorAt(entry.i, arrivalColour.copy(gold).lerp(real.set(tone), e));
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  };
   let hero: Hero | null = null;
   let pose: Pose | null = null;
   /** The label textures, by key, the newest last. */
@@ -716,10 +851,18 @@ export function createRackRenderer(
     hero = null;
   };
 
-  const placeRing = () => {
-    const b = ringOn ? built.bottles.get(ringOn) : undefined;
-    ring.visible = b !== undefined && hero?.bottleId !== ringOn;
-    if (b) ring.position.set(b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2 + 0.02);
+  const placeRings = () => {
+    let n = 0;
+    for (const id of ringsOn) {
+      const b = built.bottles.get(id);
+      // not round the empty spot of the bottle on display
+      if (!b || hero?.bottleId === id) continue;
+      ringAt.makeTranslation(b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2 + 0.02);
+      ring.setMatrixAt(n++, ringAt);
+    }
+    ring.count = n;
+    ring.visible = n > 0;
+    ring.instanceMatrix.needsUpdate = true;
   };
 
   /** Where the hero stands this frame: between lying in its spot and upright, square to the camera, turned. */
@@ -814,9 +957,12 @@ export function createRackRenderer(
     hasLabel: (key) => labels.has(key),
     setScene: (scene) => {
       world.remove(built.group);
+      lit.geometry = nothing; // the old ghost outline goes with the old build
       built.dispose();
       built = build(scene);
       world.add(built.group);
+      arriving = null;
+      applyGhosts();
       lightInside(scene);
       backdropStale = true;
       // a bottle on display that is no longer in the place (opened, moved elsewhere) goes; one still there stays out
@@ -833,12 +979,33 @@ export function createRackRenderer(
       camera.updateProjectionMatrix();
       fitBackdrop();
     },
-    setRing: (bottleId) => {
-      ringOn = bottleId;
+    setRings: (bottleIds) => {
+      ringsOn = bottleIds;
+      if (bottleIds.length <= ring.instanceMatrix.count) return;
+      world.remove(ring);
+      ring.dispose();
+      ring = new THREE.InstancedMesh(ringShape, ringMaterial, bottleIds.length);
+      ring.frustumCulled = false;
+      world.add(ring);
+    },
+    setGhosts: (on) => {
+      ghostsOn = on;
+      applyGhosts();
+    },
+    setGhostLit: (spot) => {
+      if (spot === litSpot) return;
+      litSpot = spot;
+      applyGhosts();
+    },
+    setArrival: (bottleId, progress) => {
+      if (arriving && arriving !== bottleId) drawArrival(arriving, 1);
+      arriving = bottleId;
+      if (bottleId) drawArrival(bottleId, progress);
+      if (progress >= 1) arriving = null;
     },
     render: () => {
       placeHero();
-      placeRing();
+      placeRings();
       if (blur.visible) {
         if (backdropStale) {
           // the place alone, without the bottle on display or anything laid over it
@@ -879,8 +1046,11 @@ export function createRackRenderer(
       room?.dispose();
       veil.geometry.dispose();
       veilMaterial.dispose();
-      ring.geometry.dispose();
+      ring.dispose();
+      ringShape.dispose();
       ringMaterial.dispose();
+      litMaterial.dispose();
+      nothing.dispose();
       renderer.dispose();
     },
   };

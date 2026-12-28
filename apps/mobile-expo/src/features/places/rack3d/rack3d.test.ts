@@ -18,6 +18,7 @@ import {
   spinOf,
   spinning,
   spotOnScreen,
+  orbitFor,
   startOrbit,
   STILL,
   tapAt,
@@ -365,6 +366,21 @@ describe("the camera", () => {
     const again = project(first.closer, [x.at[0], x.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
     const second = tapAt(big, first.closer, again.x, again.y, 300, 400, l);
     expect(second).toEqual({ take: x });
+  });
+
+  it("opens close to the one bottle that is looked for when its spot is too small in the whole place", () => {
+    const big = rackScene(unit({ rows: 30, cols: 30, bottles: [bottle("x", 12, 20)] }));
+    const l = limitsFor(big, 0.75);
+    const x = big.bottles[0]!;
+    const near = orbitFor(x, startOrbit(l.fit), 460, l);
+    expect(near.distance).toBeLessThan(l.fit);
+    expect(near.target[0]).toBeCloseTo(x.at[0]);
+    expect(near.target[1]).toBeCloseTo(x.at[1]);
+    // a small rack is seen whole: the ring is found at a glance
+    const small = rackScene(unit({ rows: 2, cols: 3, bottles: [bottle("x", 1, 2)] }));
+    const s = limitsFor(small, 0.75);
+    const rest = startOrbit(s.fit);
+    expect(orbitFor(small.bottles[0]!, rest, 460, s)).toBe(rest);
   });
 
   it("takes the bottle out all the same when the camera cannot come closer", () => {

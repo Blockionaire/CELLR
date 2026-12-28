@@ -9,6 +9,10 @@ import { connection } from "../offline/connection";
 export const useReadOnly = (): boolean =>
   useSyncExternalStore(connection.subscribe, connection.readOnly);
 
+/** Whether the iPhone itself says it has no connection: not merely that a saved copy is on screen. */
+export const usePhoneOffline = (): boolean =>
+  useSyncExternalStore(connection.subscribe, () => connection.get().phoneOffline);
+
 /** Whether a saved copy is on screen, or being read. */
 export const useCopyState = () =>
   useSyncExternalStore(connection.subscribe, () => connection.get().copy);
