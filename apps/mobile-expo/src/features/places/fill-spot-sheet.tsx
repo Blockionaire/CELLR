@@ -44,14 +44,19 @@ import { moveFailure } from "./writes";
 const SHOWN = 50;
 
 /**
- * An empty spot that is tapped, for the Cellar's racks and a place's own page: `fill` opens the sheet for it, and is
- * absent without a connection, so that a saved copy offers nothing to add or move. `quiet`: the page itself lets the
+ * An empty spot that is tapped, for the Cellar's racks and 3D and a place's own page: `fill` opens the sheet for it, and
+ * is absent without a connection, so that a saved copy offers nothing to add or move. `asking`: the spot whose sheet is
+ * open now (the 3D view lights its ghost). `quiet`: the page itself lets the
  * hand feel that a bottle came in (spot-map.tsx).
  */
 export function useFillSpot(
   scope: PlacesScope,
   { quiet = false }: { quiet?: boolean } = {},
-): { fill: ((unitId: string, cell: Cell) => void) | undefined; sheet: ReactNode } {
+): {
+  fill: ((unitId: string, cell: Cell) => void) | undefined;
+  sheet: ReactNode;
+  asking: Target | null;
+} {
   const off = useOffReason(true) !== null;
   const [asked, setAsked] = useState<{ target: Target; turn: number; open: boolean } | null>(null);
   const fill = (unitId: string, { row, col }: Cell) =>
@@ -61,6 +66,7 @@ export function useFillSpot(
     );
   return {
     fill: off ? undefined : fill,
+    asking: asked?.open ? asked.target : null,
     sheet: asked ? (
       <FillSpotSheet
         key={asked.turn}
