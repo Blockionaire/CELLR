@@ -10,7 +10,8 @@
 #   4. Two runs at once: the second does nothing and does not wait ({"running": true}).
 #   5. A run cancelled by a statement timeout: undone whole (nothing deleted, no counts, the cursor unmoved), and the
 #      check job fails once no run was recorded for 2 hours, rather than reading the old counts as a pass.
-# No deadlock may happen in any of them.
+# As installed the purge is switched off; it is switched on first, as the runbook does. No deadlock may happen in any
+# of them.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-unfinished-accounts-concurrency.sh
 set -euo pipefail
@@ -36,7 +37,7 @@ apply_schema "$ROOT" >/dev/null 2>&1 || fail "the schema did not apply"
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
 su "select test.mk_users(1)" >/dev/null
 # An account as Supabase Auth makes it when someone asks for a code and never enters it, 8 days ago: the code sent
-# as it was made (so 0093's trigger marks it a sign-up), the ordinary role and audience.
+# as it was made, the ordinary role and audience, and the app metadata of an e-mail sign-up.
 su "create function test.uf_make(n int) returns void language plpgsql as \$\$
     begin
       insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data, role, aud)
@@ -48,6 +49,9 @@ su "create function test.uf_make(n int) returns void language plpgsql as \$\$
     end \$\$;
     create function test.as_owner(n int) returns void language plpgsql as \$\$ begin end \$\$;
     grant execute on all functions in schema test to public" >/dev/null
+# as installed the purge is switched off and does nothing; switched on as the runbook does (without pg_cron here)
+[ "$(su "select private.unfinished_accounts_purge() ->> 'switched_off'")" = true ] || fail "the purge was not switched off as installed"
+su "update private.unfinished_accounts_cursor set switched_on = now()" >/dev/null
 
 # The purge's outcome in one line: running, or d<deleted> b<busy> k<kept> f<failed>.
 PURGE="select coalesce(case when (r ->> 'running')::boolean then 'running' end, 'd' || (r ->> 'deleted') || ' b' || (r ->> 'busy') || ' k' || (r ->> 'kept') || ' f' || (r ->> 'failed'))
@@ -107,7 +111,7 @@ echo "• two runs at once: the second does nothing and does not wait"
 # 5. A run cancelled by a statement timeout: undone whole, no counts written, and the check job notices
 su "select test.uf_make(14)" >/dev/null
 RUNS="$(su "select count(*) from private.unfinished_accounts_runs")"
-CURSOR="$(su "select coalesce(after_created::text, '-') || coalesce(after_id::text, '-') from private.unfinished_accounts_cursor")"
+CURSOR="$(su "select coalesce(after_created::text, '-') from private.unfinished_accounts_cursor")"
 # the counts table held: the run gets through its accounts and then waits to write its counts, until its timeout
 # (1 s, under the purge's own lock timeout of 2 s); the hold is let go only after the run has ended
 gate_close
@@ -119,11 +123,11 @@ wait "$H"
 grep -q "statement timeout" "$OUT/second" || fail "the run was not cancelled by its statement timeout: $(cat "$OUT/second")"
 [ "$(exists_user 14)" = t ] || fail "a cancelled run deleted an account all the same"
 [ "$(su "select count(*) from private.unfinished_accounts_runs")" = "$RUNS" ] || fail "a cancelled run wrote counts"
-[ "$(su "select coalesce(after_created::text, '-') || coalesce(after_id::text, '-') from private.unfinished_accounts_cursor")" = "$CURSOR" ] \
+[ "$(su "select coalesce(after_created::text, '-') from private.unfinished_accounts_cursor")" = "$CURSOR" ] \
   || fail "a cancelled run moved the cursor"
 # two hours on, without a recorded run: the check job fails instead of reading the old counts as a pass
 su "update private.unfinished_accounts_runs set ran_at = ran_at - interval '3 hours';
-    update private.unfinished_accounts_cursor set since = since - interval '3 hours'" >/dev/null
+    update private.unfinished_accounts_cursor set switched_on = switched_on - interval '3 hours'" >/dev/null
 CHECK="$(psql "$PGURL" -X -qtA -c "select private.unfinished_accounts_check()" 2>&1 || true)"
 echo "$CHECK" | grep -q "unfinished_accounts_stale: no run recorded in the last 2 hours" \
   || fail "the check job after a cancelled run answered: $CHECK"

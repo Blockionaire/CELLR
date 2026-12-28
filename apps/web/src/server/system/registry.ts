@@ -577,7 +577,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 adds an hourly job that deletes such an account 7 days after its last code when a code was sent and never entered, it never signed in, its profile is untouched and it holds nothing (in doubt it is kept; one made by an administrator without a code is kept for ever); until it is applied and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 installs a purge, switched off, and a check job; once the purge is switched on by hand (a runbook step, not a migration), it deletes hourly an account 7 days after its last code when it was never confirmed, never signed in, not invited, has no administrative state, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept); until it is switched on and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1730,7 +1730,6 @@ const components = [
       "scan-sessions-purge",
       "sommelier-conversations-purge",
       "unfinished-accounts-check",
-      "unfinished-accounts-purge",
     ],
     risks: [
       {
@@ -3606,13 +3605,9 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was sent and never entered (marked as our own sign-up by a trigger on auth.users when Auth made them with their code, no administrative state, address never confirmed, never signed in, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly), and fails a check job when a run had a failure, no run was recorded, or accounts that may go wait more than a day behind runs that all stop at a limit (hourly)",
+    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); runs a check job of the purge of unfinished accounts that fails when a run had a failure, when the purge is switched on and no run was recorded, or when accounts that may go wait more than a day behind runs that all stop at a limit (hourly); and, once that purge is switched on by hand (a runbook step, not a migration: not visible here), deletes accounts whose sign-in code was sent and never entered (never confirmed, never signed in, not invited, no administrative state, the app metadata of an e-mail sign-up, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
-    ev(
-      M + "20270112000093_unfinished_accounts_purge.sql",
-      "cron.schedule('unfinished-accounts-purge', '41 * * * *'",
-    ),
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
       "cron.schedule('unfinished-accounts-check', '51 * * * *'",
@@ -3620,10 +3615,6 @@ const edges: SystemEdge[] = [
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
       "delete from auth.users a where a.id = cand.id;",
-    ),
-    ev(
-      M + "20270112000093_unfinished_accounts_purge.sql",
-      "create trigger unfinished_accounts_mark after insert or update of confirmation_sent_at on auth.users",
     ),
   ),
   edge(

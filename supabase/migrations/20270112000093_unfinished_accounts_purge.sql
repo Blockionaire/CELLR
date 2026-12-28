@@ -1,35 +1,32 @@
--- Accounts that were never finished are deleted after 7 days (docs/MIGRATIONS.md, "Release 0093"). Additive: three
--- small private tables (the job's place in the list, its run counts, the mark of a sign-up), a trigger on auth.users
--- that sets that mark, four private functions and two pg_cron jobs; no existing table or function changes, and it
--- needs none of 0088 to 0092 (only 0085's lease and last check, on main and applied).
+-- Accounts that were never finished are deleted after 7 days (docs/MIGRATIONS.md, "Release 0093"). Additive: two small
+-- private tables (the job's place in the list and its run counts), four private functions and one pg_cron job, the
+-- check, which only reads. It creates nothing on auth.users (no trigger, no foreign key), changes no existing table or
+-- function, and needs none of 0088 to 0092 (only 0085's lease and last check, on main and applied). It deletes nothing
+-- by itself: the purge is installed switched off, and switching it on is a step of its own (3., and the runbook).
 --
--- 1. WHAT "UNFINISHED" IS. Someone asked for a sign-in code for an e-mail address (the apps sign up with an e-mail code:
---    signInWithOtp, shouldCreateUser), so Supabase Auth made an auth.users row, sent the code and recorded when
---    (confirmation_sent_at), and our trigger made its empty profile; and no code was ever entered. An account goes only
---    on positive evidence of exactly that, read from Supabase Auth's own columns, and of nothing else. In doubt, it is
---    kept. All of this must hold:
+-- 1. WHAT "UNFINISHED" IS. An account that was never confirmed, never signed in, was not invited, holds nothing, and
+--    whose last code is more than 7 days old, whoever made it: deleting it loses nothing, and whoever has the address
+--    can ask for a new code, which makes a new account. Read from Supabase Auth's own columns; in doubt, it is kept.
+--    All of this must hold:
 --      - it has an e-mail address, and neither it nor a phone number was ever confirmed (email_confirmed_at,
 --        phone_confirmed_at and confirmed_at, Auth's generated least of the two, are null);
 --      - it never signed in (last_sign_in_at null) and has no session;
 --      - it was never invited by Supabase Auth (invited_at null): an Auth invitation stays open until it is accepted;
 --      - it is no anonymous, single sign-on or soft-deleted account;
---      - it has no administrative state: no ban (banned_until null, also no ban that ended), the ordinary role and
---        audience ('authenticated'), no super admin, and no app metadata but Auth's provider and providers;
---      - a confirmation was sent (confirmation_sent_at set). An account an administrator made without a code ever being
---        sent has none, and is kept;
---      - it carries our own mark of a sign-up (1b): Auth recorded its first code within a minute of making it. An
---        account made by hand and given a code later has none, and is kept;
---      - its user metadata holds nothing our sign-up does not write (ours writes none): only Auth's own sub (its id),
---        email (its address) and email_verified or phone_verified false;
+--      - it has no administrative state: no ban (banned_until null; also no ban that ended), the ordinary role and
+--        audience ('authenticated'), no super admin;
+--      - its app metadata is exactly {"provider": "email", "providers": ["email"]}, as Auth writes it for an e-mail
+--        sign-up; anything else (another provider, a key more, none) keeps it;
+--      - its user metadata holds nothing but what Auth writes itself: sub (its id), email (its address), and
+--        email_verified or phone_verified false. Our sign-up writes none; any other key keeps it;
+--      - a confirmation was sent (confirmation_sent_at set): an account made without a code ever being sent is kept;
 --      - no change of address is pending (email_change empty, email_change_sent_at null), and it has no phone number
 --        and no change of phone pending;
---      - Auth records 'email' as how it was made (raw_app_meta_data's provider), it has an 'email' identity, and every
---        identity it has is that one: an account with an Apple or Google identity is kept, whatever its other columns;
 --      - the newest of the moments Auth records for it (made, changed, a confirmation, recovery, e-mail change or
---        reauthentication mail sent) is more than 7 days ago. Asking for a code again on day 6 is a repeated sign-up:
---        Auth keeps the same row and the same created_at, but sends a new confirmation and records when, so the 7 days
---        start again from that code. A code is valid at most a day (Auth's e-mail OTP expiry cannot be set above
---        86400 s), so no code that can still work is ever cut short;
+--        reauthentication mail sent) is more than 7 days ago. Asking for a code again on day 6 starts the 7 days again
+--        from that code. A code is valid at most a day (Auth's e-mail OTP expiry cannot be set above 86400 s), so no
+--        code that can still work is ever cut short;
+--      - it has an 'email' identity and no other: an account with an Apple or Google identity is kept;
 --      - its profile is the one our trigger made, untouched: never updated (updated_at = created_at), the default
 --        language, no display name, and every other column empty (no photo, household, account name or choice of any
 --        kind; also a column a later migration adds). A missing profile keeps the account too;
@@ -56,36 +53,43 @@
 --    from the database instead would need the service role's key stored in the database and outgoing HTTP (pg_net): a
 --    secret and a network path the database does not have now, for no difference in what is deleted.
 --
--- 3. THE JOB, every hour at minute 41 by pg_cron: private.unfinished_accounts_purge(), at most 50 accounts a run. It
---    looks at no more than 500 candidates a run, carrying on from where the run before stopped (private.unfinished_
---    accounts_cursor) and starting again at the oldest once it reached the end, so accounts that must stay never block
---    the ones after them. One run at a time: a second one at the same moment does nothing. Each account is its own
---    sub-transaction: one that fails is undone alone and counted, the first look included. Per account: the first
---    look; then its auth.users row and its profile row are locked without waiting (FOR UPDATE SKIP LOCKED: Auth locks
---    the first to confirm a code or sign in, and a row being added that points at either holds it), then its deletion
---    lock without waiting (0085's key; held by any write of the person's under way); such an account is busy this run.
---    Then every condition is checked again under all three. While the profile and the sign-in are locked nothing new
---    can point at them, and whatever began to before has to finish first, or waits until this ends and then finds
---    them gone. An account kept or busy after locking is let go at once (its sub-transaction is undone), so Auth never
---    waits for the rest of the run. Waiting for any lock is bounded (2 s). The cursor keeps the time and id of the last
---    candidate looked at; when that one was deleted, only its time (never the id of an account that is gone).
+-- 3. THE JOB: private.unfinished_accounts_purge(), at most 50 accounts a run. As installed it is switched off
+--    (private.unfinished_accounts_cursor.switched_on null) and does nothing at all, also when called by hand.
+--    Switching it on sets switched_on and schedules it with pg_cron, every hour at minute 41: one statement, in the
+--    runbook, after its counts were compared; never this migration.
+--    Which accounts a run looks at: the next 500 candidates by created_at after the time where the run before stopped
+--    (the cursor keeps that time only, never an account's id), and every other candidate with the same created_at as
+--    the last of those 500, so a group of equal times is never split; once it reached the end it starts again at the
+--    oldest. When it went through all of them, it keeps the last time; when it stopped at its limit of deletions, the
+--    time before the group it stopped in, so that group is looked at again whole. So no account is skipped, and every
+--    run either deletes its limit or moves on, so it never stays in one place.
+--    One run at a time: a second one at the same moment does nothing. Each account is its own sub-transaction: one
+--    that fails is undone alone and counted, the first look included. Per account: the first look; then its
+--    auth.users row and its profile row are locked without waiting (FOR UPDATE SKIP LOCKED: Auth locks the first to
+--    confirm a code or sign in, and a row being added that points at either holds it), then its deletion lock without
+--    waiting (0085's key; held by any write of the person's under way); such an account is busy this run. Then every
+--    condition is checked again under all three. While the profile and the sign-in are locked nothing new can point
+--    at them, and whatever began to before has to finish first, or waits until this ends and then finds them gone. An
+--    account kept or busy after locking is let go at once (its sub-transaction is undone), so Auth never waits for the
+--    rest of the run. Waiting for any lock is bounded (2 s).
 --    Each run writes its counts, no id and no address, to private.unfinished_accounts_runs (kept 30 days), with the
 --    SQLSTATE of each failure (the code only, never the message: a message can name a person). A second job,
---    unfinished-accounts-check, ten minutes later, fails (so that System health shows it, from pg_cron's own run
---    history) when a run of the last 24 hours had a failure, when no run was recorded in the last 2 hours (a run that
---    was cancelled, by a statement timeout for example, is undone whole and writes no counts), or when the last 24 runs
---    all stopped at a limit (the accounts to delete, or the 500 to look at) and the oldest account that may go became
---    so more than a day ago. It reports both limits and that age. private.unfinished_accounts_report(): the same rule,
---    read-only, as counts by reason, for the checks of the runbook.
+--    unfinished-accounts-check, every hour at minute 51 and scheduled here (it only reads), fails, so that System
+--    health shows it from pg_cron's own run history: when a run of the last 24 hours had a failure; when the purge is
+--    switched on and no run was recorded in the last 2 hours (counted from the switch-on until the first run; a run
+--    that was cancelled, by a statement timeout for example, is undone whole and writes no counts); or when the last 24
+--    runs all stopped at a limit (the accounts to delete, or the 500 to look at) and the oldest account that may go
+--    became so more than 24 hours ago. private.unfinished_accounts_report(): the same rule, read-only, as counts by
+--    reason, for the checks of the runbook.
 --
 -- Privileges: every function and table here is for the owner (the role the migrations are applied with, which pg_cron
 -- runs the jobs as) only: nothing for public, anon, authenticated or service_role. security definer, search_path ''.
 --
--- Rollback (nothing to repair; deleted accounts do not come back from this): select cron.unschedule('unfinished-
--- accounts-purge'); select cron.unschedule('unfinished-accounts-check'); update private.unfinished_accounts_cursor
--- set after_created = null, after_id = null; then, in a forward migration that records it, drop the trigger
--- unfinished_accounts_mark on auth.users, the five functions and the three tables.
+-- Rollback (nothing to repair; deleted accounts do not come back from this): unschedule both jobs and clear the
+-- cursor, as the runbook says ("Switching it off"); then, in a forward migration that records it, drop the four
+-- functions and the two tables.
 set local lock_timeout = '5s';
+set local statement_timeout = '60s';
 
 -- ---- 0. What this needs from Supabase Auth: its columns, and the right to lock and delete a row --------------------
 do $$
@@ -107,12 +111,11 @@ begin
   if to_regclass('auth.identities') is null or to_regclass('auth.sessions') is null then
     raise exception 'auth.identities or auth.sessions is missing: unfinished accounts cannot be told apart safely';
   end if;
-  -- delete the row, and lock it first (FOR UPDATE needs the update right); mark a sign-up (a trigger on it)
+  -- delete the row, and lock it first (FOR UPDATE needs the update right)
   if not has_table_privilege('auth.users', 'delete') or not has_table_privilege('auth.users', 'update')
-     or not has_table_privilege('auth.users', 'trigger')
      or not has_table_privilege('auth.identities', 'select') or not has_table_privilege('auth.sessions', 'select')
      or not has_table_privilege('storage.objects', 'select') then
-    raise exception 'the role applying this (%) may not lock, delete or put a trigger on rows of auth.users, or not read auth.identities, auth.sessions or storage.objects', current_user;
+    raise exception 'the role applying this (%) may not lock and delete rows of auth.users, or not read auth.identities, auth.sessions or storage.objects', current_user;
   end if;
   -- the two columns of Storage's objects the rule reads by name: who owns a file, and its path
   if (select count(*) from pg_catalog.pg_attribute a
@@ -133,14 +136,14 @@ begin
   end if;
 end $$;
 
--- ---- 1. The job's place in the list, and its counts ------------------------------------------------------------
--- One row: the last candidate a run looked at (by created_at, id), or none (start at the oldest). Its lock is the run's.
--- since: when this was installed, so that the check can tell a fresh install from runs that never got recorded.
+-- ---- 1. The job's place in the list, its switch, and its counts --------------------------------------------------
+-- One row. after_created: the time up to which the last run looked at every candidate (3.), or none (start at the
+-- oldest); never an account's id. switched_on: when the purge was switched on (null: off, as installed; it then does
+-- nothing). Its lock is the run's.
 create table if not exists private.unfinished_accounts_cursor (
   one           boolean primary key default true check (one),
   after_created timestamptz,
-  after_id      uuid,
-  since         timestamptz not null default now()
+  switched_on   timestamptz
 );
 insert into private.unfinished_accounts_cursor (one) values (true) on conflict (one) do nothing;
 -- One row per run: counts only, no id, no address. failed_states: per SQLSTATE how many failed, e.g. {"55P03": 1};
@@ -155,7 +158,8 @@ create table if not exists private.unfinished_accounts_runs (
   failed        int not null,
   at_limit      boolean not null,
   failed_states jsonb not null default '{}'::jsonb,
-  -- it stopped at the 500 candidates it may look at (at_limit: at the accounts it may delete)
+  -- it went through the 500 candidates it may look at and there were more (at_limit: it stopped at the accounts it
+  -- may delete)
   at_budget     boolean not null default false,
   -- when the account that may go and became so first, of those this run found, became so (7 days after its last
   -- code): how long accounts wait to be deleted. Null: it found none.
@@ -166,47 +170,6 @@ alter table private.unfinished_accounts_cursor enable row level security;
 alter table private.unfinished_accounts_runs enable row level security;
 revoke all on private.unfinished_accounts_cursor, private.unfinished_accounts_runs
   from public, anon, authenticated, service_role;
-
--- ---- 1b. The mark of our own sign-up -----------------------------------------------------------------------------
--- A code having been sent (confirmation_sent_at) proves that a code was sent, not how the account came to be: an
--- account an administrator made without confirming it gets one too when someone later asks for a code for its address.
--- So an account may go only with this mark: Auth recorded its first code within a minute of making it, as our sign-up
--- does (signInWithOtp with shouldCreateUser makes the row and sends the code at once). Set by the trigger below, in
--- Auth's own transaction, when confirmation_sent_at is first recorded; once here for the accounts there already are,
--- by the same rule. A later code does not touch it (the 7 days still count from the last code). Nobody else can set or
--- remove it: no client role and not the server may read or write the table or run the function, the client cannot
--- write Auth's columns, and the mark goes only with the account (on delete cascade). An account without it is kept
--- for ever ('not_signup'): one an administrator made, and one from before this whose first code Auth no longer shows.
-create table if not exists private.unfinished_accounts_signups (
-  user_id       uuid primary key references auth.users on delete cascade,
-  first_code_at timestamptz not null
-);
-alter table private.unfinished_accounts_signups enable row level security;
-revoke all on private.unfinished_accounts_signups from public, anon, authenticated, service_role;
-
-create or replace function private.unfinished_accounts_mark() returns trigger
-  language plpgsql security definer set search_path = '' as $$
-begin
-  if new.confirmation_sent_at is not null and new.created_at is not null
-     and (tg_op = 'INSERT' or old.confirmation_sent_at is null)
-     and new.confirmation_sent_at between new.created_at - interval '1 minute' and new.created_at + interval '1 minute'
-     and new.email_confirmed_at is null and new.last_sign_in_at is null and new.invited_at is null then
-    insert into private.unfinished_accounts_signups (user_id, first_code_at)
-    values (new.id, new.confirmation_sent_at) on conflict (user_id) do nothing;
-  end if;
-  return null;
-end $$;
-drop trigger if exists unfinished_accounts_mark on auth.users;
-create trigger unfinished_accounts_mark after insert or update of confirmation_sent_at on auth.users
-  for each row execute function private.unfinished_accounts_mark();
--- the accounts there already are: the same rule, on what Auth shows now (a later code moved confirmation_sent_at on:
--- no mark, kept)
-insert into private.unfinished_accounts_signups (user_id, first_code_at)
-select a.id, a.confirmation_sent_at from auth.users a
- where a.confirmation_sent_at is not null and a.created_at is not null
-   and a.confirmation_sent_at between a.created_at - interval '1 minute' and a.created_at + interval '1 minute'
-   and a.email_confirmed_at is null and a.last_sign_in_at is null and a.invited_at is null
-on conflict (user_id) do nothing;
 
 -- ---- 2. Why an account is kept (null: it is unfinished and may go) -----------------------------------------------
 -- Cheap reasons first. Read-only. A null id or no such account: 'gone'. The runbook's read-only count
@@ -238,24 +201,19 @@ begin
   if coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then
     return 'other_kind';
   end if;
-  -- any administrative state: a ban (also one that ended), a role or audience other than the ordinary one, super
-  -- admin, or app metadata beyond how Auth made it
+  -- an administrator's mark on it: a ban (also one that ended), a role or audience other than the ordinary one
+  -- (or none), super admin
   if u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
-     or coalesce(u.is_super_admin, false)
-     -- (a case, so that nothing is taken apart that is not an object: the order of or is not fixed; in brackets, as
-     -- PL/pgSQL ends the condition at the first then outside them)
-     or (case when pg_catalog.jsonb_typeof(coalesce(u.raw_app_meta_data, '{}'::jsonb)) = 'object'
-              then (coalesce(u.raw_app_meta_data, '{}'::jsonb) - 'provider' - 'providers') <> '{}'::jsonb
-              else true end) then
+     or coalesce(u.is_super_admin, false) then
     return 'admin_state';
   end if;
-  if u.confirmation_sent_at is null then return 'no_code_sent'; end if;
-  -- our own sign-up's mark (1b): without it, how the account came to be is not known
-  if not exists (select 1 from private.unfinished_accounts_signups s where s.user_id = p_user) then
-    return 'not_signup';
+  -- exactly what Auth writes for an e-mail sign-up, compared as jsonb (the order of keys does not matter)
+  if u.raw_app_meta_data is distinct from '{"provider": "email", "providers": ["email"]}'::jsonb then
+    return 'app_metadata';
   end if;
+  if u.confirmation_sent_at is null then return 'no_code_sent'; end if;
   -- user metadata: our sign-up writes none; only what Auth itself puts there (the address, the id, and that neither
-  -- is verified) may be there
+  -- is verified) may be there. jsonb_each only on an object (the order of or is not fixed).
   if pg_catalog.jsonb_typeof(coalesce(u.raw_user_meta_data, '{}'::jsonb)) <> 'object'
      or exists (select 1 from pg_catalog.jsonb_each(case when pg_catalog.jsonb_typeof(u.raw_user_meta_data) = 'object'
                                                          then u.raw_user_meta_data else '{}'::jsonb end) e
@@ -268,8 +226,7 @@ begin
   if coalesce(u.email_change, '') <> '' or u.email_change_sent_at is not null then return 'email_change'; end if;
   if coalesce(u.phone, '') <> '' or coalesce(u.phone_change, '') <> '' then return 'phone'; end if;
   if u.last_seen is null or u.last_seen > now() - interval '7 days' then return 'recent'; end if;
-  if (u.raw_app_meta_data ->> 'provider') is distinct from 'email'
-     or exists (select 1 from auth.identities i where i.user_id = p_user and i.provider is distinct from 'email') then
+  if exists (select 1 from auth.identities i where i.user_id = p_user and i.provider is distinct from 'email') then
     return 'provider';
   end if;
   if not exists (select 1 from auth.identities i where i.user_id = p_user and i.provider = 'email') then
@@ -312,8 +269,7 @@ begin
        and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
        and fa.attname = 'id'
        and n.nspname <> 'auth'
-       and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass,
-                              'private.unfinished_accounts_signups'::regclass)
+       and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass)
      order by 1, 2
   loop
     execute pg_catalog.format('select exists (select 1 from %s x where x.%I = $1)', r.rel, r.col) into hit
@@ -340,38 +296,55 @@ begin
 end $$;
 
 -- ---- 4. The job ----------------------------------------------------------------------------------------------------
--- Deletes at most p_limit unfinished accounts and counts the outcome of every candidate it looked at (at most 500, from
--- where the run before stopped): deleted, kept (a reason was found), busy (being confirmed, signed in, written or
--- pointed at right now: a later run) and failed (undone alone, for example a lock not had within 2 s), with the
--- SQLSTATE of each failure. Writes the same counts to private.unfinished_accounts_runs. No id, no address, no error
--- message. A run while another is under way does nothing and answers {"running": true}.
+-- Switched off (switched_on null): does nothing and answers {"switched_off": true}. Otherwise deletes at most p_limit
+-- unfinished accounts and counts the outcome of every candidate it looked at (3.: 500 after the cursor's time, and the
+-- rest of the last one's group of equal times): deleted, kept (a reason was found), busy (being confirmed, signed in,
+-- written or pointed at right now: a later run) and failed (undone alone, for example a lock not had within 2 s),
+-- with the SQLSTATE of each failure. Writes the same counts to private.unfinished_accounts_runs. No id, no address,
+-- no error message. A run while another is under way does nothing and answers {"running": true}.
 create or replace function private.unfinished_accounts_purge(p_limit int default 50) returns jsonb
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '2s' set row_security = off as $$
 declare
-  c_at    timestamptz;
-  c_id    uuid;
-  cand    record;
-  n_seen  int := 0;
-  n_gone  int := 0;
-  n_kept  int := 0;
-  n_busy  int := 0;
-  n_fail  int := 0;
-  last_at timestamptz;
-  last_id uuid;
-  last_gone boolean := false;
-  oldest  timestamptz;
-  states  jsonb := '{}'::jsonb;
-  budget  constant int := 500;
+  c_at     timestamptz;
+  c_on     timestamptz;
+  upto     timestamptz;
+  n_window int;
+  cur_t    timestamptz;
+  done_t   timestamptz;
+  next_at  timestamptz;
+  cand     record;
+  n_seen   int := 0;
+  n_gone   int := 0;
+  n_kept   int := 0;
+  n_busy   int := 0;
+  n_fail   int := 0;
+  oldest   timestamptz;
+  states   jsonb := '{}'::jsonb;
+  budget   constant int := 500;
 begin
   if p_limit is null or p_limit not between 1 and 200 then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   -- one run at a time: the cursor's row is the run's
-  select k.after_created, k.after_id into c_at, c_id
+  select k.after_created, k.switched_on into c_at, c_on
     from private.unfinished_accounts_cursor k where k.one for update skip locked;
   if not found then
     return jsonb_build_object('running', true);
   end if;
+  if c_on is null then
+    return jsonb_build_object('switched_off', true);
+  end if;
+  -- the window: the next 500 candidates after the cursor's time; upto is the time of the last of them, and every
+  -- candidate of that time is looked at too (a group of equal times is never split)
+  select count(*), max(w.created_at) into n_window, upto
+    from (select a.created_at from auth.users a
+           where a.email_confirmed_at is null and a.phone_confirmed_at is null and a.last_sign_in_at is null
+             and a.invited_at is null and a.confirmation_sent_at is not null
+             and a.created_at < now() - interval '7 days'
+             and a.confirmation_sent_at < now() - interval '7 days'
+             and (c_at is null or a.created_at > c_at)
+           order by a.created_at
+           limit budget) w;
   for cand in
     select a.id, a.created_at,
            greatest(a.created_at, a.updated_at, a.confirmation_sent_at, a.recovery_sent_at, a.email_change_sent_at,
@@ -381,15 +354,16 @@ begin
        and a.invited_at is null and a.confirmation_sent_at is not null
        and a.created_at < now() - interval '7 days'
        and a.confirmation_sent_at < now() - interval '7 days'
-       -- after the last one looked at; when that one was deleted only its time was kept (5.): from that time on
-       and (c_at is null or (c_id is null and a.created_at >= c_at) or (a.created_at, a.id) > (c_at, c_id))
+       and (c_at is null or a.created_at > c_at)
+       and a.created_at <= upto
      order by a.created_at, a.id
-     limit budget
   loop
+    -- every candidate before this one's time has been looked at
+    if cand.created_at is distinct from cur_t then
+      done_t := cur_t;
+      cur_t := cand.created_at;
+    end if;
     n_seen := n_seen + 1;
-    last_at := cand.created_at;
-    last_id := cand.id;
-    last_gone := false;
     -- Kept (U0K01) and busy (U0B01) are raised, not returned, so that the sub-transaction is undone and every lock it
     -- took is let go at once.
     begin
@@ -397,7 +371,7 @@ begin
       if private.unfinished_account_reason(cand.id) is not null then
         raise exception 'kept' using errcode = 'U0K01';
       end if;
-      -- it may go: how long it has (a variable, so it stays when the sub-transaction is undone)
+      -- it may go: how long it has waited (a variable, so it stays when the sub-transaction is undone)
       oldest := least(oldest, cand.may_go_since);
       -- Auth's row of the person (Auth locks it to confirm a code or sign in), then their profile (a row being added
       -- that points at it holds it), then their deletion lock (0085), all without waiting; then every condition
@@ -427,7 +401,6 @@ begin
       end if;
       delete from auth.users a where a.id = cand.id;
       n_gone := n_gone + 1;
-      last_gone := true;
     exception
       when sqlstate 'U0K01' then n_kept := n_kept + 1;
       when sqlstate 'U0B01' then n_busy := n_busy + 1;
@@ -439,44 +412,47 @@ begin
     end;
     exit when n_gone >= p_limit;
   end loop;
-  -- carry on after the last one looked at; at the end of the list, start at the oldest next time. When the last one
-  -- looked at was deleted, only its time is kept, never the id of an account that is gone.
-  if n_gone >= p_limit or n_seen >= budget then
-    update private.unfinished_accounts_cursor k
-       set after_created = last_at, after_id = case when last_gone then null else last_id end
-     where k.one;
+  -- Where the next run starts. Stopped at the limit inside the group of cur_t: from before that group (or where this
+  -- run began), so the group is looked at again whole. Went through the window and there is more: after its last
+  -- time. Reached the end: at the oldest.
+  if n_gone >= p_limit then
+    next_at := coalesce(done_t, c_at);
+  elsif n_window >= budget then
+    next_at := upto;
   else
-    update private.unfinished_accounts_cursor k set after_created = null, after_id = null where k.one;
+    next_at := null;
   end if;
+  update private.unfinished_accounts_cursor k set after_created = next_at where k.one;
   insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit, failed_states,
                                                 at_budget, oldest_may_go)
-  values (n_seen, n_gone, n_kept, n_busy, n_fail, n_gone >= p_limit, states, n_seen >= budget, oldest);
+  values (n_seen, n_gone, n_kept, n_busy, n_fail, n_gone >= p_limit, states,
+          n_gone < p_limit and n_window >= budget, oldest);
   delete from private.unfinished_accounts_runs x where x.ran_at < now() - interval '30 days';
   return jsonb_build_object('examined', n_seen, 'deleted', n_gone, 'kept', n_kept, 'busy', n_busy, 'failed', n_fail,
-                            'at_limit', n_gone >= p_limit, 'at_budget', n_seen >= budget, 'failed_states', states,
-                            'oldest_may_go_hours',
-                            round(extract(epoch from now() - oldest) / 3600)::int);
+                            'at_limit', n_gone >= p_limit, 'at_budget', n_gone < p_limit and n_window >= budget,
+                            'failed_states', states,
+                            'oldest_may_go_hours', round(extract(epoch from now() - oldest) / 3600)::int);
 end $$;
 
--- ---- 5. What System health sees: the second job fails when the purge went wrong ---------------------------------
+-- ---- 5. What System health sees: the check job fails when the purge went wrong -----------------------------------
 -- pg_cron records only whether a job's statement finished. The purge finishes also when an account failed (undone
 -- alone), so this job reads the purge's own counts and fails, with counts and SQLSTATEs only:
 --   - when a run of the last 24 hours had a failure. Not only the newest run: with more than 500 candidates the
 --     account that fails is looked at only every few runs, and the check would pass in between;
---   - when no run was recorded in the last 2 hours: a run that was cancelled (a statement timeout, for example) or
---     ended with an error is undone whole and writes no counts. Hourly at minute 41 and checked at 51, the newest
---     run is normally 10 minutes old; one missed run makes it 70 minutes, two in a row 130 (pg_cron shows each failed
---     purge run itself as well). On a fresh install the 2 hours count from the install (the cursor's since);
+--   - when the purge is switched on and no run was recorded in the last 2 hours (counted from the switch-on until the
+--     first run): a run that was cancelled (a statement timeout, for example) or ended with an error is undone whole
+--     and writes no counts. Hourly at minute 41 and checked at 51, the newest run is normally 10 minutes old; one
+--     missed run makes it 70 minutes, two in a row 130 (pg_cron shows each failed purge run itself as well);
 --   - when accounts wait too long to be deleted: the last 24 runs (about a day) all stopped at a limit, the accounts
 --     it may delete (at_limit) or the 500 it may look at (at_budget), and the oldest account that may go found by the
---     newest run became so more than a day ago. Many accounts that stay make every run stop at its 500 without any
---     backlog: that alone does not fail.
--- It answers with both limits' counts over the last 24 runs, and how many hours ago the oldest account that may go
--- (found by the newest run) became so. Before the first run, and within 2 hours of the install, {"runs": 0}.
+--     newest run became so more than 24 hours ago (compared as times; the hours are rounded only to be shown). Many
+--     accounts that stay make every run stop at its 500 without anyone waiting: that alone does not fail.
+-- It answers whether the purge is switched on, both limits' counts over the last 24 runs, and how many hours ago the
+-- oldest account that may go (found by the newest run) became so. Before the first run: {"runs": 0, ...}.
 create or replace function private.unfinished_accounts_check() returns jsonb
   language plpgsql volatile security definer set search_path = '' set row_security = off as $$
 declare
-  installed timestamptz;
+  c_on      timestamptz;
   n_id      bigint;
   n_at      timestamptz;
   n_deleted int;
@@ -489,9 +465,8 @@ declare
   n_stopped int;
   n_runs    int;
   n_oldest  timestamptz;
-  n_hours   int;
 begin
-  select k.since into installed from private.unfinished_accounts_cursor k where k.one;
+  select k.switched_on into c_on from private.unfinished_accounts_cursor k where k.one;
   select x.id, x.ran_at, x.deleted, x.busy, x.oldest_may_go into n_id, n_at, n_deleted, n_busy, n_oldest
     from private.unfinished_accounts_runs x order by x.id desc limit 1;
   select coalesce(sum(x.failed), 0), coalesce(sum(x.examined), 0) into f_sum, e_sum
@@ -504,46 +479,46 @@ begin
     raise exception 'unfinished_accounts_failed: % of % looked at failed in the last 24 hours (SQLSTATE %)', f_sum,
       e_sum, coalesce(f_states, 'not recorded') using errcode = 'P0001';
   end if;
-  if coalesce(n_at, installed, now()) < now() - interval '2 hours' then
+  -- switched on: a run within 2 hours of the newest run, or of the switch-on (greatest skips a null)
+  if c_on is not null and greatest(n_at, c_on) < now() - interval '2 hours' then
     raise exception 'unfinished_accounts_stale: no run recorded in the last 2 hours' using errcode = 'P0001';
   end if;
   if n_id is null then
-    return jsonb_build_object('runs', 0);
+    return jsonb_build_object('runs', 0, 'switched_on', c_on is not null);
   end if;
   select count(*), count(*) filter (where y.at_limit), count(*) filter (where y.at_budget),
          count(*) filter (where y.at_limit or y.at_budget)
     into n_runs, n_limit, n_budget, n_stopped
     from (select x.at_limit, x.at_budget from private.unfinished_accounts_runs x
            where x.ran_at > now() - interval '26 hours' order by x.id desc limit 24) y;
-  n_hours := round(extract(epoch from now() - n_oldest) / 3600)::int;
-  if n_runs = 24 and n_stopped = 24 and n_hours > 24 then
+  if n_runs = 24 and n_stopped = 24 and n_oldest < now() - interval '24 hours' then
     raise exception 'unfinished_accounts_backlog: the last 24 runs all stopped at a limit (% at the accounts to delete, % at the 500 to look at), and the oldest account that may go did so % hours ago',
-      n_limit, n_budget, n_hours using errcode = 'P0001';
+      n_limit, n_budget, round(extract(epoch from now() - n_oldest) / 3600)::int using errcode = 'P0001';
   end if;
-  return jsonb_build_object('runs', n_runs, 'at_limit', n_limit, 'at_budget', n_budget,
-                            'oldest_may_go_hours', n_hours, 'newest_deleted', n_deleted, 'newest_busy', n_busy);
+  return jsonb_build_object('runs', n_runs, 'switched_on', c_on is not null, 'at_limit', n_limit,
+                            'at_budget', n_budget,
+                            'oldest_may_go_hours', round(extract(epoch from now() - n_oldest) / 3600)::int,
+                            'newest_deleted', n_deleted, 'newest_busy', n_busy);
 end $$;
 
 -- ---- 6. Privileges: the owner only (and pg_cron, which runs the jobs as that role) -----------------------------
 revoke all on function private.unfinished_account_reason(uuid), private.unfinished_accounts_report(),
-  private.unfinished_accounts_purge(int), private.unfinished_accounts_check(), private.unfinished_accounts_mark()
+  private.unfinished_accounts_purge(int), private.unfinished_accounts_check()
   from public, anon, authenticated, service_role;
 
--- ---- 7. The schedule ---------------------------------------------------------------------------------------------
--- Every hour at minute 41, and the check at minute 51. On Supabase pg_cron is available and this creates (or keeps)
--- the jobs; elsewhere (plain Postgres in tests and CI) it is skipped with a warning. The privacy page says unfinished
--- accounts go after 7 days: it is merged only after a run of this job is seen succeeding (docs/MIGRATIONS.md,
--- "Release 0093").
+-- ---- 7. The schedule: the check only -------------------------------------------------------------------------------
+-- The check, every hour at minute 51; it only reads. The purge is not scheduled here: switching it on is a step of
+-- its own (3., docs/MIGRATIONS.md, "Release 0093"). On Supabase pg_cron is available and this creates (or keeps) the
+-- check; elsewhere (plain Postgres in tests and CI) it is skipped with a warning.
 -- Verify after running: select jobname, schedule, active, command from cron.job where jobname like 'unfinished-accounts-%';
 do $$
 begin
   if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
     create extension if not exists pg_cron;
-    perform cron.schedule('unfinished-accounts-purge', '41 * * * *', 'select private.unfinished_accounts_purge()');
     perform cron.schedule('unfinished-accounts-check', '51 * * * *', 'select private.unfinished_accounts_check()');
   else
-    raise warning 'pg_cron is not available: unfinished accounts are not deleted. Schedule private.unfinished_accounts_purge() hourly and private.unfinished_accounts_check() after it (docs/MIGRATIONS.md, "Release 0093").';
+    raise warning 'pg_cron is not available: schedule private.unfinished_accounts_check() hourly by hand (docs/MIGRATIONS.md, "Release 0093").';
   end if;
 exception when others then
-  raise warning 'could not schedule the purge of unfinished accounts (%): schedule private.unfinished_accounts_purge() hourly and private.unfinished_accounts_check() after it by hand (docs/MIGRATIONS.md, "Release 0093").', sqlerrm;
+  raise warning 'could not schedule the check of unfinished accounts (%): schedule private.unfinished_accounts_check() hourly by hand (docs/MIGRATIONS.md, "Release 0093").', sqlerrm;
 end $$;

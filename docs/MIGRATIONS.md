@@ -1396,16 +1396,19 @@ check) was busy. Rerun later.
 
 ## 2n. Release 0093 (accounts that were never finished are deleted after 7 days): migration first, then the text
 
-**What it does.** `20270112000093_unfinished_accounts_purge.sql` adds an hourly pg_cron job,
-`unfinished-accounts-purge` (minute 41), that deletes an account nobody ever finished, and a second job,
-`unfinished-accounts-check` (minute 51), that fails when the purge went wrong, so that System health shows it. Asking
-for a sign-in code makes the account before the code is typed. The job deletes it only on positive evidence that a
-code was sent and never entered, that the account came from our own sign-up, and that nothing else happened to it;
-**in doubt it is kept**. It adds three small private tables (the job's place in the list, its run counts: no id, no
-address, and the mark of a sign-up, below) and one trigger on `auth.users` that sets that mark; it changes no existing
-table or function. Of the earlier migrations it uses only 0085's lease and last check, which are on `main` and
-applied. The rule, read from Supabase Auth's own columns, keeps an account (the reason it is counted under in brackets)
-that:
+**What it does.** `20270112000093_unfinished_accounts_purge.sql` installs a purge of accounts nobody ever finished,
+**switched off**, and one pg_cron job, `unfinished-accounts-check` (minute 51), that only reads and fails when the
+purge went wrong, so that System health shows it. Asking for a sign-in code makes the account before the code is typed.
+The migration deletes nothing: the purge does nothing at all, also when run by hand, until it is switched on, a step
+of its own after its counts were compared (step B). It adds two small private tables (the job's place in the list and
+its switch, and its run counts: no id, no address) and four private functions. It creates nothing on `auth.users` (no
+trigger, no foreign key) and changes no existing table or function. Of the earlier migrations it uses only 0085's lease
+and last check, which are on `main` and applied.
+
+**Who is deleted.** An account that was never confirmed, never signed in, was not invited, holds nothing, and whose
+last code is more than 7 days old, **whoever made it**. Deleting it loses nothing, and whoever has the address can ask
+for a new code, which makes a new account. How the account came to be is not part of the rule. **In doubt it is kept.**
+The rule, read from Supabase Auth's own columns, keeps an account (the reason it is counted under in brackets) that:
 
 - has no e-mail address (`no_email`), a confirmed e-mail address or phone (`confirmed`), ever signed in (`signed_in`),
   or has a session (`session`);
@@ -1413,28 +1416,18 @@ that:
   household invitations are codes that a member makes; they are addressed to nobody and make no account;
 - is anonymous, single sign-on or soft-deleted by Auth (`other_kind`);
 - has any administrative state (`admin_state`): a ban (`banned_until` set, also one that has ended), a role or
-  audience other than the ordinary `authenticated`, super admin, or app metadata beyond how Auth made it (any key
-  other than `provider` and `providers`);
-- never had a code sent (`no_code_sent`, `confirmation_sent_at` empty): an account an administrator made in the
-  dashboard or through the admin API without sending a code. Kept for ever;
-- has no mark of our own sign-up (`not_signup`). That a code was sent proves only that: an account an administrator
-  made without confirming it gets one too when someone later asks for a code for its address. The mark is our evidence
-  that the account came from our sign-up: Auth recorded its first code within a minute of making the account, as
-  `signInWithOtp` with `shouldCreateUser` does (it makes the row and sends the code at once). The trigger
-  `unfinished_accounts_mark` on `auth.users` sets it in Auth's own transaction when `confirmation_sent_at` is first
-  recorded, for an account not confirmed, never signed in and not invited; 0093 sets it once for the accounts there
-  already are, by the same rule. A later code does not touch it. Nobody can set or remove it from outside: no client
-  role and not the server may read or write `private.unfinished_accounts_signups` or run its function, a client cannot
-  write Auth's columns, and the mark goes only with its account (`on delete cascade`). Kept for ever;
-- has user metadata that our sign-up does not write (`metadata`). Ours writes none. Only what Auth itself puts
-  there may be there: `sub` (the account's id), `email` (its address, in any case), and `email_verified` or
-  `phone_verified` set to false. A display name, or any other key, keeps the account;
+  audience other than the ordinary `authenticated` (or none), or super admin;
+- has app metadata other than exactly `{"provider": "email", "providers": ["email"]}`, what Auth writes for an e-mail
+  sign-up (`app_metadata`): another provider, a provider more, `providers` that is no list, a key more, or none;
+- never had a code sent (`no_code_sent`, `confirmation_sent_at` empty);
+- has user metadata that our sign-up does not write (`metadata`). Ours writes none. Only what Auth itself puts there
+  may be there: `sub` (the account's id), `email` (its address, in any case), and `email_verified` or `phone_verified`
+  set to false. A display name, or any other key, keeps the account;
 - has a change of address pending (`email_change`), or a phone number or a change of phone (`phone`);
-- was made by Auth another way than e-mail, or has an Apple, Google or any other identity besides Auth's `email` one
-  (`provider`), or has no `email` identity at all (`no_identity`);
-- had a code sent, or anything else Auth records, in the last 7 days (`recent`). Asking for a code again on day 6 is a
-  repeated sign-up: Auth keeps the same row and the same `created_at`, but records the new confirmation mail, so the 7
-  days start again. A code is valid at most a day: Auth's e-mail OTP expiry cannot be set above 86400 s;
+- had a code sent, or anything else Auth records, in the last 7 days (`recent`). Asking for a code again on day 6
+  starts the 7 days again. A code is valid at most a day: Auth's e-mail OTP expiry cannot be set above 86400 s;
+- has an Apple, Google or any other identity besides Auth's `email` one (`provider`), or no `email` identity at all
+  (`no_identity`);
 - has no profile (`no_profile`), or a profile that is not the untouched one our trigger made (`profile`): ever updated
   (`updated_at` differs from `created_at`), another language than the default, a display name, or anything in any
   other column (a photo, a household, an account name, a choice, also a column a later migration adds);
@@ -1443,14 +1436,24 @@ that:
   `auth.users` or `public.profiles` (households, bottles, wishes, a friend request to them, consents, counts, and
   whatever a later migration adds). Last, 0085's check (`account_deletion_ready`) must find nothing left.
 
-Each run deletes at most 50 accounts and looks at no more than 500 candidates, the oldest first, carrying on from where
-the run before stopped and starting again at the oldest once it reached the end: accounts that must stay never block
-the ones after them. At 50 an hour, up to 1,200 go a day. Its place in the list (`private.unfinished_accounts_cursor`)
-is the time and id of the last candidate it looked at; when that one was deleted, only its time, never the id of an
-account that is gone. Switching the job off clears it.
+**An administrator who prepares an account by hand** must confirm it, invite it, or give it a key in its user or app
+metadata; then it stays. An account made by hand and left like an unfinished sign-up is deleted like one.
 
-All four functions run with `row_security = off`: a read that row security would filter is then an error (counted
-as a failure), never an answer from rows the function could not see. Nothing relies on the role bypassing row security.
+All four functions run with `row_security = off`: a read that row security would filter is then an error (counted as
+a failure), never an answer from rows the function could not see. Nothing relies on the role bypassing row security.
+
+**Which accounts a run looks at.** At most 50 deleted a run. A run takes the next 500 candidates by `created_at` after
+the time where the run before stopped, and every other candidate with the same `created_at` as the last of those 500,
+so a group of accounts made at the same moment is never split; once it reached the end, it starts again at the
+oldest. Its place in the list (`private.unfinished_accounts_cursor.after_created`) is a time only, never an account's
+id:
+
+- when a run went through all of them, the last time;
+- when it stopped at its limit of deletions, the time before the group it stopped in, so that group is looked at
+  again whole next time.
+
+So no account is skipped, and every run either deletes its limit or moves on: it never stays in one place. At 50 an
+hour, up to 1,200 go a day.
 
 **How it deletes, and why a plain delete in `auth.users` is right here.** The account deletion in the app takes the
 person's content out (0085's steps), runs 0085's last check, and then asks Supabase Auth to delete the sign-in. Auth's
@@ -1479,26 +1482,29 @@ role's key stored in the database and outgoing HTTP (`pg_net`): a secret and a n
 now, for no difference in what is deleted.
 
 **What System health sees.** pg_cron records only whether a job's statement finished, and the purge finishes also
-when one account failed. So each run writes its counts to `private.unfinished_accounts_runs` (examined, deleted, kept,
-busy, failed, whether it stopped at the accounts it may delete (`at_limit`) or at the 500 it may look at
-(`at_budget`), when the account that may go and was found first became so (`oldest_may_go`, 7 days after its last
-code), and per SQLSTATE how many failed, for example `{"55P03": 1}`; kept 30 days). Only the code is kept, never the
-error's message, which can name a person. `unfinished-accounts-check` answers both limits' counts over the last 24
-runs and how many hours ago the oldest account that may go became so, and fails, with counts and SQLSTATEs only:
+when one account failed. So each run writes its counts to `private.unfinished_accounts_runs`: examined, deleted, kept,
+busy, failed, whether it stopped at the accounts it may delete (`at_limit`) or went through the 500 it may look at with
+more after them (`at_budget`), when the account that may go and was found first became so (`oldest_may_go`, 7 days
+after its last code), and per SQLSTATE how many failed, for example `{"55P03": 1}`. Rows are kept 30 days. Only the
+code is kept, never the error's message, which can name a person. `unfinished-accounts-check` answers whether the purge
+is switched on, both limits' counts over the last 24 runs, and how many hours ago the oldest account that may go became
+so. It fails, with counts and SQLSTATEs only:
 
 - when a run of the last 24 hours had a failure. Not only the newest run: with more than 500 candidates the account
   that fails comes round only every few runs, and a check of the newest run alone would pass in between. So after a
   failure the check stays failed for 24 hours, also when it was mended at once;
-- when no run was recorded in the last 2 hours. A run that is cancelled (a statement timeout, for example) or ends in
-  an error is undone whole and writes no counts, and pg_cron shows that run of the purge as failed. Run at minute 41
-  and checked at 51, the newest counts are normally 10 minutes old; one missed run makes them 70 minutes old, two in a
-  row 130, and then the check fails too. On a fresh install the 2 hours count from the install, so it does not fail
-  before the first run;
+- when the purge is switched on and no run was recorded in the last 2 hours (from the switch-on until the first run).
+  A run that is cancelled (a statement timeout, for example) or ends in an error is undone whole and writes no counts,
+  and pg_cron shows that run of the purge as failed. Run at minute 41 and checked at 51, the newest counts are normally
+  10 minutes old; one missed run makes them 70 minutes old, two in a row 130, and then the check fails too;
 - when accounts wait too long: the last 24 runs (about a day) all stopped at a limit, either one, and the oldest
-  account that may go, found by the newest run, became so more than 24 hours ago. Many accounts that stay make every
-  run stop at its 500 without anyone waiting: that alone does not fail.
+  account that may go, found by the newest run, became so more than 24 hours ago. This compares times; the hours are
+  rounded only to be shown. Many accounts that stay make every run stop at its 500 without anyone waiting: that alone
+  does not fail.
 
-Both jobs are in the health catalogue (`server/health/catalogue.ts`): a failed or overdue one shows on System › Health.
+The check job is in the health catalogue (`server/health/catalogue.ts`): a failed or overdue one shows on System ›
+Health. The purge job is not, because no migration schedules it; its own failed runs show in pg_cron's history (step
+C) and, through its counts, in the check.
 
 **Order.** The content needs nothing of 0088 to 0092. It still comes after them, by its version: `db push` applies
 versions in order and does not apply a version older than the newest one applied without `--include-all`. So 0093 is
@@ -1506,14 +1512,16 @@ applied when 0092 is (`migration list` shows `20270111000092` applied). If it mu
 the first one not yet applied, which it can still get: it is applied nowhere. The order, each step with the owner's go:
 
 1. the checks below, on staging and on production, all read-only;
-2. 0093 on staging, its checks, then on production, its checks (step A);
-3. on production, runs of the job measured: succeeded, no failure counted, the check job passing, and the first
-   backlog gone (step B);
-4. the pull request merged: the privacy text goes live, and only then (step C).
+2. 0093 on staging, its checks, then on production, its checks (step A). Nothing is deleted;
+3. the counts compared, then the purge switched on, staging first (step B);
+4. on production, runs of the job measured: succeeded, no failure counted, the check job passing, and the first
+   backlog gone (step C);
+5. the pull request merged: the privacy text goes live, and only then (step D).
 
 **Before you start: STOP checks, read-only, on each target.** The pull request is approved, and a recent production
 backup has been checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows `20270111000092` as
-the last version applied remotely. **Anything else, or any answer below that is not as written: STOP.**
+the last version applied remotely. **Anything else, or any answer below that is not as written: STOP.** No query here
+shows an id or an address.
 
 In the Supabase dashboard, Authentication › Sign In / Providers › Email: the e-mail OTP expiry is at most 86400
 seconds.
@@ -1523,10 +1531,18 @@ seconds.
 -- what the rule reads
 select has_table_privilege('auth.users', 'delete')       as may_delete,
        has_table_privilege('auth.users', 'update')       as may_lock,
-       has_table_privilege('auth.users', 'trigger')      as may_mark,
+       has_table_privilege('auth.users', 'select')       as reads_users,
        has_table_privilege('auth.identities', 'select')  as reads_identities,
        has_table_privilege('auth.sessions', 'select')    as reads_sessions,
-       has_table_privilege('storage.objects', 'select')  as reads_files;
+       has_table_privilege('storage.objects', 'select')  as reads_files,
+       has_table_privilege('public.profiles', 'select')  as reads_profiles;
+-- one row, all f: row security does not filter what this role reads there (t anywhere: STOP; the functions would
+-- fail on every account, as they refuse to read what row security would hide)
+select row_security_active('auth.users')       as users,
+       row_security_active('auth.identities')  as identities,
+       row_security_active('auth.sessions')    as sessions,
+       row_security_active('storage.objects')  as files,
+       row_security_active('public.profiles')  as profiles;
 -- 24: every column of auth.users the rule reads is there
 select count(*) from pg_attribute
  where attrelid = 'auth.users'::regclass and attnum > 0 and not attisdropped
@@ -1539,6 +1555,13 @@ select count(*) from pg_attribute
 select c.conrelid::regclass as auth_table, c.confdeltype from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
  where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c';
+-- write it down: the foreign keys to a person outside Auth's own tables, by what a delete does to them (c cascade,
+-- n set null, a no action, r restrict, d set default). Any row of one of these tables keeps the account anyway
+-- ('data'); a/r would only make a deletion fail, and be counted
+select c.confdeltype, count(*) from pg_constraint c
+  join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
+ where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and n.nspname <> 'auth'
+ group by 1 order by 1;
 -- two rows: owner uuid and name text, the columns of Storage's objects the rule reads by name
 select attname, format_type(atttypid, atttypmod) from pg_attribute
  where attrelid = 'storage.objects'::regclass and attname in ('owner', 'name') and attnum > 0 and not attisdropped
@@ -1548,10 +1571,10 @@ select distinct c.conrelid::regclass as unreadable from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
  where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
    and n.nspname <> 'auth' and not has_table_privilege(c.conrelid, 'select');
--- write it down: the accounts that ever confirmed or signed in. It must be the same after the first run (step B)
+-- write it down: the accounts that ever confirmed or signed in. It must be the same after the first run (step C)
 select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;
 -- write it down: the entries of Auth's own audit log. Whether Auth writes this table depends on a hosted setting; count
--- again after the first run (step B, and "Known and accepted" below)
+-- again after the first run (step C, and "Known and accepted" below)
 select count(*) from auth.audit_log_entries;
 ```
 
@@ -1559,10 +1582,8 @@ select count(*) from auth.audit_log_entries;
 is missing; these queries show it beforehand, read-only.
 
 **How many accounts would go at first, and why each other one stays, by reason** (no id, no address). This is the rule
-of 0093 as one read-only query; the database test keeps it equal to the function. It reads every account never
-confirmed and never signed in, and every table that points at a person, so run it at a quiet moment. Before 0093 is
-applied there is no mark yet, and `not_signup` counts by the rule its first run marks by (the first code within a
-minute of making the account); after, it reads the mark:
+of 0093 as one read-only query, written apart from the function; the database test keeps the two equal. It reads every
+account never confirmed and never signed in, and every table that points at a person, so run it at a quiet moment:
 
 ```sql
 begin transaction read only;
@@ -1577,7 +1598,6 @@ with fk as (
    where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
      and fa.attname = 'id' and n.nspname <> 'auth'
      and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass)
-     and c.conrelid is distinct from to_regclass('private.unfinished_accounts_signups')
 ), reasons as (
   select case
     when coalesce(btrim(u.email), '') = '' then 'no_email'
@@ -1586,20 +1606,9 @@ with fk as (
     when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
     when u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
          or coalesce(u.is_super_admin, false)
-         or case when jsonb_typeof(coalesce(u.raw_app_meta_data, '{}'::jsonb)) = 'object'
-                 then (coalesce(u.raw_app_meta_data, '{}'::jsonb) - 'provider' - 'providers') <> '{}'::jsonb
-                 else true end
       then 'admin_state'
+    when u.raw_app_meta_data is distinct from '{"provider": "email", "providers": ["email"]}'::jsonb then 'app_metadata'
     when u.confirmation_sent_at is null then 'no_code_sent'
-    -- 0093's mark of a sign-up; before 0093 is applied, the rule its first run marks by
-    when not coalesce(case when to_regclass('private.unfinished_accounts_signups') is null
-                           then u.confirmation_sent_at between u.created_at - interval '1 minute'
-                                                           and u.created_at + interval '1 minute'
-                           else (xpath('/row/e/text()', query_to_xml(
-                                  format('select exists (select 1 from private.unfinished_accounts_signups s
-                                                          where s.user_id = %L) as e', u.id),
-                                  false, true, '')))[1]::text = 'true' end, false)
-      then 'not_signup'
     when jsonb_typeof(coalesce(u.raw_user_meta_data, '{}'::jsonb)) <> 'object'
          or exists (select 1 from jsonb_each(case when jsonb_typeof(u.raw_user_meta_data) = 'object'
                                                   then u.raw_user_meta_data else '{}'::jsonb end) e
@@ -1613,8 +1622,7 @@ with fk as (
     when coalesce(greatest(u.created_at, u.updated_at, u.confirmation_sent_at, u.recovery_sent_at,
                            u.email_change_sent_at, u.reauthentication_sent_at), now()) > now() - interval '7 days'
       then 'recent'
-    when (u.raw_app_meta_data ->> 'provider') is distinct from 'email'
-         or exists (select 1 from auth.identities i where i.user_id = u.id and i.provider is distinct from 'email')
+    when exists (select 1 from auth.identities i where i.user_id = u.id and i.provider is distinct from 'email')
       then 'provider'
     when not exists (select 1 from auth.identities i where i.user_id = u.id and i.provider = 'email')
       then 'no_identity'
@@ -1650,11 +1658,8 @@ not explained:**
 - `would_go` far above what `/admin` led you to expect;
 - `no_code_sent` (made by an administrator, or another way than a code): expected 0 or the accounts you know were made
   by hand;
-- `admin_state` (a ban, another role or audience, super admin, extra app metadata): expected 0 or the accounts you
-  know an administrator changed;
-- `not_signup` (no mark of our sign-up): the accounts made by hand and given a code later, and the accounts that
-  asked for a code again after their first minute (Auth no longer shows their first code). Both stay for ever. Expected
-  small; far above the repeated sign-ups `/admin` shows: STOP;
+- `admin_state` (a ban, another role or audience, super admin) and `app_metadata` (other app metadata): expected 0, or
+  the accounts you know an administrator changed, and the Apple and Google sign-ins that never finished;
 - `metadata` (user metadata our sign-up does not write): expected 0 or explained;
 - `email_change` and `phone`: CELLR offers neither a change of address before sign-in nor a phone sign-in, so expected
   0;
@@ -1668,19 +1673,18 @@ not explained:**
 only from a head that has `main` with 0088 to 0092 merged in** (`supabase/migrations/` holds every version the target
 has applied). From a head without them `db push` stops on a version that is applied remotely and missing locally, and
 suggests `migration repair`: **never run `migration repair` for this**; it would make the history say something that is
-not true. Merge `main` into the pull request once 0088 to 0092 are released, and start from that head. **Apply just
-after minute 41 of the hour** (and after the scheduled run of minute 41 on that target, if 0093 is already there), so
-that there is an hour before the first run for the checks below. Then: `migration list`, `db push --linked --dry-run
---skip-vault` (exactly `20270112000093_unfinished_accounts_purge.sql`), `db push --linked --skip-vault`, then `migration
-list` again. 0093 stops by itself, with nothing applied, when a column or a right from the checks above is missing.
-Then, read-only, before the next minute 41:
+not true. Merge `main` into the pull request once 0088 to 0092 are released, and start from that head. Then:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270112000093_unfinished_accounts_purge.sql`),
+`db push --linked --skip-vault`, then `migration list` again. 0093 bounds itself: a lock it cannot have within 5 s, or
+a statement over 60 s, stops it with nothing applied. It also stops by itself, with nothing applied, when a column or
+a right from the checks above is missing. It deletes nothing. Then, read-only:
 
 ```sql
--- two rows: unfinished-accounts-check '51 * * * *' and unfinished-accounts-purge '41 * * * *', both active = t, with
--- the commands 'select private.unfinished_accounts_check()' and 'select private.unfinished_accounts_purge()'
+-- one row: unfinished-accounts-check '51 * * * *', active = t, with the command
+-- 'select private.unfinished_accounts_check()'. No unfinished-accounts-purge row: the purge is not scheduled
 select jobid, username, jobname, schedule, active, command from cron.job
  where jobname in ('unfinished-accounts-purge', 'unfinished-accounts-check') order by jobname;
--- five rows, each f, f, f: no client role and not the server may run any of it (the mark's function included)
+-- four rows, each f, f, f: no client role and not the server may run any of it
 select p.oid::regprocedure,
        has_function_privilege('anon', p.oid, 'execute')          as visitor,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
@@ -1688,31 +1692,69 @@ select p.oid::regprocedure,
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'private'
    and p.proname in ('unfinished_account_reason', 'unfinished_accounts_report', 'unfinished_accounts_purge',
-                     'unfinished_accounts_check', 'unfinished_accounts_mark');
--- one row, the trigger enabled ('O'): unfinished_accounts_mark on auth.users
-select tgname, tgenabled from pg_trigger where tgrelid = 'auth.users'::regclass and tgname = 'unfinished_accounts_mark';
--- f, f, f: no client role and not the server may read a mark (nor write one: the same revoke)
-select has_table_privilege('anon', 'private.unfinished_accounts_signups', 'select'),
-       has_table_privilege('authenticated', 'private.unfinished_accounts_signups', 'select'),
-       has_table_privilege('service_role', 'private.unfinished_accounts_signups', 'select');
--- the same numbers as the query above, now from the function itself: would_go must be the runbook query's would_go
+                     'unfinished_accounts_check');
+-- no rows: 0093 put no trigger on auth.users, and no foreign key to it
+select g.tgname from pg_trigger g join pg_proc p on p.oid = g.tgfoid
+ where g.tgrelid = 'auth.users'::regclass and p.proname like 'unfinished%'
+union all
+select c.conname from pg_constraint c
+ where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and c.conrelid::regclass::text like 'private.unfinished%';
+-- {"switched_off": true}: the purge does nothing yet, also by hand
+select private.unfinished_accounts_purge();
+-- {"runs": 0, "switched_on": false}
+select private.unfinished_accounts_check();
+-- the counts by reason, now from the function itself
 select private.unfinished_accounts_report();
 ```
 
-**The stop rule, from step A on.** Switch the job off at once (below, "Switching it off"), then tell the owner and
+**Step B. Compare the counts, then switch the purge on,** staging first, then production, each with the owner's go.
+Run these at the same moment (in one read-only transaction), and write them down:
+
+1. `select private.unfinished_accounts_report();` (the function);
+2. the runbook query above (written apart from the function);
+3. an independent count of everything the rule looks at, and an upper bound of what may go:
+
+```sql
+-- the accounts never confirmed and never signed in: the same total as the report's would_go plus all its kept
+-- (signed_in is never among them)
+select count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null;
+-- an upper bound of would_go: never confirmed, never signed in, not invited, a code sent, and made and last mailed more
+-- than 7 days ago
+select count(*) from auth.users
+ where email_confirmed_at is null and phone_confirmed_at is null and last_sign_in_at is null and invited_at is null
+   and confirmation_sent_at < now() - interval '7 days' and created_at < now() - interval '7 days';
+```
+
+**Compare:** the report's `would_go` and every kept reason equal the runbook query's rows, one for one; the report's
+total (`would_go` plus the sum of `kept`) equals the first count; `would_go` is at most the upper bound. Any
+difference, or an unexplained reason (the STOP list above): STOP; the purge stays off. When all agree, switch it on,
+one statement: it records the switch-on (the check counts its 2 hours from there) and schedules the purge every hour
+at minute 41.
+
+```sql
+with go as (update private.unfinished_accounts_cursor set switched_on = now() where one returning 1)
+select cron.schedule('unfinished-accounts-purge', '41 * * * *', 'select private.unfinished_accounts_purge()') from go;
+```
+
+Then `select jobname, schedule, active from cron.job where jobname like 'unfinished-accounts-%';` shows both jobs, and
+`select private.unfinished_accounts_check();` answers `"switched_on": true`. Switch on just after minute 41, so that the
+first run is an hour away and the checks of step C start from a quiet moment.
+
+**The stop rule, from step B on.** Switch the purge off at once (below, "Switching it off"), then tell the owner and
 look, when any of these holds:
 
 - failures that repeat (in two runs or more), or any failure with a SQLSTATE other than 55P03 (a lock not had within
   2 s), 40P01 (a deadlock) or 57014 (a statement cancelled). A single failure with one of those three is passing
   contention: **look first** (the counts and the busy accounts of the next run) and tell the owner; switch off only
   when it comes back or the cause is not plain. The check job fails for 24 hours after any failure either way;
+- a run of the purge that pg_cron shows as failed (`cron.job_run_details`, below): a cancelled or failed run leaves no
+  row of counts, so only pg_cron's history shows it;
 - the number of accounts that ever confirmed or signed in (written down in the checks above) dropped, other than by
   people deleting their own account in the app at that moment;
 - `would_go` of `private.unfinished_accounts_report()` differs from `would_go` of the runbook query, run at the same
   moment (accounts whose 7 days end in between aside: run both again).
 
-**Step B. Measured runs, and the backlog.** The job runs every hour at minute 41. Before the merge, on production, the
-gate answers `t`:
+**Step C. Measured runs, and the backlog.** Before the merge, on production, the gate answers `t`:
 
 ```sql
 -- t or f: the newest run of both jobs (by run id) succeeded, in the last 2 hours, with their commands on this
@@ -1729,86 +1771,90 @@ select count(*) = 3 and bool_and(ok) as ready from (
 -- the purge's newest runs, counts and SQLSTATEs only
 select ran_at, examined, deleted, kept, busy, failed, failed_states, at_limit, at_budget, oldest_may_go
   from private.unfinished_accounts_runs order by id desc limit 5;
+-- pg_cron's own history of both jobs (a cancelled or failed run of the purge shows here, and nowhere else)
+select j.jobname, d.status, d.start_time, d.end_time from cron.job_run_details d join cron.job j on j.jobid = d.jobid
+ where j.jobname like 'unfinished-accounts-%' order by d.runid desc limit 10;
 ```
 
 With more than 50 in `would_go`, the first runs take an hour each per 50. The owner may run the job by hand, with a go
-for that, until it answers `"deleted": 0`: `select private.unfinished_accounts_purge();`. It answers
+for that: `select private.unfinished_accounts_purge();`. It answers
 `{"examined": n, "deleted": n, "kept": n, "busy": n, "failed": n, "at_limit": …, "at_budget": …, "failed_states": {…},
-"oldest_may_go_hours": n}`, or `{"running": true}` when the scheduled run is under way at that moment. `failed` above
-0: the stop rule (step A) applies
-(`kept` and `busy` are fine; they are looked at again in a later run). After the first run that deleted anything:
+"oldest_may_go_hours": n}`, or `{"running": true}` when the scheduled run is under way at that moment. **A manual
+catch-up is done when `select private.unfinished_accounts_report();` shows `"would_go": 0`**, not when one run deletes
+nothing: a run looks at 500 candidates at a time, so a run that deleted nothing may only have looked at accounts that
+stay. Look at pg_cron's history too: a run cancelled by a timeout leaves no counts. `failed` above 0: the stop rule
+applies (`kept` and `busy` are fine; they are looked at again in a later run). After the first run that deleted
+anything:
 
 - the count of accounts that ever confirmed or signed in (written down before step A) is the same, other than by
   people deleting their own account in the app at that moment; **otherwise the stop rule applies**;
 - count Auth's audit log again (`select count(*) from auth.audit_log_entries;`, written down before step A). 0 both
   times: Auth does not write it on this target. Above 0: Auth writes it; tell the owner, no need to switch off.
 
-Afterwards `private.unfinished_accounts_report()` shows `"would_go": 0`, or only the accounts whose 7 days ended since.
-
-**Step C. Merge the pull request** (Vercel deploys it), only when the gate of step B answers `t` on production: the
+**Step D. Merge the pull request** (Vercel deploys it), only when the gate of step C answers `t` on production: the
 privacy page's new line goes live and is true from then on. Its "last changed" date is the date of the text in
 `features/legal/body.ts`: set it to the day of the merge if that is later.
 
 **The day after.** On production, read-only:
 
-- the gate above answers `t`, and System › Health shows both jobs healthy;
+- the gate above answers `t`, and System › Health shows the check job healthy;
 - `select private.unfinished_accounts_report();` shows `would_go` 0, or only the accounts whose 7 days ended since the
   last run;
 - the purge's counts of the day: `select sum(deleted), sum(failed), count(*) from private.unfinished_accounts_runs where
-ran_at > now() - interval '1 day';` show no failure and about 24 runs;
+ran_at > now() - interval '1 day';` show no failure and about 24 runs, and pg_cron's history shows no failed run;
 - the number of accounts that ever confirmed or signed in did not drop, other than by people deleting their own
   account in the app. Write the number down before step A and compare:
   `select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;`.
 
-**Switching it off (rollback),** with the owner's go: `select cron.unschedule('unfinished-accounts-purge');` and
-`select cron.unschedule('unfinished-accounts-check');`. Then wait until no run is under way; this must answer 0 before
-you call it off (a run lasts seconds; a run under way finishes the accounts it is on). Then clear the job's place in
-the list, so that it keeps no time or id of an account:
+**Switching it off,** with the owner's go: `select cron.unschedule('unfinished-accounts-purge');`. Then wait until no
+run is under way; this must answer 0 before you call it off (a run lasts seconds; a run under way finishes the accounts
+it is on). Then mark it off and clear its place in the list, so that it keeps no time of any account and does nothing
+when called by hand:
 
 ```sql
 select count(*) from pg_stat_activity
  where query like '%unfinished_accounts_purge%' and pid <> pg_backend_pid() and state <> 'idle';
-update private.unfinished_accounts_cursor set after_created = null, after_id = null;
+update private.unfinished_accounts_cursor set switched_on = null, after_created = null;
 ```
 
-The trigger that marks sign-ups stays: it is harmless (one row per sign-up, gone with the account) and keeps the
-evidence for when the job is switched on again.
-
-The privacy page then promises what does not happen, so the text goes back in the same hour, through a pull request.
-Removing the trigger, the functions and the three tables is a later forward migration. An account deleted by the job does not come
-back; only a backup has it, and it held nothing but the address. Whoever owned the address can ask for a code again,
-which makes a new account. While the sign-up list is not empty, that address must be on it.
+The check job may stay: switched off, it fails only on failures of the last 24 hours. For a full rollback unschedule it
+too: `select cron.unschedule('unfinished-accounts-check');`. Once the privacy page says unfinished accounts go (step
+D), it then promises what does not happen, so the text goes back in the same hour, through a pull request. Removing
+the functions and the two tables is a later forward migration. An account deleted by the job does not come back; only
+a backup has it, and it held nothing but the address. Whoever owned the address can ask for a code again, which makes a
+new account. While the sign-up list is not empty, that address must be on it.
 
 **If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0093 is applied.
 `auth.users has no column(s) …` or `the role applying this … may not …`: Supabase Auth or its rights differ from what
-0093 was tested against. STOP and do not work around it.
+0093 was tested against. STOP and do not work around it. `canceling statement due to lock timeout` or `… statement
+timeout`: something held a table it needs, or the target was slow; rerun at a quiet moment.
 
 **Known and accepted, not changed here.**
 
 - Auth's own audit log (`auth.audit_log_entries`) gets no entry for an account the job deletes; the job's counts are
   the record. Whether Auth writes that table depends on a hosted setting; the runbook counts it before step A and
-  after the first run (step B). Nothing here deletes from it.
+  after the first run (step C). Nothing here deletes from it.
 - Someone who asks for a new code at the very moment of the run. When Auth records the new code before the job's
   second look, the account is `recent` and stays. When Auth holds the account's row at that moment, the account is busy
   and looked at again in a later run, and is then `recent`. When the job holds the row first, Auth waits for it and
   then finds the account gone: the code that was mailed, if any, does not work, and asking again makes a new account.
   Nothing is lost: the account held nothing, which was the condition.
-- An account invited through Supabase Auth that never accepted, one an administrator made without a code (also when a
-  code is asked for its address later), or one with any administrative state, is never deleted by the job. CELLR makes
-  none of these; they can only be made by hand.
-- An administrator who makes an account and has a code sent within its first minute (for example a sign-up link
-  through the admin API, `generateLink`) makes what looks like a sign-up: it is marked, and, never used, deleted like
-  one. Nothing tells the two apart in Auth's columns.
-- An account that existed before 0093 and asked for a code again after its first minute shows Auth only its last
-  code: it gets no mark and stays for ever (`not_signup`). In doubt, kept.
-- A display name in user metadata keeps the account (`metadata`). Our sign-up writes none; this replaces the
-  earlier ruling that a display name typed at sign-up keeps nothing.
+- How an account came to be is not part of the rule. An account an administrator made and never confirmed, invited or
+  marked (a key in its user or app metadata), that got a code (made with one, by a sign-up link through the admin API,
+  `generateLink`, or because someone asked for a code for its address later) and that holds nothing, is deleted like
+  an unfinished sign-up. Nothing is lost; to keep such an account, prepare it as said above.
+- An account invited through Supabase Auth that never accepted, one an administrator made without a code ever being
+  sent, or one with any administrative state, is never deleted by the job.
 - Someone who enters a code at the moment the job deletes their account: the job skips an account whose sign-in Auth
   holds; when Auth comes just after, it waits for the job, then finds no account, and they ask for a code again,
   which makes a new one. Their code was at least 7 days old, and a code is valid at most a day, so it had expired
   anyway.
 - A friend request to such an account keeps it for ever (`data`), like any row that points at it.
 - A profile updated by a migration (a backfill) counts as touched, and its account is kept. In doubt, kept.
+- A display name in user metadata keeps the account (`metadata`). Our sign-up writes none; this replaces the earlier
+  ruling that a display name typed at sign-up keeps nothing.
+- A run can look at more than 500 candidates: the rest of the group of accounts made at the same moment as its 500th.
+  Accounts are made one by one, so such a group is small; a very large one makes that run longer, never wrong.
 - A file in Storage whose path names the person in a folder of another form, or whose owner is someone else, is not
   seen. Every upload of the apps lies in a folder named after the person or their household, and an unfinished
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
