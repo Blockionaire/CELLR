@@ -98,8 +98,10 @@ describe("a batch kept on the device", () => {
     // a back-up put on another phone: the files, and no key
     const other = fakePhone();
     for (const [name, bytes] of phone.files) other.files.set(name, bytes);
-    expect(await launch(other).look(A)).toEqual({ status: "none" });
+    // it cannot be told whose it was: whoever looks is told that it is gone, once
+    expect(await launch(other).look(A)).toEqual({ status: "gone", why: "restored" });
     expect(other.empty).toBe(true);
+    expect(await launch(other).look(A)).toEqual({ status: "none" });
   });
 
   it("deletes a photo's full picture once it is read, and a photo that is left out whole", async () => {
@@ -463,11 +465,14 @@ describe("the app is killed at any moment", () => {
       const done = new Set<string>();
       await work(phone, (step) => done.add(step)).catch(() => undefined);
       phone.restart();
+      const keyless = phone.items.size === 0 && phone.files.has("batch");
       const keep = launch(phone);
       const found = await keep.open(A);
       if (found.status !== "open") {
-        // only before it was begun, or while it was being thrown away: then all of it is gone
-        expect(found.status).toBe("none");
+        // only before it was begun, or while it was being thrown away: then all of it is gone. Right after its key it
+        // looks like a batch from a back-up
+        expect(found).toEqual(keyless ? { status: "gone", why: "restored" } : { status: "none" });
+        expect(keyless && !done.has("b left out")).toBe(false);
         expect(!done.has("begun") || done.has("b left out")).toBe(true);
         expect(phone.empty).toBe(true);
         seen.add("none");
@@ -516,8 +521,13 @@ describe("the app is killed at any moment", () => {
       // the key goes first: from the first change on it can never be read again
       if (kill > 0) expect(phone.items.size).toBe(0);
       const next = launch(phone);
-      if (kill > 0) expect(await next.look(A)).toEqual({ status: "none" });
+      // killed right after the key, it looks like a batch from a back-up: that is what is said then
+      const like = phone.files.has("batch")
+        ? { status: "gone", why: "restored" }
+        : { status: "none" };
+      if (kill > 0) expect(await next.look(A)).toEqual(like);
       else await next.clear();
+      expect(kill > 1 && like.status === "gone").toBe(false);
       expect(phone.empty).toBe(true);
     }
   });

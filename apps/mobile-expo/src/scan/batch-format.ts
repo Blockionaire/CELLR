@@ -154,7 +154,9 @@ function stopOf(value: unknown): BatchStop | null {
     case "budget":
       return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
     case "consent":
+    case "device":
     case "refused":
+    case "resumed":
     case "unreached":
       return withRest(raw, { reason: raw.reason });
     default:

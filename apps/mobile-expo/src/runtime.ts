@@ -28,7 +28,7 @@ import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
-import { batchFiles } from "./device/batch-files";
+import { batchFiles, showSmall } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
@@ -42,6 +42,7 @@ import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { createKeptBatches } from "./scan/batch-kept";
 import {
   createAiConsentGate,
   meReader,
@@ -233,8 +234,23 @@ export function createRuntime(config: AppConfig): Runtime {
     consent: consentGate,
     changed,
   });
+  // The batch goes on after the app was closed (scan/batch-kept.ts). A saved copy names a household, but not for sure.
+  const kept = createKeptBatches({
+    keep: keptBatch,
+    store: batches,
+    readFile: (uri) => photoFiles.read(uri),
+    show: showSmall(photoFiles),
+    who: () => {
+      const userId = currentUser();
+      const id = currentHousehold();
+      if (userId === null) return null;
+      const unsure = connection.get().copy === "shown";
+      return { userId, household: id === undefined ? "unknown" : { id }, unsure };
+    },
+  });
   const batch = createBatchFlow({
     api,
+    kept,
     store: batches,
     camera,
     files: photoFiles,
@@ -272,7 +288,7 @@ export function createRuntime(config: AppConfig): Runtime {
     progress: copyProgress,
   });
   limitPictures();
-  watchPhone(connection, savedCopies);
+  watchPhone(connection, savedCopies, kept);
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])
@@ -291,7 +307,7 @@ export function createRuntime(config: AppConfig): Runtime {
   // The photo files a killed launch left behind go now, before the first screen, in the background: the list is
   // taken at once (nothing of this launch has a photo yet), what cannot go stays for the next start, and every file
   // a keeper names is left (scan/photo-files.ts; a registry user that keeps files across a restart calls `keep`
-  // above this line). The batch scan keeps none: it lives in memory only.
+  // above this line). The batch scan needs none of them: what it keeps is sealed, in a folder of its own.
   void photoFiles.sweep();
   return {
     config,

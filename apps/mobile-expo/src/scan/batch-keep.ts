@@ -56,8 +56,11 @@ export interface BatchFiles {
   clear(): Promise<void>;
 }
 
-/** Why a batch of this person that was there is not any more: to be said, never left out. */
-export type Gone = "old" | "clock" | "damaged";
+/**
+ * Why a batch that was there is not any more: to be said, never left out. `restored`: its files were there without the
+ * key, as a back-up puts them on another phone. Whose they were cannot be told, so nor is that said.
+ */
+export type Gone = "old" | "clock" | "damaged" | "restored";
 
 export type NotThere =
   | { status: "none" }
@@ -216,7 +219,12 @@ export function createBatchKeep(deps: {
   const remove = async () => {
     current = null;
     const failures: unknown[] = [];
-    for (const part of [() => storage.deleteItem(name), () => files.clear()])
+    // the batch's own file right after the key: without both, nothing takes the rest for a batch (`find`)
+    for (const part of [
+      () => storage.deleteItem(name),
+      () => files.delete(HEAD),
+      () => files.clear(),
+    ])
       await part().catch((error: unknown) => failures.push(error));
     if (failures.length > 0) throw failures[0];
   };
@@ -286,8 +294,10 @@ export function createBatchKeep(deps: {
     if (label && isNewer(label)) return newer();
     const item = label && itemOf(label);
     if (!item) {
-      // no key: noise, also what a back-up put on another phone
-      if (raw !== null || (await files.list()).length > 0) await remove();
+      // no key: noise
+      const names = await files.list();
+      if (raw === null && names.includes(HEAD)) return gone("restored");
+      if (raw !== null || names.length > 0) await remove();
       return { status: "none" };
     }
     const sealed = await unseal(item, HEAD);

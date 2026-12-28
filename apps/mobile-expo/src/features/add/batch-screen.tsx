@@ -82,8 +82,8 @@ import { ScanReview } from "./scan-review";
  * corrected, counted with another of the same wine or left out, confirmed, a place for every bottle (proposed by the
  * app, changed with a tap; "Put all in…" as the shortcut), everything ready added with one button, and a summary that
  * names every bottle without a place and places it, with a way to the cellar. The batch lives outside the screen
- * (runtime.ts), so the screen can be closed and opened again; it ends with "End batch", a switch of person or household,
- * a sign-out, or closing the app (the screen says so).
+ * (runtime.ts), so the screen can be closed and opened again, and the app too (scan/batch-kept.ts, kept-batch.tsx); it
+ * ends with "End batch", a switch of person or household, or a sign-out.
  */
 export function BatchList({
   scope,
@@ -184,7 +184,9 @@ export function BatchList({
             ? t("mobile.batch.preparing")
             : landedFull
               ? t("mobile.batch.full", { limit: batch.limit })
-              : t("mobile.batch.closing")}
+              : batch.kept === false
+                ? t("mobile.batch.notKept")
+                : t("mobile.batch.closing")}
         </Text>
       </View>
 
@@ -333,6 +335,9 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
   const text = stopText(t, stop, locale);
+  const unread = batch.items.filter(
+    (i) => !i.dropped && (i.read === "waiting" || i.read === "paused"),
+  ).length;
   // the pause, a refusal of the whole batch, a connection lost: VoiceOver hears it once
   useAnnounce(text);
   if (stop.reason === "consent")
@@ -348,7 +353,14 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   return (
     <Card>
       <Text>{text}</Text>
-      {stop.reason !== "refused" ? (
+      {stop.reason === "resumed" ? (
+        <Button
+          needsConnection
+          disabled={batch.saving}
+          label={t("mobile.batch.actions.readRest", { count: unread })}
+          onPress={flow.resume}
+        />
+      ) : stop.reason !== "refused" ? (
         <Button
           disabled={batch.saving}
           kind="secondary"

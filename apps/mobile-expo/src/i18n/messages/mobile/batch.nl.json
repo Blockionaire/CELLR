@@ -5,7 +5,30 @@
   "intro": "Maak een foto van elk etiket, de een na de ander. Elke foto wordt op zijn beurt gelezen terwijl je de volgende maakt. Kijk daarna de foto's na die dat nodig hebben, bevestig ze, kijk waar elke fles heen gaat, en voeg ze allemaal tegelijk toe.",
   "allowance": "Een reeks bevat tot {limit} foto's. Etiketten lezen heeft per huishouden een limiet per uur: is die bereikt, dan pauzeert de reeks, blijven de wachtende foto's hier staan en ga je later verder.",
   "consentNote": "Voordat een foto wordt verstuurd, controleert {app} of je etiketten lezen hebt toegestaan.",
-  "closing": "Deze reeks staat alleen op deze iPhone. Je kunt dit scherm sluiten en later terugkomen. Sluit je {app} af, dan eindigt de reeks: foto's die nog niet zijn opgeslagen zijn weg, flessen die al zijn opgeslagen blijven in je kelder.",
+  "closing": "Deze reeks wordt versleuteld op deze iPhone bewaard, ook als je {app} afsluit. Open Bulk in de scanner om verder te gaan. Hij wordt verwijderd als je er 7 dagen niets mee doet, na hooguit 14 dagen, en als je uitlogt. Flessen die al zijn toegevoegd blijven in je kelder.",
+  "notKept": "Deze reeks kan niet op deze iPhone bewaard worden als je {app} afsluit: foto's die nog niet zijn toegevoegd zijn dan weg. Voeg ze toe voordat je afsluit.",
+  "kept": {
+    "title": "Verder met je reeks van {count, plural, one {# fles} other {# flessen}}?",
+    "body": "{count, plural, one {# foto staat} other {# foto's staan}} nog op deze iPhone en {count, plural, one {is} other {zijn}} nog niet toegevoegd. Wat gelezen is blijft gelezen, en niets kan twee keer worden toegevoegd.",
+    "open": "Verdergaan",
+    "delete": "Reeks verwijderen",
+    "notNow": "Niet nu",
+    "deleteTitle": "Deze reeks verwijderen?",
+    "deleteBody": "De foto's en wat eruit is gelezen worden van deze iPhone verwijderd. Flessen die al zijn toegevoegd blijven in je kelder.",
+    "keep": "Bewaren",
+    "read": "Oké",
+    "damaged": "{count, plural, one {# foto van deze reeks was} other {# foto's van deze reeks waren}} beschadigd en {count, plural, one {kon} other {konden}} niet worden geopend. Maak {count, plural, one {die} other {ze}} opnieuw.",
+    "elsewhereTitle": "Een reeks van een ander huishouden",
+    "elsewhereCount": "Op deze iPhone staat nog een reeks van {photos, plural, one {# foto} other {# foto's}} ({bottles, plural, one {# fles} other {# flessen}}).",
+    "elsewhereBody": "Die is begonnen in een ander huishouden en kan hier niet worden toegevoegd. Ga terug naar dat huishouden om ermee verder te gaan, of verwijder hem. Tot die tijd wordt een nieuwe reeks niet bewaard als je {app} afsluit.",
+    "newer": "Op deze iPhone staat een reeks die met een nieuwere versie van {app} is gemaakt. Werk {app} bij om ermee verder te gaan. Tot die tijd wordt een nieuwe reeks niet bewaard als je {app} afsluit.",
+    "gone": {
+      "old": "Je reeks die nog niet af was, was te oud en is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
+      "clock": "De klok van deze iPhone is teruggezet, dus {app} wist niet hoe oud je reeks was die nog niet af was. Hij is verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
+      "damaged": "Je reeks die nog niet af was, was beschadigd en kon niet worden geopend. Hij is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
+      "restored": "Op deze iPhone stond een reeks die nog niet af was, zonder de sleutel om hem te openen. Hij is verwijderd. Die sleutel verlaat nooit de iPhone waarop een reeks is gemaakt, dus een reservekopie kan een reeks niet naar een andere iPhone brengen. Flessen die al waren toegevoegd staan in je kelder."
+    }
+  },
   "choose": "Foto kiezen",
   "counter": "{count} van {limit} foto's",
   "preparing": "Je laatste foto wordt nog aan deze reeks toegevoegd. Een ogenblik.",
@@ -46,6 +69,7 @@
     "readAgainHint": "Stuurt deze foto nog een keer om te lezen; dat telt als nog een keer lezen",
     "checkAnswer": "Opnieuw om het antwoord vragen",
     "goOn": "Verder",
+    "readRest": "Lees de {count, plural, one {laatste foto} other {overige # foto's}}",
     "confirm": "Bevestigen",
     "confirmHint": "Deze fles klopt: hij wordt met de andere toegevoegd",
     "confirmNeeds": "Kies eerst de wijn en het jaar."
@@ -57,7 +81,9 @@
     "limitUntil": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan; je kunt na {time} verder.",
     "budget": "Etiketten lezen is even gepauzeerd. De wachtende foto's blijven hier staan; probeer het later opnieuw.",
     "refused": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Laat de foto's weg en scan ze een voor een.",
-    "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan."
+    "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan.",
+    "resumed": "{app} werd afgesloten voordat alle foto's waren gelezen. Er wordt niets verstuurd tot je op de knop tikt.",
+    "device": "Deze iPhone kon niet vastleggen dat een foto wordt gelezen, dus die is niet verstuurd. Misschien is hij vol: maak wat ruimte en ga dan verder."
   },
   "placeFree": "{count, plural, one {# vrije plek} other {# vrije plekken}}",
   "save": "{count, plural, one {# fles} other {# flessen}} toevoegen",

@@ -68,7 +68,7 @@ The interfaces a package plugs into:
   The query cache is in memory only and is already one of the session's cleaners. The cellar's list, places and opened
   wines are also kept in an encrypted file for a start without internet (`src/offline/`,
   [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. So has the store for a batch scan
-  (`src/scan/batch-keep.ts`, not used yet: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)). A package that keeps anything else
+  (`src/scan/batch-keep.ts`: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)). A package that keeps anything else
   (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
   wipes it.
 - **Without a connection nothing can be changed.** A button, row or bar button that changes something, or opens a page
@@ -199,8 +199,8 @@ server-only engines, anything from `apps/web` and `console` are refused.
   leaves no draft; copies made while a wipe ran are deleted and handed to nobody.
 - **Saved once.** The key is made with the draft, not with the attempt: every "Try saving again" sends the same one,
   also after another wine was picked (the server then answers what was added the first time, `replayedDifferent`).
-  Nothing is retried behind the person's back. The key lives in memory only, so an add that was interrupted by
-  closing the app is not resumed after the restart (register risk R-NAT-5).
+  Nothing is retried behind the person's back. Except in a batch scan, which keeps its keys, the key lives in memory
+  only, so an add that was interrupted by closing the app is not resumed after the restart (register risk R-NAT-5).
 - **Placement** is the plain `PATCH /api/v1/bottles/:id { action: "move" }`, not the Smart Cellar route
   `/smart-cellar/bottles/:id/move`: that one answers 404 unless the placement feature is switched on and 403 in
   production. Moving a bottle to where it already is answers it as it is, so tapping the spot again after a lost
@@ -680,10 +680,12 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **Whose batch.** One person and one household: a switch of either, a sign-out, a session that ends or a refusal of
   the person drops it with its photo files (`scan/scope.ts`, the wipe list, `auth/person-recovery.ts`), also while a
   reading or a save is on its way. Every request names the batch's household (`household`, R-NAT-7).
-- **Closing the app.** The batch lives in memory only. Closing the screen keeps it (the scanner offers to go on with
-  it); closing the app ends it: photos not added are gone, bottles already added stay in the cellar, and the screen
-  says so. A photo left on disk after the app was killed is deleted at the next start (`photoFiles.sweep()` in
-  `runtime.ts`, before the first screen), or by a wipe before that.
+- **Closing the app** does not end it (`scan/batch-kept.ts`, [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)): every
+  change goes to a sealed copy on the phone, and Bulk Scan asks at the next visit whether to go on with it. Opening it
+  sends no photo and adds no bottle. That no photo is read twice and no bottle added twice, wherever the app is closed,
+  is proved by `scan/batch-continues.test.ts`. When the phone cannot keep it (no room), the screen says so. A working
+  photo left on disk after the app was killed is deleted at the next start (`photoFiles.sweep()` in `runtime.ts`,
+  before the first screen), or by a wipe before that.
 
 ### Profile and account (WP8)
 
@@ -1328,7 +1330,7 @@ own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_session
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
 Also open: Dutch for the proof's own screens (sign-in and the cellar list are still English only), a retry of a sign-out the server never heard of (register risk
-R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
+R-NAT-4), resuming a single add interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
 
 ### Before a public release
 

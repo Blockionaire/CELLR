@@ -115,6 +115,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
+  "add/kept-batch.tsx": [
+    't("mobile.batch.kept.notNow")',
+    't("mobile.batch.kept.open")',
+    't("mobile.batch.kept.delete")',
+    't("mobile.batch.kept.read")',
+  ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
   "add/scan-review.tsx": [
     't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',
@@ -125,6 +131,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.single")',
     'bulk ? t("common.close") : leaveLabel(t, draft)',
     't("mobile.batch.continue", { count: open.length })',
+    't("mobile.batch.continue", { count: found.photos })',
     't("mobile.add.byHand")',
     't("mobile.add.camera.settings")',
     't("scan.tryAnother")',
@@ -332,6 +339,6 @@ describe("the shell", () => {
   });
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
-    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies)");
+    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept)");
   });
 });
