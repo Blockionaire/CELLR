@@ -21,6 +21,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
+import { spotNow, type Target } from "../places/fill-spot";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
 import { NewPlaceSheet } from "../places/new-place-sheet";
@@ -41,7 +42,7 @@ import { AddedDone } from "./done";
 import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
-import { originOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
+import { originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -68,7 +69,13 @@ type Step = "choose" | "new" | "details" | "where" | "done";
 /** What it was opened from, out of the answers of this person and household only. */
 function Opening({ scope }: { scope: AddScope }) {
   const client = useQueryClient();
-  const params = useLocalSearchParams<{ wish?: string; vintage?: string }>();
+  const params = useLocalSearchParams<{
+    wish?: string;
+    vintage?: string;
+    place?: string;
+    row?: string;
+    col?: string;
+  }>();
   // Read once: a wish leaves the list, and a wine's page is fetched again, as soon as its bottles are saved.
   const [origin] = useState<AddOrigin>(() => {
     const household = scope.householdId;
@@ -86,7 +93,7 @@ function Opening({ scope }: { scope: AddScope }) {
     });
   });
   if (origin.kind === "gone") return <WineGone waiting={scope.me.isPending} />;
-  return <AddByHand origin={origin} scope={scope} />;
+  return <AddByHand origin={origin} scope={scope} spot={spotOfAdd(params)} />;
 }
 
 /** Opened for a wine that is not held here any more. Which household is active may still be on its way. */
@@ -108,7 +115,16 @@ function WineGone({ waiting }: { waiting: boolean }) {
   );
 }
 
-function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
+function AddByHand({
+  scope,
+  origin,
+  spot,
+}: {
+  scope: AddScope;
+  origin: AddOrigin;
+  /** The empty spot of a place it was opened for. */
+  spot: Target | null;
+}) {
   const t = useText();
   const wish = origin.kind === "wish" ? origin.wish : null;
   const [start] = useState<AddStart>(() => startOf(origin));
@@ -136,6 +152,8 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
   /** A new place made on the way (NewPlaceSheet). Kept here: it outlives a step back, so none is made twice. */
   const [madeId, setMadeId] = useState<string | null>(null);
   const newPlace = useNewPlace(scope, ({ id }) => setMadeId(id), { again: true });
+  /** The spot this add is for: chosen already when it comes to where. Another wine, or a new place, is for elsewhere. */
+  const [forSpot, setForSpot] = useState(spot);
 
   // Leaving while a save may have gone through: asked first, so nobody adds the bottles twice without knowing.
   const risky = add.uncertain && add.saved === null;
@@ -167,6 +185,7 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
     setDetails(EMPTY_DETAILS);
     setProblem(null);
     setMadeId(null);
+    setForSpot(null);
     setStep("choose");
   };
 
@@ -209,6 +228,7 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
         <Where
           details={details}
           flow={flow}
+          forSpot={madeId === null ? forSpot : null}
           madeId={madeId}
           newPlace={newPlace}
           onBack={() => setStep("details")}
@@ -299,6 +319,7 @@ function Where({
   details,
   newPlace,
   madeId,
+  forSpot,
   onSaved,
   onBack,
   t,
@@ -309,6 +330,8 @@ function Where({
   newPlace: NewPlaceForm;
   /** The place that was just made from here: the picker turns to it. */
   madeId: string | null;
+  /** The spot this add was opened for: chosen at once when it is still free. */
+  forSpot: Target | null;
   onSaved: () => void;
   onBack: () => void;
   t: Translate;
@@ -329,6 +352,18 @@ function Where({
     setSeenMade(madeId);
     setMaking(false);
     setPlace(undefined);
+  }
+  const [wanted, setWanted] = useState(forSpot);
+  if (wanted && racks.data) {
+    // Adjusted while rendering, as above, once the places are there. Taken or gone by now: the person chooses.
+    setWanted(null);
+    const now = spotNow(racks.data, wanted);
+    if (now.kind === "free" && place === undefined)
+      setPlace({
+        locationId: wanted.unitId,
+        slot: { row: wanted.row, col: wanted.col },
+        label: now.unit.label,
+      });
   }
   const checked = checkDetails(details);
   const quantity = details.quantity;
@@ -379,7 +414,7 @@ function Where({
         onPick={(spot, label) =>
           setPlace({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label })
         }
-        turnTo={madeId}
+        turnTo={madeId ?? forSpot?.unitId ?? null}
         units={units}
       />
       {racks.data !== undefined ? (

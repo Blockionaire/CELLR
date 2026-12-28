@@ -13,8 +13,8 @@ export interface SpotListProps {
   t: Translate;
   /** A taken spot was tapped (the place's own screen: what to do with that bottle). Without it, taken is read only. */
   onTaken?: (cell: Cell) => void;
-  /** A free spot was tapped (the picker: put the bottle there). Without it, free spots are read as a short list. */
-  onFree?: (cell: Cell) => void;
+  /** A free spot was tapped (the picker: put the bottle there; the place's own screen: choose one for it). Without it, free spots are read as a short list. */
+  onFree?: ((cell: Cell) => void) | undefined;
   currentBottleId?: string | null;
   /** What tapping a free spot does, for VoiceOver. */
   freeHint?: string;

@@ -33,7 +33,7 @@ describe("a new place halfway through adding a bottle", () => {
   const add = readFileSync(join(__dirname, "..", "add", "add-screen.tsx"), "utf8");
   it("is made in a sheet over the add, never by leaving it, and the picker turns to it", () => {
     expect(add).toContain("<NewPlaceSheet");
-    expect(add).toContain("turnTo={madeId}");
+    expect(add).toContain("turnTo={madeId ?? forSpot?.unitId ?? null}");
   });
   it("keeps an attempt without an answer, and its name, when the person goes a step back", () => {
     // the form is the whole add's, above its steps; the step only shows it
