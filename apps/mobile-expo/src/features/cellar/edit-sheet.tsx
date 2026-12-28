@@ -2,6 +2,7 @@ import { countryName, WINE_COUNTRIES, type VintageDetail, type WineDetail } from
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
+import type { Translate } from "../add/copy";
 import { GrapesField } from "../add/fields";
 import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
@@ -14,8 +15,8 @@ import { Notice } from "../../ui/states";
 import { useErrorText, wordError } from "./parts";
 
 /**
- * EDIT THE WINE: its name, region, country, appellation and grapes, as the web's sheet has them (`PATCH /wines/:id`, for a
- * wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
+ * EDIT THE WINE: its name, region, country, appellation and grapes, as the web's sheet has them (`PATCH /wines/:id`,
+ * for a wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
  * domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); one bottle's year too
  * (vintage-sheet.tsx).
  */
@@ -31,7 +32,7 @@ export function EditSheet({
   /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
   onSaved: (message: string, kind?: "note") => void;
 }) {
-  const tAll = useTranslations();
+  const tAll = useTranslations() as unknown as Translate;
   const t = useTranslations("editWine");
   const tAdd = useTranslations("addBottle");
   const tVintage = useTranslations("vintage");

@@ -34,7 +34,7 @@ describe("the kind of wine a printed grape or appellation settles", () => {
     expect(hint({ grapes: ["Pinot Noir"], region: "Champagne" })).toBeNull();
     expect(hint({ grapes: ["Pinot Noir"], name: "Rosé" })).toBeNull();
     expect(hint({ grapes: ["Riesling"], name: "Beerenauslese" })).toBeNull();
-    expect(hint({ grapes: ["Sémillon"], appellation: "Sauternes" })).toBeNull();
+    expect(hint({ grapes: ["Sémillon"], region: "Sauternes" })).toBeNull();
     expect(hint({ grapes: ["Touriga Nacional"], name: "Vintage Port" })).toBeNull();
     expect(hint({ grapes: ["Grenache Gris"] })).toBeNull();
     expect(hint({ grapes: ["Pinot Grigio"], name: "Ramato" })).toBeNull();

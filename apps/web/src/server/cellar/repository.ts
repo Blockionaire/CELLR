@@ -1090,12 +1090,10 @@ export function createCellarRepository(
       // first what is new, then what is gone: cut off halfway, the wine has a grape too many and never none
       const added = grapes.filter((id) => !has.has(id));
       if (added.length > 0) {
-        const { error } = await db
-          .from("wine_grapes")
-          .upsert(
-            added.map((grape_id) => ({ wine_id: wineId, grape_id })),
-            { onConflict: "wine_id,grape_id", ignoreDuplicates: true },
-          );
+        const { error } = await db.from("wine_grapes").upsert(
+          added.map((grape_id) => ({ wine_id: wineId, grape_id })),
+          { onConflict: "wine_id,grape_id", ignoreDuplicates: true },
+        );
         if (error) throw mapDbError(error);
       }
       const gone = [...has].filter((id) => !grapes.includes(id));

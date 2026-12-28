@@ -336,10 +336,7 @@ export function ScanReview({
   /** A quiet line per field of a new wine: where it comes from, and only when that says something. */
   const draftSources = (origins: Record<NewWineField, FieldOrigin>) =>
     Object.fromEntries(
-      NEW_WINE_FIELDS.map((f) => [
-        f,
-        <SourceTag key={f} field={f} source={origins[f].source} />,
-      ]),
+      NEW_WINE_FIELDS.map((f) => [f, <SourceTag key={f} field={f} source={origins[f].source} />]),
     ) as Record<NewWineField, ReactNode>;
 
   const status =
