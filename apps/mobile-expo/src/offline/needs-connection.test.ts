@@ -347,6 +347,29 @@ describe("the offline line", () => {
     }
   });
 
+  it("stands once on a place, a new place and managing one, which lie over the tabs and their line", () => {
+    for (const [file, page] of [
+      ["place-screen", "Place"],
+      ["new-screen", "NewPlace"],
+      ["edit-screen", "EditPlace"],
+    ] as const) {
+      const source = read("features", "places", `${file}.tsx`);
+      expect(source, file).toMatch(new RegExp(`<UnderOfflineLine>\\s+<${page} `));
+      expect(source.match(/<UnderOfflineLine>/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/<OfflineBanner|lookOnly/);
+    }
+    // a refresh that failed is the same news a second time
+    expect(read("features", "places", "place-screen.tsx")).toContain(
+      "{racks.error && !offline ? <StaleNote",
+    );
+    // moving says it in the page itself, above its button, and has no second line
+    for (const file of ["move-screen.tsx", "move-many-screen.tsx"]) {
+      const source = read("features", "places", file);
+      expect(source.match(/mobile\.shell\.lookOnly/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/OfflineBanner|UnderOfflineLine/);
+    }
+  });
+
   it("has the page start below it", () => {
     const wine = read("features", "cellar", "wine-screen.tsx");
     expect(wine).toContain("{ paddingTop: topOf(insets.top, room),");

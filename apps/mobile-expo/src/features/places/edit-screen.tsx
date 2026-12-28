@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
 import { ListRow } from "../../ui/list-row";
+import { UnderOfflineLine } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
 import { Stepper } from "../../ui/stepper";
 import { Text } from "../../ui/text";
@@ -43,7 +44,11 @@ export function EditPlaceScreen() {
   const scope = usePlacesScope();
   const { id } = useLocalSearchParams<{ id: string }>();
   if (!scope || typeof id !== "string") return null;
-  return <EditPlace id={id} key={scope.key} scope={scope} />;
+  return (
+    <UnderOfflineLine>
+      <EditPlace id={id} key={scope.key} scope={scope} />
+    </UnderOfflineLine>
+  );
 }
 
 function EditPlace({ scope, id }: { scope: PlacesScope; id: string }) {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, type ReactNode } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { savedWhen } from "../offline/when";
@@ -61,7 +61,19 @@ export function OfflineBanner({ page }: { page?: number | undefined }) {
   );
 }
 
+/** A page over the tabs with a navigation bar of its own: the line stands right below that, and the page under it. */
+export function UnderOfflineLine({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.page}>
+      <OfflineBanner />
+      {children}
+    </View>
+  );
+}
+
 const useStyles = makeStyles(({ colors }) => ({
+  page: { flex: 1, backgroundColor: colors.canvas },
   banner: {
     flexDirection: "row",
     alignItems: "center",
