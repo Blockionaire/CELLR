@@ -740,10 +740,16 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   an added bottle moved off its spot since frees that spot. A spot taken meanwhile (409, the server's own "spot taken"
   message, which it gives only for a key it did not know) adds nothing and undoes the key: the next free spot of the
   same place is proposed and the next tap sends the same key; a photo that may have been added is then no longer
-  frozen. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
+  frozen. A place that somebody deleted (404, "We couldn't find that place.") or made smaller (422, "That spot
+  doesn't exist in this place.") is not "taken": nothing more is sent there (`placeGone`, `placesLeft`), also when the
+  places cannot be read again. The card says the place, or that spot of it, no longer exists, and the photo waits,
+  with everything read and filled in, until another place or no place is chosen; a photo the app itself had proposed
+  that place for shows its new proposal first and goes with the next press. The server can say this of a key that did
+  add its bottles (the place was emptied and deleted since), so for a photo that may have been added it is asked about
+  the key (`POST /bottles/lookup`): it shows as added, or its place can be changed. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
   server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
   its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
-  ready for **Try again** with the same body and key. A refusal a retry would only meet again (404, 422, a 409 but
+  ready for **Try again** with the same body and key. A refusal a retry would only meet again (another 404 or 422, a 409 but
   "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
   cannot be told; the photo is no longer counted as ready, and after a look in the cellar **Put this photo aside**
   (asked first) sets that photo alone aside: not added from this batch, and counted as put aside in the summary.
