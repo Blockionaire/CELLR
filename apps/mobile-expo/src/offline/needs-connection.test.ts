@@ -218,7 +218,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.onboarding.list.no")',
   ],
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
-  "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
+  "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', 't("placement.zonesTitle")'],
   "places/move-many-screen.tsx": ['t("common.back")'],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
   // taking back a change to the form, and keeping a place already made as it is: on the phone only
@@ -226,6 +226,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
   "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],
   "places/rack3d/rack-3d-view.tsx": ['t("smart3d.wineDetails")', 't("showcase.putBack")'],
+  "places/wont-fit.tsx": ["wineLine(bottle)"],
+  "places/zones-screen.tsx": ['t("common.back")', 't("builder.undo")'],
   "ratings/ratings-screen.tsx": [
     't("ratings.emptyAction")',
     't("ratings.toTaste")',

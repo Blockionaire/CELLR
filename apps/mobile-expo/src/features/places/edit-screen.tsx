@@ -1,9 +1,8 @@
-import type { PlacedBottle, RackUnit } from "@cellr/domain";
+import type { RackUnit } from "@cellr/domain";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { AccessibilityInfo, Alert, View } from "react-native";
 import { deletePlace, updatePlace } from "../../api/places";
-import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
@@ -14,22 +13,30 @@ import { Stepper } from "../../ui/stepper";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { problemText, type Translate } from "./copy";
+import { problemText } from "./copy";
 import { KindPicker, NameField } from "./form";
-import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
+import {
+  usePlacesScope,
+  usePlaceWrite,
+  useRacks,
+  useSmartPlaces,
+  useText,
+  type PlacesScope,
+} from "./hooks";
 import {
   checkPlaceEdit,
   followPlace,
   holdsBottles,
   MAX_POSITIONS,
   MAX_SHELVES,
-  wineLine,
   type PlaceEdit,
   type PlaceField,
   type PlaceForm,
 } from "./model";
 import { LoadFailed, WriteFailed } from "./states";
+import { WontFit } from "./wont-fit";
 import { alreadyDeleted, placeIsStale, shownAsBottles } from "./writes";
+import { editOf } from "./zones-edit";
 
 /**
  * MANAGE A PLACE, as the web's "Manage place": its name, its kind and its size, or delete it. Changing it is open to
@@ -39,6 +46,9 @@ import { alreadyDeleted, placeIsStale, shownAsBottles } from "./writes";
  * the server refuses the rest in its own words. Deleting is the server's to allow: only an empty place, only by the household's
  * owner. A place with bottles in it says so before anything is sent; a refusal for anything else (not the owner) is
  * shown in the server's words, translated.
+ *
+ * A wine fridge's temperature zones are one screen further (zones-screen.tsx), and with them its shelves: zones split
+ * the shelves, so the server refuses a new number of shelves without new zones, and here that stepper is off.
  */
 export function EditPlaceScreen() {
   const scope = usePlacesScope();
@@ -104,6 +114,9 @@ function Form({
   const racks = useRacks(scope);
   const change = usePlaceWrite(scope);
   const remove = usePlaceWrite(scope);
+  const smart = useSmartPlaces(scope);
+  const fridge = editOf(smart.data?.find((v) => v.id === unit.id));
+  const zoned = fridge !== null && fridge.base.design.zones.length > 0;
   const [edit, setEdit] = useState<PlaceEdit>(() => {
     const { id, label, kind, rows, cols } = unit;
     return { base: { id, label, kind, rows, cols }, form: { label, kind, rows, cols } };
@@ -189,12 +202,17 @@ function Form({
       />
       <KindPicker disabled={busy} onChange={(kind) => set({ kind })} t={t} value={form.kind} />
       <Stepper
-        disabled={busy}
+        disabled={busy || zoned}
         label={t("newPlace.shelvesLabel")}
         max={MAX_SHELVES}
         onChange={(rows) => set({ rows })}
         value={form.rows}
       />
+      {zoned ? (
+        <Text tone="ink2" variant="small">
+          {t("mobile.places.zones.shelvesThere", { zones: t("placement.zonesTitle") })}
+        </Text>
+      ) : null}
       <Stepper
         disabled={busy}
         label={t("newPlace.positionsLabel")}
@@ -226,6 +244,18 @@ function Form({
         onPress={() => void save()}
       />
 
+      {fridge ? (
+        <Card>
+          <ListRow
+            accessibilityHint={t("mobile.places.zones.hint")}
+            icon="thermometer.medium"
+            onPress={() => router.push({ pathname: "/places/zones", params: { id: unit.id } })}
+            subtitle={t("mobile.places.zones.now", { count: fridge.base.design.zones.length })}
+            title={t("placement.zonesTitle")}
+          />
+        </Card>
+      ) : null}
+
       <View style={styles.danger}>
         <Text accessibilityRole="header" variant="title">
           {t("racks.delete")}
@@ -250,43 +280,6 @@ function Form({
         />
       </View>
     </Screen>
-  );
-}
-
-/** The rows shown at once; the rest is a number until those are moved. */
-const SHOWN = 8;
-
-/** The bottles that stand in the part that would go, each a tap away from another spot. Asked, never done for them. */
-function WontFit({ bottles, t }: { bottles: readonly PlacedBottle[]; t: Translate }) {
-  const router = useRouter();
-  const count = bottles.length;
-  const title = t("mobile.places.edit.wontFitTitle", { count });
-  useAnnounce(title);
-  return (
-    <Card>
-      <Text accessibilityRole="header" variant="title">
-        {title}
-      </Text>
-      <Text tone="ink2" variant="small">
-        {t("mobile.places.edit.wontFitBody", { count })}
-      </Text>
-      {bottles.slice(0, SHOWN).map((bottle) => (
-        <ListRow
-          accessibilityHint={t("mobile.places.edit.wontFitHint")}
-          key={bottle.bottleId}
-          onPress={() =>
-            router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
-          }
-          subtitle={t("vintage.spot", { row: bottle.row!, col: bottle.col! })}
-          title={wineLine(bottle)}
-        />
-      ))}
-      {count > SHOWN ? (
-        <Text tone="ink2" variant="small">
-          {t("mobile.places.edit.wontFitMore", { count: count - SHOWN })}
-        </Text>
-      ) : null}
-    </Card>
   );
 }
 
