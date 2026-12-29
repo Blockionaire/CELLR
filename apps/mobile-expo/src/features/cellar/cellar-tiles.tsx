@@ -26,7 +26,7 @@ export const TILES = [
   {
     to: "/insights",
     icon: "chart.bar",
-    title: "insightsEntry.title",
+    title: "insightsPage.title",
     about: "mobile.mine.insights.row",
   },
 ] as const satisfies readonly {
@@ -36,9 +36,13 @@ export const TILES = [
   about: string;
 }[];
 
+/** The longest name needs about four fifths of its size on a 375-point phone just before the tiles go under each other. */
+const ONE_LINE = { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.8 } as const;
+
 /**
  * A row of three tiles at the top of the Cellar: the wishlist, my taste and Insights, which are also in Profile. Side by
- * side and equally wide; at the largest text sizes under each other, so that no name is squeezed or cut off.
+ * side and equally wide, each name on one line: on a narrow phone with larger text it shrinks a little rather than
+ * break inside a word ("Verlanglijst"). At the largest text sizes under each other, with nothing shrunk or cut off.
  */
 export function CellarTiles() {
   const styles = useStyles();
@@ -61,7 +65,12 @@ export function CellarTiles() {
           <View style={styles.round}>
             <Icon color="accentFg" name={icon} size={18} />
           </View>
-          <Text style={stacked ? styles.name : styles.center} variant="small" weight="semibold">
+          <Text
+            {...(stacked ? null : ONE_LINE)}
+            style={stacked ? styles.name : styles.center}
+            variant="small"
+            weight="semibold"
+          >
             {t(title)}
           </Text>
         </Press>

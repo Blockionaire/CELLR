@@ -79,7 +79,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("profile.yourHouseholds")',
     't("wishlist.title")',
     't("ratings.title")',
-    't("taste.title")',
+    't("mobile.cellar.tiles.taste")',
     't("insightsPage.title")',
     't("profile.languageLabel")',
     't("mobile.profile.security")',

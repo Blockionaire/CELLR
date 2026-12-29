@@ -1271,10 +1271,6 @@
     "valueAuctionOffer": "Prijs op één veiling: {price}.",
     "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."
   },
-  "insightsEntry": {
-    "title": "Inzichten",
-    "cta": "Bekijk inzichten"
-  },
   "insightsPage": {
     "title": "Inzichten",
     "subtitle": "Je kelder in cijfers, berekend uit wat je al bijhoudt.",

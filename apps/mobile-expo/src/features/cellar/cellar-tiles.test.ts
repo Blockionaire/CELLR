@@ -43,6 +43,24 @@ describe("the tiles at the top of the Cellar", () => {
     }
   });
 
+  it("are called what the page they open is called", () => {
+    const layout = readFileSync(join(__dirname, "../../app/_layout.tsx"), "utf8");
+    const pages = all("to").map((to) => {
+      const page = layout.split(/<Stack\.Screen\s/).find((s) => {
+        const name = /^\s*name="([^"]+)"/.exec(s)?.[1];
+        return name === to.slice(1) || name === `${to.slice(1)}/index`;
+      });
+      const [, scope, key] = /title: (web|t)\("([^"]+)"\)/.exec(page ?? "") ?? [];
+      return scope === "t" ? `mobile.${key}` : key;
+    });
+    expect(all("title")).toEqual(pages);
+  });
+
+  it("keep each name on one line while side by side: it shrinks a little, never breaks inside a word", () => {
+    expect(tiles).toContain("{...(stacked ? null : ONE_LINE)}");
+    expect(tiles).toMatch(/numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0\.8/);
+  });
+
   it("are also there while the cellar is still empty: a wishlist can come first", () => {
     const screen = source("cellar-screen.tsx");
     expect(screen.split("<CellarTiles />")).toHaveLength(3);

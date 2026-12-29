@@ -212,7 +212,7 @@ function Navigation({
             <Stack.Screen name="ratings" options={{ ...overTabs, title: web("ratings.title") }} />
             <Stack.Screen
               name="taste-profile"
-              options={{ ...overTabs, title: web("taste.title") }}
+              options={{ ...overTabs, title: t("cellar.tiles.taste") }}
             />
             <Stack.Screen
               name="insights"
