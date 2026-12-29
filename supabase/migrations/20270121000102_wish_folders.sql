@@ -15,8 +15,10 @@ set local lock_timeout = '5s';
 create table public.wish_folders (
   id           uuid primary key default gen_random_uuid(),
   household_id uuid not null references public.households on delete cascade,
-  -- one line, as typed but without spaces around it
-  name         text not null check (char_length(name) between 1 and 60 and name = btrim(name) and name !~ '[[:cntrl:]]'),
+  -- One line, as typed but without spaces around it. Two checks, not one: "between … and …" beside another "and" is
+  -- re-parsed flat after a dump, which a restore rehearsal flags (as in 0052).
+  name         text not null check (char_length(name) between 1 and 60)
+                             check (name = btrim(name) and name !~ '[[:cntrl:]]'),
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   -- what a wish refers to: the folder and its household together, so a wish is never in another household's folder
