@@ -10,7 +10,63 @@
     "earlier": "Een eerdere poging is toch gelukt: {wine} ({vintage}) staat op je verlanglijst.",
     "already": "Er staat al een wens voor {wine} ({vintage}) op je verlanglijst.",
     "earlierNote": "Er is deze keer niets bewaard. Voeg het alleen toe als je deze wens ook wilt; de andere wijzig je op je verlanglijst.",
-    "boughtHint": "Zet {wine} in je kelder en haalt hem van de verlanglijst"
+    "boughtHint": "Zet {wine} in je kelder en vraagt daarna of hij op de verlanglijst blijft",
+    "searchLabel": "Zoek op je verlanglijst",
+    "searchPlaceholder": "Wijn, land, jaar of notitie",
+    "arrange": "Sorteren en groeperen",
+    "arranged": "Sorteren en groeperen, {count} actief",
+    "sort": {
+      "priceLow": "Maximumprijs, laagste eerst",
+      "priceHigh": "Maximumprijs, hoogste eerst"
+    },
+    "groupBy": "Groeperen op",
+    "group": {
+      "none": "Geen groepen",
+      "type": "Soort wijn",
+      "country": "Land",
+      "region": "Streek",
+      "price": "Maximumprijs",
+      "cellar": "Al in de kelder of niet"
+    },
+    "unknown": {
+      "country": "Land niet bekend",
+      "region": "Streek niet bekend",
+      "price": "Geen maximumprijs"
+    },
+    "have": "Heb je al in je kelder",
+    "haveNot": "Nog niet in je kelder",
+    "noMatch": "Niets op je verlanglijst past hierbij.",
+    "noMatchBody": "Probeer een ander woord, of minder woorden.",
+    "clearSearch": "Zoekopdracht wissen",
+    "openHint": "Opent de wijn",
+    "addedBy": "Toegevoegd door {name}",
+    "addedByYou": "Toegevoegd door jou",
+    "addedBySomeone": "Toegevoegd door iemand in je huishouden",
+    "card": {
+      "loading": "De wijn openen…",
+      "failed": "Deze wens kon niet worden geladen",
+      "more": "De rest van deze wijn ophalen…",
+      "moreFailed": "De rest van deze wijn kon niet worden geladen.",
+      "added": "Toegevoegd",
+      "you": "Jij",
+      "someone": "Iemand in je huishouden",
+      "inCellar": "In je kelder",
+      "writtenFor": "Geschreven over de {year}.",
+      "gone": "Deze wijn staat niet meer op je verlanglijst",
+      "goneBody": "Hij is gekocht of van de lijst gehaald.",
+      "removedBody": "Toch niet? Zet hem met één tik terug.",
+      "also": "Ook op je verlanglijst"
+    },
+    "again": "Wil ik nog eens",
+    "againHint": "Zet deze wijn op je verlanglijst",
+    "after": {
+      "title": "Deze wijn staat op je verlanglijst",
+      "question": "Eraf halen, of laten staan voor de volgende keer?",
+      "takeOff": "Haal eraf",
+      "keep": "Laat staan",
+      "kept": "Hij blijft op je verlanglijst staan.",
+      "unsure": "Hij is misschien al van je verlanglijst af. “Laat staan” kijkt eerst op je lijst."
+    }
   },
   "ratings": {
     "loading": "Je beoordelingen openen…",
@@ -20,7 +76,21 @@
   },
   "taste": {
     "loading": "Je smaakprofiel openen…",
-    "failed": "Je smaakprofiel kon niet worden geladen"
+    "failed": "Je smaakprofiel kon niet worden geladen",
+    "inCellar": "In je kelder, naar jouw smaak",
+    "inCellarNote": "Flessen die passen bij wat je hoog beoordeelde, eerst wat je nu kunt openen.",
+    "openHint": "Opent de wijn",
+    "reason": "{name}: {stars}★ van jou, over {count, plural, one {# wijn} other {# wijnen}}",
+    "suits": "Past bij je smaak",
+    "standsOut": "Wat opvalt",
+    "producers": "Favoriete producenten",
+    "nearly": "Bijna een favoriet",
+    "nearlyLine": "{name}: je beoordeelde {count, plural, one {# wijn} other {# wijnen}} hoog. Nog één die je lekker vindt en het is een favoriet.",
+    "bestValue": "Beste prijs voor jouw smaak",
+    "bestValueNote": "De wijnen die je 4 sterren of meer gaf en die per fles het minst kostten, naar wat ervoor is betaald.",
+    "show": "Toon in mijn kelder",
+    "partFailed": "Een deel van deze pagina kon niet worden geladen.",
+    "starsWord": "sterren"
   },
   "insights": {
     "row": "Je kelder in cijfers",

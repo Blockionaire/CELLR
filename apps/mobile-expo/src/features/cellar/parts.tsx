@@ -654,13 +654,17 @@ export function StarsInput({
 
 // ---- Sections, facts, notices, fields ---------------------------------------------------------------
 
-/** Label and value rows ("Region · Bordeaux"), read as one by VoiceOver. */
-export function Facts({ rows }: { rows: readonly (readonly [string, string])[] }) {
+/** Label and value rows ("Region · Bordeaux"), read as one by VoiceOver; a third text is read instead of the value. */
+export function Facts({
+  rows,
+}: {
+  rows: readonly (readonly [label: string, value: string, spoken?: string])[];
+}) {
   const styles = useStyles();
   return (
     <View>
-      {rows.map(([label, value]) => (
-        <View accessibilityLabel={`${label}: ${value}`} accessible key={label} style={styles.fact}>
+      {rows.map(([label, value, spoken = value]) => (
+        <View accessibilityLabel={`${label}: ${spoken}`} accessible key={label} style={styles.fact}>
           <Text style={styles.fill} tone="ink2" variant="small">
             {label}
           </Text>

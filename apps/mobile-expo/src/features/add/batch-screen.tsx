@@ -79,6 +79,7 @@ import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
+import { WishesAfterAdd } from "../wishlist/wishes-after-add";
 import { PART, partOf, partsOf, type Part } from "./batch-parts";
 import {
   addErrorText,
@@ -328,6 +329,14 @@ export function BatchList({
           kind="danger"
           label={t("mobile.batch.end")}
           onPress={onEnd}
+        />
+      ) : null}
+      {/* under every button: it comes once the list is read, and may not move what a finger is on its way to */}
+      {done ? (
+        <WishesAfterAdd
+          saved={batch.items.flatMap((i) => (i.saved ? [i.saved] : []))}
+          scope={scope}
+          t={t}
         />
       ) : null}
     </View>

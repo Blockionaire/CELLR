@@ -3,6 +3,7 @@ import {
   UpdateWishSchema,
   type AddWish,
   type UpdateWish,
+  type WishCardView,
   type WishlistItem,
   type WishlistView,
 } from "@cellr/domain";
@@ -27,6 +28,14 @@ export const fetchWishlist = (
   options?: RequestOptions,
 ): Promise<WishlistView> =>
   api.get<WishlistView>("/wishlist", signal ? { ...options, signal } : options);
+
+/** `GET /wishlist/:id`: one wish with everything already known about its wine. It only reads: no AI, nothing is spent. */
+export const fetchWish = (
+  api: ApiClient,
+  wishId: string,
+  signal?: AbortSignal,
+): Promise<WishCardView> =>
+  api.get<WishCardView>(`/wishlist/${at(wishId)}`, signal ? { signal } : undefined);
 
 /** `POST /wishlist { wineId, year, note, maxPriceCents }`. */
 export const addWish = async (

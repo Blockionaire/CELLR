@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import {
   APP_URL,
   apiClient,
@@ -21,16 +22,11 @@ import {
  */
 test.skip(({ isMobile }) => isMobile, "the admin portal is desktop-first: the desktop project");
 
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 const DESKTOP = { width: 1440, height: 900 };
 const NARROW = { width: 820, height: 1000 };
 
 async function asAdmin(browser: Browser, theme: "dark" | "light" = "dark", viewport = DESKTOP) {
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext({ viewport, colorScheme: theme });
   await context.addCookies([{ name: "theme", value: theme, url: APP_URL }]);
   const admin = await context.newPage();

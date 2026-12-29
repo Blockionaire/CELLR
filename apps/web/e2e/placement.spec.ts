@@ -3,6 +3,7 @@ import {
   APP_URL,
   FEATURES_URL,
   PREVIEW_URL,
+  STACK,
   apiClient,
   arrive,
   audit,
@@ -246,7 +247,7 @@ test.describe("the API (preview, real database)", () => {
   }) => {
     const { token, rack, loose } = await household(page, request, "pdirect");
     const patch = (data: object) =>
-      fetch(`http://localhost:54321/rest/v1/bottles?id=eq.${loose[0]}`, {
+      fetch(`${STACK}/rest/v1/bottles?id=eq.${loose[0]}`, {
         method: "PATCH",
         headers: {
           apikey: "sb_publishable_localstack_0000000000",
@@ -403,7 +404,7 @@ test.describe("the API (preview, real database)", () => {
       ).status(),
     ).toBe(404);
     // swap_bottles_v2 straight through PostgREST requires the server, nothing moves
-    const rpc = await fetch("http://localhost:54321/rest/v1/rpc/swap_bottles_v2", {
+    const rpc = await fetch(`${STACK}/rest/v1/rpc/swap_bottles_v2`, {
       method: "POST",
       headers: {
         apikey: "sb_publishable_localstack_0000000000",

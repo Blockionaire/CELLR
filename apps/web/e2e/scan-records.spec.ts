@@ -7,11 +7,13 @@ import {
   chooseFile,
   FEATURES_URL,
   makeJpeg,
+  settled,
   sql,
   stamp,
   STACK,
 } from "./helpers";
 import { uniqueSize } from "./photo-size";
+import { addFromReview } from "./scan-helpers";
 
 /**
  * Sprint 004C: the whole chain for a wine nobody in CELLR has added yet, but which a source shown to people knows.
@@ -468,6 +470,11 @@ test.describe("scan → an external record → a wine of your own, with where it
     await expect(page.getByTestId("record-suggestion-endorsement")).toHaveText(
       `${ext.providerName} is niet verbonden aan CELLR en onderschrijft CELLR niet.`,
     );
+    // StageIn fades the wrapper around the review. The suggestions can already be
+    // visible while their parent's opacity still changes their measured contrast.
+    const review = page.getByTestId("scan-review");
+    await expect(review.locator("..")).toHaveCSS("opacity", "1");
+    await settled(review);
     expect(await audit(page)).toEqual([]);
     await page.screenshot({
       path: `test-results/shots/004c-scan-record-nl-${test.info().project.name}.png`,
@@ -500,7 +507,7 @@ test.describe("scan → an external record → a wine of your own, with where it
     await expect(page.getByLabel("Producent")).toHaveValue(ext.producer);
 
     // tried again: one wine and one origin, however often it was tried
-    await page.getByRole("button", { name: "1 fles toevoegen" }).click();
+    await addFromReview(page.getByRole("button", { name: "1 fles toevoegen" }));
     await expect(
       page.getByRole("heading", { level: 1, name: "Toegevoegd aan je kelder." }),
     ).toBeVisible();

@@ -27,7 +27,8 @@ PARENT=$PPID
 WATCHDOG_PID=$!
 
 bash "$ROOT/scripts/local-stack/fetch-postgrest.sh"
-start_temp_cluster 54997
+pg_port=${LOCAL_STACK_PG_PORT:-54997}
+start_temp_cluster "$pg_port"
 # STACK_MIGRATIONS_BEFORE=<version>: a database that stopped before that migration (e.g. 20261120000043 for one
 # without the Smart Cellar steps), to see how the app behaves on a database that is behind. Unset: all of them.
 SCHEMA_ROOT="$ROOT"
@@ -46,7 +47,7 @@ apply_schema "$SCHEMA_ROOT"
 "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/scripts/local-stack/postgrest-setup.sql"
 
 export PGURL="$PGURL"
-export AUTHENTICATOR_URL="postgresql://authenticator@127.0.0.1:54997/postgres?sslmode=disable"
+export AUTHENTICATOR_URL="postgresql://authenticator@127.0.0.1:$pg_port/postgres?sslmode=disable"
 node "$ROOT/scripts/local-stack/up.mjs" &
 NODE_PID=$!
 wait "$NODE_PID"

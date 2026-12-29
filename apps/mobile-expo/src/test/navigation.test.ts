@@ -173,6 +173,29 @@ describe("the wishlist, opened from a scan", () => {
   });
 });
 
+describe("a wish's full card", () => {
+  const WISH = { pathname: "/wishlist/[id]", params: { id: "wish-1" } };
+
+  it("lies over the wishlist, and the wine in the cellar over that: back goes the same way", () => {
+    const r = realRouter();
+    r.navigate("/profile");
+    r.push("/wishlist");
+    r.push(WISH);
+    expect(r.at()).toBe("wishlist/[id]");
+    r.push(WINE);
+    r.back();
+    expect(r.at()).toBe("wishlist/[id]");
+    r.back();
+    expect(r.at()).toBe("wishlist/index");
+  });
+
+  it("is not taken for the page that adds a wish", () => {
+    const r = realRouter();
+    r.push("/wishlist/add");
+    expect(r.at()).toBe("wishlist/add");
+  });
+});
+
 describe("the other screens that lead to a place", () => {
   it("come back to where they were: the cellar's racks and 3D, the Places tab", () => {
     for (const next of [MOVE, PLACE, "/places/new"]) {

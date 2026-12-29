@@ -13,6 +13,7 @@ import {
   sql,
 } from "./helpers";
 import {
+  addFromReview,
   choosePhotos,
   expectBulkReachable,
   modelCalls,
@@ -1523,7 +1524,9 @@ test.describe("Bulk Scan under the Premium policy", () => {
       buffer: await makeJpeg(page, size),
     });
     await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible();
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }),
+    );
     await expect(page.getByText(/1 bottle of Château Margaux Pavillon Rouge 2015/)).toBeVisible();
     expect(await bottleCount(householdId)).toBe(1);
     const viaApi = await request.post("/api/v1/scans", {

@@ -1,7 +1,9 @@
 import "server-only";
 import {
+  bestValue,
   buildTasteProfile,
   DomainError,
+  MIN_PRICED_WINES,
   NO_PREFERENCES,
   type InsightOutput,
   type SaveTastePreferences,
@@ -9,9 +11,11 @@ import {
   type TasteProfileView,
   type TasteTasting,
   tasteExampleVintageIds,
+  wellRated,
   withExampleAvailability,
 } from "@cellr/domain";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import { logError } from "@/server/log";
 import type { TasteRepository, TasteRow } from "./types";
 
 /** An AI profile counts for structure only when it is not a bare style estimate and not low confidence. */
@@ -56,11 +60,12 @@ export function createTasteService({
   /** My own tastings in the active household (with what is reliably known about their wines), and my answers. */
   async function load(): Promise<{
     householdId: string;
+    currency: string;
     tastings: TasteTasting[];
     preferences: TastePreferences;
     ready: TasteProfileView["ready"];
   }> {
-    const { id } = await household();
+    const { id, currency } = await household();
     const [rows, preferences] = await Promise.all([
       repo.listMyTastings(id, userId),
       repo.getPreferences(userId),
@@ -74,6 +79,7 @@ export function createTasteService({
         : new Map();
     return {
       householdId: id,
+      currency,
       tastings: toTasteTastings(rows ?? [], insights),
       preferences: preferences ?? NO_PREFERENCES,
       ready: { tastings: rows !== null, preferences: preferences !== null },
@@ -92,8 +98,22 @@ export function createTasteService({
 
     /** My taste profile: worked out on the server; only the aggregates (and a few example wines) leave it. */
     async profile(): Promise<TasteProfileView> {
-      const { householdId: id, tastings, preferences, ready } = await load();
-      const view = buildTasteProfile(tastings, preferences, ready);
+      const { householdId: id, currency, tastings, preferences, ready } = await load();
+      // Fewer well-rated vintages than wines a comparison needs: no prices are read. The best value is an extra: when
+      // they cannot be read there is none, and the profile stands.
+      const rated = wellRated(tastings);
+      const paid =
+        rated.length >= MIN_PRICED_WINES
+          ? await repo.listPaid(id, rated, currency).catch((error: unknown) => {
+              logError("taste_prices_unavailable", error);
+              return new Map<string, number>();
+            })
+          : new Map<string, number>();
+      const view: TasteProfileView = {
+        ...buildTasteProfile(tastings, preferences, ready),
+        bestValue: bestValue(tastings, paid),
+        currency,
+      };
       // Archived wines still count above; only the few example wines are checked, in one bounded lookup, so
       // none of them links to a page that no longer opens.
       const examples = tasteExampleVintageIds(view);

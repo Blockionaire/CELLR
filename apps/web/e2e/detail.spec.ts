@@ -310,6 +310,8 @@ test.describe("editing", () => {
     await dialog.getByLabel("Bought at").fill("Wijnhandel Test");
     await page.screenshot({ path: shot(`edit-sheet-${project()}`) });
     await dialog.getByRole("button", { name: "Save changes" }).click();
+    // The edit sheet closes once both the wine and the purchase have been saved.
+    await dialog.waitFor({ state: "hidden" });
 
     await expect(page.getByText("Saved.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Chablis Grand Cru" })).toBeVisible();

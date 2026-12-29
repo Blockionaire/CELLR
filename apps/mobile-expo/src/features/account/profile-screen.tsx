@@ -161,7 +161,7 @@ function Profile({ scope }: { scope: AccountScope }) {
           icon="slider.horizontal.3"
           onPress={() => router.push("/taste-profile")}
           subtitle={t("taste.entryBody")}
-          title={t("taste.title")}
+          title={t("mobile.cellar.tiles.taste")}
         />
         <ListRow
           icon="chart.bar"

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { apiClient, arrive, signIn, sql, stamp } from "./helpers";
 
 /**
@@ -7,9 +8,6 @@ import { apiClient, arrive, signIn, sql, stamp } from "./helpers";
  * library), so the bottle is not lost in empty space.
  */
 test.skip(({ isMobile }) => !isMobile, "the phone");
-
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 /** A 1200×1600 transparent PNG with a slim bottle in the middle: about a sixth of the width, half the height. */
 async function paddedBottle(page: Page) {
@@ -51,10 +49,7 @@ test("a 2D bottle picture with a wide transparent border fills its frame in the 
     201,
   );
 
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const admin = await context.newPage();
   await signIn(admin, ADMIN_EMAIL);

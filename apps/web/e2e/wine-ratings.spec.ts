@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { apiClient, arrive, audit, FEATURES_URL, signIn, sql, stamp } from "./helpers";
 
 /**
@@ -10,10 +11,6 @@ import { apiClient, arrive, audit, FEATURES_URL, signIn, sql, stamp } from "./he
 test.use({ baseURL: FEATURES_URL });
 
 const shot = (name: string) => `test-results/wine-ratings/${name}.png`;
-
-/** The admin the test server is started with (playwright.config.ts → CELLR_ADMIN_USER_IDS; e2e/feedback.spec.ts). */
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 async function publicSourceWithRatings(m: string) {
   const provider = `e2e_rt_${m}`.toLowerCase().slice(0, 30);
@@ -359,18 +356,14 @@ test.describe("ratings on the wine page and the catalogue page", () => {
     await other.close();
 
     if (isMobile) {
-      // the admin dashboard is desktop-first, and one admin account cannot sign in from two projects at once (its
-      // codes are single-use): the phone project moderates through the same audited function
+      // The admin dashboard is desktop-first. The phone project uses the same audited function.
       await sql(
         "select public.admin_moderate_community_review($1, 'hide', 'e2e: about another wine', 'e2e')",
         [review!.id],
       );
     } else {
       // R9: the admin's queue shows it with the wine it is about; light and dark pass the accessibility check
-      await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-        ADMIN_ID,
-        ADMIN_EMAIL,
-      ]);
+      await ensureAdmin();
       const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const admin = await adminContext.newPage();
       await signIn(admin, ADMIN_EMAIL);

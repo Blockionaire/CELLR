@@ -10,6 +10,8 @@ import { useConnected } from "./use-connection";
 export interface ListRowProps {
   title: string;
   subtitle?: string;
+  /** The subtitle as VoiceOver should read it, where a sign in it would be read wrong. */
+  spoken?: string;
   /** A value on the right ("12 bottles"). */
   value?: string;
   icon?: IconProps["name"];
@@ -28,6 +30,7 @@ export interface ListRowProps {
 export function ListRow({
   title,
   subtitle,
+  spoken,
   value,
   icon,
   onPress,
@@ -44,7 +47,7 @@ export function ListRow({
     onPress: () => onPress?.(),
   });
   const under = reason ?? subtitle;
-  const label = [title, under, value].filter(Boolean).join(", ");
+  const label = [title, reason ?? spoken ?? subtitle, value].filter(Boolean).join(", ");
   const end = value ? (
     <Text tone="ink2" variant="small">
       {value}
