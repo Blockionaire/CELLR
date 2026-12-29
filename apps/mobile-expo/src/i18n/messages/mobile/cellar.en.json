@@ -171,5 +171,8 @@
     "moveOpen": "We couldn't hear back about {count, plural, one {one bottle} other {# bottles}}: {count, plural, one {it} other {they}} may be in {count, plural, one {its} other {their}} new place already.",
     "lookAgain": "Look again",
     "notMoved": "We just looked: {count, plural, one {the bottle was} other {# bottles were}} not in the new place."
+  },
+  "tiles": {
+    "taste": "My taste"
   }
 }

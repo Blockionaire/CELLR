@@ -40,6 +40,7 @@ import { ADD_ROOM, ADD_TOP } from "./add-ways";
 import { UnderPlus, WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
+import { CellarTiles } from "./cellar-tiles";
 import { FilterSheet } from "./filter-sheet";
 import { looked } from "./last-look";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
@@ -79,7 +80,6 @@ import {
   type CellarView,
   type PagePart,
 } from "./grid";
-import { InsightsStrip } from "./insights-strip";
 import { SearchBar } from "./search-bar";
 import { SwipeFavorite } from "./swipe-favorite";
 import { hintFor, WORDS_AFTER } from "./swipe-hint";
@@ -99,7 +99,7 @@ const ARRIVED_MS = 1000;
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
  * the domain's rules (list.ts), as the web's cellar does. One list draws the whole page, as the web scrolls it: the
- * title, the way into Insights and the switch go up, the search sticks and frosts, and the wines go under it; they
+ * title, the tiles (wishlist, my taste, Insights) and the switch go up, the search sticks and frosts, and the wines go under it; they
  * rise in at first and glide to their new places after (grid.ts, glide.tsx). Pull down to refresh. The search, the
  * filters and the order live in this screen's state, under the person and the household (`scope`): a household switch
  * or a sign-out takes them away with everything else.
@@ -256,7 +256,6 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
     (vintageId: string) => router.push(`/wine/${encodeURIComponent(vintageId)}`),
     [router],
   );
-  const openInsights = useCallback(() => router.push("/insights"), [router]);
 
   // The heart on a card or row, through the wine page's own write (useWrite): shown as asked at once, the cellar
   // read again before it answers; a failure puts the heart back and says why above the list, with a way to try
@@ -442,6 +441,9 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <ScrollView contentContainerStyle={styles.emptyPage} refreshControl={refreshControl}>
           {header}
+          <View style={styles.top}>
+            <CellarTiles />
+          </View>
           <EmptyState
             action={
               <>
@@ -547,13 +549,13 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
     <View collapsable={false} onLayout={(e) => setRest(e.nativeEvent.layout.height)} ref={start}>
       {header}
       <View style={styles.top}>
-        <InsightsStrip
-          onOpen={openInsights}
-          summary={t("summary", {
+        <Text tone="ink2" variant="small">
+          {t("summary", {
             bottles: cellar.data.bottleCount,
             wines: cellar.data.items.length,
           })}
-        />
+        </Text>
+        <CellarTiles />
         {/* The full width: it has room for the web's four ways to see a cellar. */}
         {viewSwitch}
         {failed3d ? (
