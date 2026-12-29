@@ -338,6 +338,8 @@ export function applyRecovery(
       placeLabel: r.placeLabel,
       unplaced: r.unplaced,
       photos: photosOf(rows, rows[index]!),
+      // `serverProfiles` is left out: whether the server profiled this add is not known here, so the batch's
+      // profile queue treats it as yes and pays for nothing unasked
     };
     return {
       ...item,

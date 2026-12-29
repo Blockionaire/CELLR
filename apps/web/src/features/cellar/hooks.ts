@@ -28,9 +28,9 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ERROR_MESSAGES } from "@cellr/domain";
 import { track } from "@/lib/analytics";
+import { serverWritingKey } from "@/features/insights/hooks";
 import { tasteKey } from "@/features/taste/hooks";
 import { api, errorMessage } from "@/lib/api";
-import { noteAddAnswer } from "@/lib/server-profiles";
 import { flattenLabel } from "@/lib/label-flatten";
 import { photoForm, UnreadablePhotoError, type PreparedPhoto } from "@/lib/photo";
 import { useToast } from "@/ui/toast";
@@ -77,16 +77,30 @@ export function useCreateStorage() {
   });
 }
 
-/** Asks for the wine's AI profile and value once, if it has none yet. Never throws: a bonus, not part of adding. */
 /** Vintages whose profile is being written right now: a batch adding the same wine twice asks only once. */
 const profiling = new Set<string>();
 
-async function profileInBackground(
+/** The three calls the background profile makes (the app's `api`; a test gives its own). */
+export interface ProfileCalls {
+  get: <T>(path: string) => Promise<T>;
+  post: <T>(path: string, body?: unknown) => Promise<T>;
+}
+
+/**
+ * Asks for the wine's AI profile and then its value once, if it has none yet. Never throws: a bonus, not part of
+ * adding. The value is only looked up for a wine that has its profile. When the server writes the profile itself
+ * (`serverWrites`, CELLR_AUTO_PROFILE) nothing is asked here at all: not the profile, and not the value.
+ */
+export async function profileInBackground(
   queryClient: QueryClient,
   vintageId: string,
   onWritten: () => void,
-  /** The server writes the profile itself (CELLR_AUTO_PROFILE): this browser does not ask for one as well. */
-  serverWrites = false,
+  /**
+   * The server decides about the profile itself (CELLR_AUTO_PROFILE): this browser does not ask for one as well.
+   * `"writing"`: it really started one (`profileWriting`), and the cards say it is being written.
+   */
+  serverWrites: boolean | "writing" = false,
+  calls: ProfileCalls = api,
 ) {
   if (profiling.has(vintageId)) return;
   profiling.add(vintageId);
@@ -94,18 +108,28 @@ async function profileInBackground(
   const pending = ["insight-pending", vintageId];
   try {
     queryClient.setQueryData(pending, true);
-    let view = await api.get<VintageInsightView>(`/cellar/${vintageId}/insight`);
+    let view = await calls.get<VintageInsightView>(`/cellar/${vintageId}/insight`);
     if (!view.ready) return;
-    if (!view.insight && !serverWrites) {
-      view = await api.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
+    if (!view.insight) {
+      // The server writes this wine's profile itself: nothing is asked here, and no value either (a value is only
+      // looked up for a wine that has its profile; the wine page offers both). The cards say it is being written
+      // and read it again for a while (useServerWriting), instead of offering the button at once.
+      if (serverWrites) {
+        if (serverWrites === "writing")
+          queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
+        return;
+      }
+      view = await calls.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
       queryClient.setQueryData(["insight", vintageId], view);
       // the profile also sets the drinking window: refresh what shows it (wine page, cellar, home, stats)
       void queryClient.invalidateQueries({ queryKey: vintageKey(vintageId) });
       onWritten();
     }
-    // Then what a bottle is worth, looked up on the web with sources (once; after that at most monthly).
+    // Then what a bottle is worth, looked up on the web with sources (once; after that at most monthly), and only
+    // for a wine that has its profile: a refused or failed profile is no reason to pay for a value.
+    if (!view.insight) return;
     if (view.valuationsReady && !view.valuation && view.nextValuationAt === null) {
-      const valued = await api
+      const valued = await calls
         // nobody tapped: after a look-up without a price the server lets this one wait, also when the profile just
         // filled in the wine's region or country
         .post<VintageInsightView>(`/cellar/${vintageId}/value`, {
@@ -146,7 +170,6 @@ export function useAddBottles({
     ...(offline === "fail" ? { networkMode: "always" as const } : {}),
     mutationFn: (input: AddBottles) => api.post<AddBottlesResult>("/bottles", input),
     onSuccess: async (result) => {
-      noteAddAnswer(result);
       track("bottle_added", {
         count: result.bottleIds.length,
         placed: result.placed,
@@ -169,7 +192,7 @@ export function useAddBottles({
           queryClient,
           result.vintageId,
           () => router.refresh(),
-          result.autoProfile === true,
+          result.profileWriting === true ? "writing" : result.autoProfile === true,
         );
     },
   });

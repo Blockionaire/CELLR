@@ -146,8 +146,8 @@ export function BatchList({
   const racks = useRacks(scope);
   // without a place the server said is gone, whatever the places read before that still show
   const units = useMemo(
-    () => placesLeft(racks.data?.units ?? [], batch.lost),
-    [racks.data, batch.lost],
+    () => placesLeft(racks.data?.units ?? [], batch.lost, racks.dataUpdatedAt),
+    [racks.data, racks.dataUpdatedAt, batch.lost],
   );
   const planItems = useMemo(
     () => planItemsOf(batch, units, racks.data?.unplaced ?? []),
@@ -294,7 +294,7 @@ export function BatchList({
           racksError={racks.error}
           onRetryRacks={() => void racks.refetch()}
           onSave={async () => {
-            await flow.save(racks.data ?? units);
+            await flow.save(racks.data ?? units, racks.dataUpdatedAt);
             if (mounted()) setRuns((n) => n + 1);
             // a spot taken meanwhile, a place that filled: the plan is made again over the places as they are now
             void racks.refetch();
@@ -311,8 +311,10 @@ export function BatchList({
           plan={plan}
           planItems={planItems}
           racks={racks.data}
+          readAt={racks.dataUpdatedAt}
           scope={scope}
           t={t}
+          units={units}
         />
       ) : null}
       {batch.items.length > 0 ? (
@@ -1181,8 +1183,13 @@ function PlaceLine({
   };
   const place = item.place;
   // the spots planned for the other photos read as taken ("Photo 2"), and the free counts leave them out
-  const picking = unitsForPicking(units, plan, planItems, item.key, (n) =>
-    t("mobile.batch.place.plannedFor", { n }),
+  const picking = unitsForPicking(
+    units,
+    plan,
+    planItems,
+    item.key,
+    (n) => t("mobile.batch.place.plannedFor", { n }),
+    t("mobile.batch.place.lost"),
   );
   return (
     <View style={styles.place}>
@@ -1556,6 +1563,8 @@ function Summary({
   plan,
   planItems,
   racks,
+  readAt,
+  units,
   scope,
   onCellar,
   onRefresh,
@@ -1567,6 +1576,9 @@ function Summary({
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
   racks: RackView | undefined;
+  /** Which read of the places `racks` is, and its places without what the server said is gone since. */
+  readAt: number;
+  units: readonly RackUnit[];
   scope: AddScope;
   onCellar: () => void;
   /** Reads the places again: before a spot is picked, and after a placement (one taken meanwhile shows as taken). */
@@ -1613,11 +1625,15 @@ function Summary({
       .map((id) => ({ item, id })),
   );
   // the spots planned for photos not added yet read as taken here too, so placing a bottle never takes one
-  const picking = racks
-    ? unitsForPicking(racks.units, plan, planItems, "", (n) =>
-        t("mobile.batch.place.plannedFor", { n }),
-      )
-    : [];
+  // (`units`: without a place or spot the server said is gone, which the places as read may still show)
+  const picking = unitsForPicking(
+    units,
+    plan,
+    planItems,
+    "",
+    (n) => t("mobile.batch.place.plannedFor", { n }),
+    t("mobile.batch.place.lost"),
+  );
   return (
     <Card>
       <View accessible>
@@ -1642,6 +1658,7 @@ function Summary({
               onRefresh={onRefresh}
               picking={picking}
               racks={racks}
+              readAt={readAt}
               scope={scope}
               t={t}
             />
@@ -1668,6 +1685,7 @@ function Unplaced({
   bottleId,
   picking,
   racks,
+  readAt,
   scope,
   onRefresh,
   t,
@@ -1677,6 +1695,8 @@ function Unplaced({
   /** The places to pick from: as read, with the spots planned for photos not added yet taken. */
   picking: readonly RackUnit[];
   racks: RackView;
+  /** Which read of the places `racks` is. */
+  readAt: number;
   scope: AddScope;
   onRefresh: () => void;
   t: Translate;
@@ -1746,7 +1766,7 @@ function Unplaced({
           disabled={move?.status === "moving"}
           onPick={(spot) => {
             setOpen(false);
-            void flow.placeBottle(item.key, bottleId, spot).then(onRefresh);
+            void flow.placeBottle(item.key, bottleId, spot, readAt).then(onRefresh);
           }}
           units={picking}
         />
