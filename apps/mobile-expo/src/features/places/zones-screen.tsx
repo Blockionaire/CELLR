@@ -1,4 +1,4 @@
-import type { RackUnit, SmartStorageUnitView } from "@cellr/domain";
+import type { RackUnit } from "@cellr/domain";
 import {
   Stack,
   useLocalSearchParams,
@@ -9,7 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Alert, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { saveLayout } from "../../api/smart-places";
+import { saveLayout, type SmartPlace } from "../../api/smart-places";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
@@ -127,7 +127,7 @@ function Form({
 }: {
   scope: PlacesScope;
   unit: RackUnit;
-  view: SmartStorageUnitView;
+  view: SmartPlace;
   start: FridgeEdit;
 }) {
   const t = useText();

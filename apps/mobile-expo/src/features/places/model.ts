@@ -214,6 +214,16 @@ export function followPlace(
 }
 
 /**
+ * The form of a fridge whose shelves are changed with its zones: what was entered here before that was known is dropped,
+ * so that a stepper that is off never holds, or sends, a number nobody can change back. Not one an attempt without an
+ * answer may have saved. The same object when there is nothing to drop.
+ */
+export const withoutShelves = (edit: PlaceEdit, unsure: ReadonlySet<PlaceField>): PlaceEdit =>
+  unsure.has("rows") || edit.form.rows === edit.base.rows
+    ? edit
+    : { ...edit, form: { ...edit.form, rows: edit.base.rows } };
+
+/**
  * The changes to send for a place: only the fields that differ from the place the form is compared with (`followPlace`),
  * so that a change someone else made meanwhile is not put back by a form that never touched it. `unsure` are the fields an
  * earlier attempt sent and may have saved: they are sent again whatever they say now. `unchanged`: nothing to send.

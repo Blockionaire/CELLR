@@ -42,8 +42,9 @@ export function ZonesFields({
   const { design, typeChosen } = draft;
   const rows = dimensionRange(design, "rows");
   const { zones } = design;
+  // (without `zonesBefore`: a zone that was changed is where the next number of shelves starts from)
   const change = (next: PlaceDesign) =>
-    onChange({ draft: { ...draft, design: { ...next, type: design.type } }, followed: [] });
+    onChange({ draft: { typeChosen, design: { ...next, type: design.type } }, followed: [] });
   // the unit is the same in both languages: no words needed
   const temp = (value: number) => `${tempWords(value, locale) ?? ""} °C`;
 
