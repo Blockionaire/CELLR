@@ -1,10 +1,4 @@
-import {
-  normalizeText,
-  type CellarItem,
-  type DraftFields,
-  type InCellar,
-  type WineSummary,
-} from "@cellr/domain";
+import type { CellarItem, DraftFields, WineSummary } from "@cellr/domain";
 import { filterWines, type SearchHit, type SearchState } from "./search";
 
 /**
@@ -46,31 +40,6 @@ export function ownWinesOf(items: readonly CellarItem[]): {
       });
   }
   return { wines: [...wines.values()], bottles };
-}
-
-/**
- * Whether the household has this wine, for the check list. Null when there is no answer to give yet: a new wine
- * without a producer or a name. `near`: how many of theirs it nearly is (scan/review.ts, `nearlyOwn`).
- */
-export function inCellarOf(
-  wine: Pick<WineSummary, "producer" | "name"> & { id?: string; type: WineSummary["type"] | null },
-  own: {
-    wines: readonly WineSummary[];
-    bottles: ReadonlyMap<string, number>;
-    loaded: boolean;
-  },
-  near = 0,
-): InCellar | null {
-  if (!wine.producer.trim() || !wine.name.trim()) return null;
-  const key = (w: Pick<WineSummary, "producer" | "name">) =>
-    `${normalizeText(w.producer)}|${normalizeText(w.name)}`;
-  const same = own.wines.filter((w) =>
-    wine.id ? w.id === wine.id : w.type === wine.type && key(w) === key(wine),
-  );
-  const bottles = same.reduce((n, w) => n + (own.bottles.get(w.id) ?? 0), 0);
-  if (bottles > 0) return { kind: "has", bottles };
-  if (near > 0) return { kind: "near" };
-  return { kind: own.loaded ? "new" : "unknown" };
 }
 
 /**

@@ -98,6 +98,7 @@ export * from "./sommelier-menu";
 export * from "./sommelier-plan";
 export * from "./record-suggestions";
 export * from "./record-fill";
+export * from "./near-wine";
 export * from "./record-text";
 export * from "./system-health";
 export * from "./known-messages";

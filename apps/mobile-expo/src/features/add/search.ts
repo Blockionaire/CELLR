@@ -2,6 +2,7 @@ import {
   CATALOG_SEARCH,
   normalizeText,
   searchableQuery,
+  wineTextOf,
   WINE_COUNTRIES,
   type CatalogSearchHit,
   type DraftFields,
@@ -9,7 +10,6 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { ApiError } from "../../api/client";
-import { textOf } from "../../scan/wine-text";
 
 /**
  * FINDING THE WINE as the person types (WP5): the web's search controller
@@ -114,7 +114,7 @@ export function filterWines(wines: readonly WineSummary[], query: string): Searc
   const words = normalizeText(query).split(" ").filter(Boolean);
   const scored = wines
     .map((wine) => {
-      const { producer, name } = textOf(wine);
+      const { producer, name } = wineTextOf(wine);
       const text = `${producer} ${name}`;
       if (!words.every((w) => text.includes(w))) return null;
       return { wine, starts: text.startsWith(words[0] ?? "") ? 0 : 1 };
