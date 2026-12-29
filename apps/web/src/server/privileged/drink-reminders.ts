@@ -1,8 +1,6 @@
 import "server-only";
 import { createTranslator } from "next-intl";
 import { dueNotices, noticeKey, type DrinkNotice, type DrinkNoticeKind } from "@cellr/domain";
-import en from "../../../messages/en.json";
-import nl from "../../../messages/nl.json";
 import { createCellarRepository } from "@/server/cellar/repository";
 import { toNoticeWines } from "@/server/cellar/service";
 import { isMissingTable } from "@/server/db/errors";
@@ -10,6 +8,7 @@ import { allRows } from "@/server/db/paging";
 import { getPushEnv } from "@/server/env";
 import { createInsightsRepository } from "@/server/insights/repository";
 import { logError } from "@/server/log";
+import { messagesFor } from "@/server/messages";
 import { sendPush, type PushMessage } from "@/server/push/send";
 import { createServiceClient } from "./client";
 
@@ -104,7 +103,7 @@ export async function runDrinkReminders(
       await remember(quiet);
       if (announce.length === 0) continue;
 
-      const message = compose(profile?.locale === "nl" ? "nl" : "en", announce);
+      const message = compose(profile?.locale, announce);
       const outcomes = await Promise.all(phones.map((p) => sendPush(env, p, message)));
       const gone = phones.filter((_, i) => outcomes[i] === "gone").map((p) => p.id);
       if (gone.length > 0) await db.from("push_subscriptions").delete().in("id", gone);
@@ -120,13 +119,9 @@ export async function runDrinkReminders(
   return { people: byUser.size, notified };
 }
 
-/** One notification per person: the wine itself when it is one, a short list when there are more. */
-export function compose(locale: "en" | "nl", notices: DrinkNotice[]): PushMessage {
-  const t = createTranslator({
-    locale,
-    messages: locale === "nl" ? nl : en,
-    namespace: "pushMessage",
-  });
+/** One notification per person, in their account's language: the wine itself when it is one, else a short list. */
+export function compose(locale: string | undefined, notices: DrinkNotice[]): PushMessage {
+  const t = createTranslator({ ...messagesFor(locale), namespace: "pushMessage" });
   if (notices.length === 1) {
     const n = notices[0]!;
     return {

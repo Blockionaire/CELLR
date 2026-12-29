@@ -1,4 +1,9 @@
-import { sourceNotes, type ValuationSource, type VintageInsightView } from "@cellr/domain";
+import {
+  sourceNotes,
+  type Locale,
+  type ValuationSource,
+  type VintageInsightView,
+} from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useSyncExternalStore } from "react";
@@ -35,6 +40,10 @@ export interface Ask {
   busy: boolean;
   /** One ask, for a tap. */
   ask: () => void;
+  /** The profile again in this language: only for the button that says so. */
+  rewrite: (rewriteIn: Locale) => void;
+  /** What the last tap asked for, once more. */
+  again: () => void;
   dismiss: () => void;
 }
 
@@ -79,6 +88,8 @@ export function useInsightAsk(
     state,
     busy: state.step === "asking" || state.step === "waiting",
     ask: () => void asks.ask(id, make),
+    rewrite: (rewriteIn) => void asks.ask(id, make, { rewriteIn }),
+    again: () => void asks.ask(id, make, "again"),
     dismiss: () => asks.dismiss(id),
   };
 }
@@ -94,7 +105,7 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   if (state.step === "consent")
     return (
       <AskConsent
-        onAllowed={ask.ask}
+        onAllowed={ask.again}
         onDecline={ask.dismiss}
         runtime={context.runtime}
         userId={context.userId}
@@ -107,7 +118,7 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
     <Notice
       action={
         offersAgain(ask.kind, state)
-          ? { label: tCommon("retry"), onPress: ask.ask, needsConnection: true }
+          ? { label: tCommon("retry"), onPress: ask.again, needsConnection: true }
           : undefined
       }
       message={

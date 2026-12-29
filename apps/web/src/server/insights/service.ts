@@ -9,6 +9,8 @@ import {
   priceGaps as gapsIn,
   profileUpgrade,
   profileLanguage,
+  languageOfProfile,
+  LANGUAGE_IN_ENGLISH,
   reusableInsight,
   shareableInsight,
   sizeUnsure,
@@ -61,6 +63,11 @@ export interface InsightsDeps {
   vintage: (vintageId: string) => Promise<VintageDetail>;
   /** The language to write in: the person's own. */
   locale: () => Promise<string>;
+  /**
+   * Whether nobody else is in the person's active household. Without it, or when it cannot be read, a profile in another
+   * language is not written again: somebody else may be reading it.
+   */
+  alone?: () => Promise<boolean>;
   /** Null = no AI configured. */
   llm: LlmProvider | null;
   /** Spends from the insights budget; throws RATE_LIMITED when it is gone. */
@@ -328,6 +335,7 @@ export function toInsightView({
               : row.output,
             model: row.model,
             generatedAt: row.generatedAt,
+            language: languageOfProfile(row.output),
           }
         : null,
     myValueCents: row?.myValueCents ?? null,
@@ -363,7 +371,55 @@ export function createInsightsService(deps: InsightsDeps) {
       deps.repo.listValuations(householdId, vintageId),
       deps.repo.getPriceMiss(householdId, vintageId),
     ]);
-    return toInsightView({ found, valuations, kept, detail, currency, now: now() });
+    return inTheirLanguage(
+      toInsightView({ found, valuations, kept, detail, currency, now: now() }),
+      vintageId,
+      detail,
+    );
+  }
+
+  const alone = async () => (await deps.alone?.().catch(() => false)) ?? false;
+
+  /**
+   * A profile in another language than the person's (docs/LANGUAGE.md): the shared one in theirs when there is one, for
+   * free. It is shown and not kept: the household's own text may be read by somebody in that other language. Else the
+   * stored one, and whether it can be written again. Never asks the AI; when anything cannot be read, it is as stored.
+   */
+  async function inTheirLanguage(
+    stored: VintageInsightView,
+    vintageId: string,
+    detail: VintageDetail,
+  ): Promise<VintageInsightView> {
+    const { insight } = stored;
+    if (!insight?.language) return stored;
+    const mine = await deps.locale().then(profileLanguage, () => null);
+    if (mine === null || insight.language === mine) return stored;
+    const shared = await deps.repo.getShared(vintageId, mine).catch(() => null);
+    const profile = shared?.profile
+      ? reusableInsight(shared.profile.output, {
+          year: detail.year,
+          countryCode: detail.wine.countryCode,
+        })
+      : null;
+    if (shared?.profile && profile)
+      return {
+        ...stored,
+        insight: {
+          output: {
+            ...profile,
+            grapes: detail.wine.grapes?.length ? detail.wine.grapes : profile.grapes,
+            value: insight.output.value,
+          },
+          model: shared.profile.model,
+          generatedAt: shared.profile.generatedAt,
+          language: mine,
+          rewriteIn: null,
+        },
+      };
+    return {
+      ...stored,
+      insight: { ...insight, rewriteIn: deps.llm && (await alone()) ? mine : null },
+    };
   }
 
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -539,6 +595,9 @@ export function createInsightsService(deps: InsightsDeps) {
      * (CONFLICT): at the start, before EVERY paid call (the one without search after a failed research too), and
      * again before the profile is kept. Before every paid call the wine must also still be there with a bottle in the
      * cellar (NOT_FOUND otherwise). `deadline`: no paid call may still run then.
+     *
+     * `rewriteIn`: the person tapped to have a profile in another language written in this one. Counted and paid as any
+     * other; ignored when it is not their language any more, or when others in the household read the same text.
      */
     async generate(
       vintageId: string,
@@ -546,7 +605,13 @@ export function createInsightsService(deps: InsightsDeps) {
         automatic = false,
         householdId,
         deadline,
-      }: { automatic?: boolean; householdId?: string; deadline?: number } = {},
+        rewriteIn,
+      }: {
+        automatic?: boolean;
+        householdId?: string;
+        deadline?: number;
+        rewriteIn?: ProfileLanguage | undefined;
+      } = {},
     ): Promise<VintageInsightView> {
       /**
        * The automatic profile only: still the household it is for. `beforePaying`: and the wine is still there with a
@@ -568,15 +633,33 @@ export function createInsightsService(deps: InsightsDeps) {
       // without asking the AI anything (no paid call, no search).
       const row = (await deps.repo.getInsight(id, vintageId))?.row ?? null;
       const stored = row?.output ?? null;
-      const upgrade = stored ? profileUpgrade(stored, row!.generatedAt, now()) : "new";
+      const mine = profileLanguage(await deps.locale());
+      const written = stored ? languageOfProfile(stored) : null;
+      // In another language than the person's. The household keeps one text per vintage, so it is only written again in
+      // theirs when nobody else in it reads it, and a current one only when they asked for just that.
+      const foreign = written !== null && written !== mine;
+      const mayTurn = foreign && !automatic && (await alone());
+      const rewriting = mayTurn && rewriteIn === mine;
+      const upgrade = !stored
+        ? "new"
+        : rewriting
+          ? "replace"
+          : profileUpgrade(stored, row!.generatedAt, now());
       if (upgrade === "none" || (automatic && upgrade !== "new"))
         return view(id, currency, vintageId, detail);
 
       // The shared cache, before any budget is spent or model asked: a profile another household already had
       // researched for this very vintage (a canonical wine, so the identity is the same for everyone), in this
       // language, that still meets the bar. A failed or missing lookup only means "not shared": research as before.
-      const language = profileLanguage(await deps.locale());
+      // What is only filled in, or is read by others too, stays in the language it is in: never two in one text.
+      const language = foreign && (upgrade === "fill" || !mayTurn) ? written : mine;
       const wine = { year: detail.year, countryCode: detail.wine.countryCode };
+      /**
+       * Read again right before a save that takes the other language's text away: an answer takes a minute, and somebody
+       * who joined meanwhile may be reading it. Then it stays, and only this answer has the new one (`unkept`).
+       */
+      const mayReplace = async () => !foreign || language === written || (await alone());
+      let unkept: VintageInsightView["insight"] = null;
       /**
        * Keeps the shared profile for this household, if there is a good one. `eligible`: whether this vintage's
        * profile can be shared at all; null when that could not be read just now.
@@ -589,6 +672,8 @@ export function createInsightsService(deps: InsightsDeps) {
         const profile = shared?.profile ? reusableInsight(shared.profile.output, wine) : null;
         if (!shared?.profile || !profile)
           return { taken: false, eligible: shared?.eligible === true };
+        // not kept: the page shows the shared one all the same (`inTheirLanguage`)
+        if (!(await mayReplace())) return { taken: true, eligible: true };
         const saved = await deps.repo.saveInsight(id, vintageId, {
           output:
             stored && upgrade === "fill"
@@ -622,6 +707,8 @@ export function createInsightsService(deps: InsightsDeps) {
           if (found === null) throw new DomainError("INTERNAL", NOT_READY); // nowhere to keep it: do not pay
           const fresh = found.row;
           if (!fresh?.output) return false;
+          if (rewriting && languageOfProfile(fresh.output) === written)
+            return fresh.generatedAt !== row?.generatedAt;
           return (
             profileUpgrade(fresh.output, fresh.generatedAt, now()) === "none" ||
             fresh.generatedAt !== row?.generatedAt
@@ -656,7 +743,8 @@ export function createInsightsService(deps: InsightsDeps) {
         { wait: !automatic, ...(deadline !== undefined ? { deadline } : {}) },
       );
       // read again: the profile may have filled in the wine's region or country, which a value lookup asks with
-      return view(id, currency, vintageId, await deps.vintage(vintageId));
+      const after = await view(id, currency, vintageId, await deps.vintage(vintageId));
+      return unkept ? { ...after, insight: unkept } : after;
 
       async function research(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
@@ -682,7 +770,7 @@ export function createInsightsService(deps: InsightsDeps) {
               country: detail.wine.countryCode,
               appellation: detail.wine.appellation,
               // public facts only: what this household paid is private, and says nothing about the wine
-              language: language === "nl" ? "Dutch" : "English",
+              language: LANGUAGE_IN_ENGLISH[language],
               research,
             }),
             schemaName: "wine_insight",
@@ -743,13 +831,17 @@ export function createInsightsService(deps: InsightsDeps) {
         const generatedAt = new Date().toISOString();
         // Paid for; kept only for the household it was asked for, while the person is still in it.
         await stillThere();
-        const saved = await deps.repo.saveInsight(id, vintageId, {
-          output,
-          model: result.usage.model,
-          generatedAt,
-          ...(shareable ? { cacheResult: "miss" as const } : {}),
-        });
-        if (!saved) throw new DomainError("INTERNAL", NOT_READY);
+        if (await mayReplace()) {
+          const saved = await deps.repo.saveInsight(id, vintageId, {
+            output,
+            model: result.usage.model,
+            generatedAt,
+            ...(shareable ? { cacheResult: "miss" as const } : {}),
+          });
+          if (!saved) throw new DomainError("INTERNAL", NOT_READY);
+        } else {
+          unkept = { output, model: result.usage.model, generatedAt, language, rewriteIn: null };
+        }
 
         // Offer it to every household when it is this exact wine, researched and sure, and agrees with the wine.
         // The fresh profile itself is offered (never one merged with this household's older text or value).
@@ -861,7 +953,7 @@ export function createInsightsService(deps: InsightsDeps) {
         const result = await llm.generateObject({
           ...valuationRequest({
             ...valuationFacts(detail, currency),
-            language: locale === "nl" ? "Dutch" : "English",
+            language: LANGUAGE_IN_ENGLISH[profileLanguage(locale)],
           }),
           timeLeftMs: leftMs,
         });

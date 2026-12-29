@@ -1,6 +1,5 @@
 import "server-only";
-import en from "../../../../messages/en.json";
-import nl from "../../../../messages/nl.json";
+import { messagesFor } from "@/server/messages";
 
 /**
  * SOMMELIER V1+ PART `annotate` (P4): the one sentence an answer carries when every sentence of the model's words
@@ -9,5 +8,5 @@ import nl from "../../../../messages/nl.json";
  * language, from the same messages the screen uses. An answer of the model is never without words.
  */
 export function seeCardWords(locale: string): string {
-  return (locale === "nl" ? nl : en).sommelier.annotate.seeCard;
+  return messagesFor(locale).messages.sommelier.annotate.seeCard;
 }

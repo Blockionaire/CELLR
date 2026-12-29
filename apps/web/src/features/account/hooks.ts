@@ -185,8 +185,11 @@ export const useDeleteAccount = () =>
         headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      // the account is gone: so is an unfinished Bulk Scan batch kept on this device
-      if (response.ok) return forgetDeviceBatches();
+      // the account is gone: so are its language and an unfinished Bulk Scan batch kept on this device
+      if (response.ok) {
+        forgetLocale();
+        return forgetDeviceBatches();
+      }
       const failure = failureOf(response.status, await response.json().catch(() => null));
       noticeOtherPerson(failure, headers[CLIENT_PERSON_HEADER]);
       throw failure;
