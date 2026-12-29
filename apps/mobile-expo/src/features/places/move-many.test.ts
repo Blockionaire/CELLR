@@ -1,6 +1,6 @@
 import type { RackUnit, RackView, WineSummary } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient, type Fetch } from "../../api/client";
+import { ApiError, createApiClient, type Fetch } from "../../api/client";
 import { withWriteFaults } from "../../api/faults";
 import { fetchRacks, NO_PLACE } from "../../api/places";
 import { knownOf } from "../cellar/errors";
@@ -16,6 +16,7 @@ import {
   type Step,
 } from "./move-many";
 import { countByPlace, MovedNotes } from "./moved";
+import { whyNotAll } from "./how-far";
 
 /**
  * Several bottles moved together and back again, with the app's own client against the stand-in server: what is sent,
@@ -183,6 +184,27 @@ describe("moving several", () => {
     expect(s.where("c")).toEqual(["rack", 1, 3]);
   });
 
+  it("keeps it open when the places answer but do not have it there yet: the request may still get there", async () => {
+    const s = await cellar();
+    const steps = await into(s);
+    // the answer is lost before the server has done it, and the places are read in between
+    const run = await moveEach(steps, {
+      send: (step) =>
+        step.bottleId === "b"
+          ? Promise.reject(new ApiError("NETWORK", "", true))
+          : Promise.resolve(),
+      reread: s.view,
+    });
+    expect(run.moved.map((x) => x.bottleId)).toEqual(["a"]);
+    expect(run.stopped).toMatchObject({ step: { bottleId: "b" }, open: true });
+    // a refusal is certain: nothing is open then
+    const refused = await moveEach(steps, {
+      send: () => Promise.reject(new ApiError("RATE_LIMITED", "", true)),
+      reread: s.view,
+    });
+    expect(refused.stopped).toMatchObject({ step: { bottleId: "a" }, open: false });
+  });
+
   it("counts the one it could not hear of once the places say it moved: with the others, nothing left open", async () => {
     const s = await cellar();
     const steps = await into(s);
@@ -300,6 +322,60 @@ describe("what a wine's page is told", () => {
     ).toEqual([
       { place: "Fridge", count: 3 },
       { place: null, count: 2 },
+    ]);
+  });
+});
+
+describe("what is said when not all of them moved", () => {
+  /** The keys and numbers, as a stand-in for the words. */
+  const t = (key: string, values?: Record<string, string | number>) =>
+    values ? `${key} ${Object.values(values).join(",")}` : key;
+  const network = new ApiError("NETWORK", "", true);
+  const taken = new ApiError("CONFLICT", "", false);
+  const step: Step = {
+    bottleId: "c",
+    from: { locationId: "rack", row: 1, col: 3 },
+    to: { locationId: "fridge", row: 2, col: 1 },
+  };
+
+  it("says what stopped it while some are left, and no longer once the last one turns out to have moved", async () => {
+    const view = await (await cellar()).view();
+    const run = { moved: [step, step], stayed: [], stopped: { step, error: network, open: true } };
+    const stuck = whyNotAll(t, view, { ...run, left: 0 }, 1);
+    expect(stuck.wrong).toBe(true);
+    expect(stuck.lines).toEqual([
+      "errors.network",
+      "mobile.places.moveMany.open",
+      "mobile.places.moveMany.goOn 1",
+    ]);
+    // "3 of 3 moved", in red, with "check your connection": nothing of that is true any more
+    expect(whyNotAll(t, view, { ...withLate(run, step), left: 0 }, 0)).toEqual({
+      lines: [],
+      wrong: false,
+    });
+  });
+
+  it("names the spot of one that stayed, and never says of one that left the cellar that it has no place", async () => {
+    const s = await cellar();
+    s.leave("b");
+    Object.assign(s.bottle("c"), { locationId: null, row: null, col: null });
+    const stayed = ["a", "b", "c"].map((bottleId) => ({ bottleId, error: taken }));
+    const said = whyNotAll(t, await s.view(), { moved: [], stayed, stopped: null, left: 0 }, 2);
+    expect(said.wrong).toBe(true);
+    expect(said.lines).toHaveLength(4);
+    expect(said.lines[0]).toMatch(/Rack.*: errors\.CONFLICT$/);
+    expect(said.lines[1]).toBe("errors.CONFLICT");
+    expect(said.lines[2]).toBe("vintage.notPlaced: errors.CONFLICT");
+  });
+
+  it("says the same reason for several without a place once", async () => {
+    const s = await cellar();
+    for (const id of IDS) Object.assign(s.bottle(id), { locationId: null, row: null, col: null });
+    const stayed = IDS.map((bottleId) => ({ bottleId, error: taken }));
+    const said = whyNotAll(t, await s.view(), { moved: [], stayed, stopped: null, left: 0 }, 3);
+    expect(said.lines).toEqual([
+      "vintage.notPlaced: errors.CONFLICT",
+      "mobile.places.moveMany.goOn 3",
     ]);
   });
 });
