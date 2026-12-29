@@ -87,7 +87,10 @@ const SUGGESTION: RecordSuggestion = {
 };
 const RECORD = SUGGESTION.hit;
 const withRecords = (over: Partial<ScanResult> = {}, records = [SUGGESTION]) =>
-  result({ resolution: { reasons: {}, records } as unknown as ScanResult["resolution"], ...over });
+  result({
+    resolution: { reasons: {}, records } as unknown as NonNullable<ScanResult["resolution"]>,
+    ...over,
+  });
 
 describe("an external source's records", () => {
   it("are offered with a new wine, never with a wine that was found or a label that was not read", () => {
@@ -99,9 +102,11 @@ describe("an external source's records", () => {
 
   it("are not there from an older server, and never without a source to credit", () => {
     expect(recordsOf(result())).toEqual([]);
-    expect(recordsOf(result({ resolution: { reasons: {} } as ScanResult["resolution"] }))).toEqual(
-      [],
-    );
+    expect(
+      recordsOf(
+        result({ resolution: { reasons: {} } as unknown as NonNullable<ScanResult["resolution"]> }),
+      ),
+    ).toEqual([]);
     const nobodys = { ...SUGGESTION, hit: { ...RECORD, provider: null } };
     expect(recordsOf(withRecords({}, [nobodys]))).toEqual([]);
     expect(recordOf(withRecords(), "another")).toBeNull();
