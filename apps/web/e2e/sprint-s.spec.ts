@@ -183,6 +183,42 @@ test("a new photo of a known catalogue wine is recognised from its label text, w
   });
 });
 
+test("a year printed alone that the phone reads two ways is not proposed: the wine is, and the person picks the year", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { producer, name, wineId } = await catalogueWine();
+  const { householdId } = await arrive(page, "textyear");
+  await openScan(page);
+  // A fixed size, on purpose and outside every block of photo-size.ts: resized to 1280 px for reading and centred on
+  // this odd width, the lone "2019" is read sparse as "2018" (measured in Chromium with tesseract.js 7: 40 of 40
+  // times). The second look at that line, with its neighbours, reads "2019". Two readings of one line that disagree
+  // are no year, never a guess. The model is not programmed for this size: if it were asked, the test fails.
+  const size = { width: 1177, height: 1505 };
+  await takePhoto(
+    page,
+    await labelPhoto(size, [
+      producer.toUpperCase(),
+      name,
+      "2019",
+      "Pouilly-Fumé",
+      "Produit de France",
+    ]),
+  );
+
+  await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Recognised from the printed label text, without AI/)).toBeVisible();
+  expect(await labelReads(householdId)).toBe("0");
+  const row = await photoRow(householdId);
+  expect(row).toMatchObject({ text_result: "hit", text_wine_id: wineId, text_year: null });
+  test.info().annotations.push({
+    type: "ocr_ms with a second look (Chromium, iPhone 13 emulation)",
+    description: String(row!.ocr_ms),
+  });
+  // not 2018: the person fills the year in
+  await expect(page.getByLabel("Vintage")).toHaveValue("");
+});
+
 test("a reserve bottling of the same name is not guessed: the vision model reads it as before", async ({
   page,
 }) => {

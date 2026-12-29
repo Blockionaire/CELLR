@@ -23,10 +23,11 @@ function watched(state: NetworkState) {
   phone.state = state;
   const connection = createConnection();
   const copies = { askAgain: vi.fn(), leaving: vi.fn(async () => undefined) };
-  const batch = { written: vi.fn(async () => undefined) };
+  const kept = { written: vi.fn(async () => undefined) };
+  const batch = { away: vi.fn(), back: vi.fn() };
   const press = { drop: vi.fn() };
-  watchPhone(connection, copies, batch, press);
-  return { connection, copies, batch, press };
+  watchPhone(connection, copies, kept, batch, press);
+  return { connection, copies, kept, batch, press };
 }
 
 beforeEach(() => void (phone.state = {}));
@@ -74,7 +75,7 @@ describe("what the iPhone says about its connection", () => {
   });
 
   it("is asked at the start, and again before the server is when the app comes to the front", async () => {
-    const { connection, copies, batch } = watched({ isConnected: false });
+    const { connection, copies, kept, batch } = watched({ isConnected: false });
     await settle();
     expect(connection.readOnly()).toBe(true);
     phone.state = { isConnected: true, isInternetReachable: true };
@@ -83,10 +84,14 @@ describe("what the iPhone says about its connection", () => {
     await settle();
     expect(copies.askAgain).toHaveBeenCalledOnce();
     expect(copies.leaving).not.toHaveBeenCalled();
-    expect(batch.written).not.toHaveBeenCalled();
+    expect(kept.written).not.toHaveBeenCalled();
+    expect(batch.back).toHaveBeenCalledOnce();
+    phone.app("inactive"); // a look at the notifications is not leaving
+    expect(batch.away).not.toHaveBeenCalled();
     phone.app("background");
+    expect(batch.away).toHaveBeenCalledOnce();
     expect(copies.leaving).toHaveBeenCalledOnce();
-    expect(batch.written).toHaveBeenCalledOnce();
+    expect(kept.written).toHaveBeenCalledOnce();
   });
 
   it("ends a press that waits as soon as the app is not in front, not when it comes back", async () => {

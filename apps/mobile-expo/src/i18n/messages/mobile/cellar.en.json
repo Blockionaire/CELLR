@@ -158,6 +158,7 @@
     "elsewhere": "{count, plural, one {# bottle} other {# bottles}} had left your cellar already, so nothing was changed for {count, plural, one {it} other {them}}. History shows how.",
     "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still in your cellar. Try again to go on with {count, plural, one {it} other {them}}.",
     "uncertain": "One of them may have left already. Trying again first looks at what became of it.",
+    "first": "First the bottle whose answer was lost. {count, plural, one {The other one you selected stays} other {The # others you selected stay}} selected for after this.",
     "held": "The answer for one bottle ({where}) was lost: it may have left your cellar already.",
     "off": "{count, plural, one {# bottle} other {# bottles}} taken out of {count, plural, one {its place} other {their places}}.",
     "back": "{count, plural, one {The bottle is} other {# bottles are}} back where {count, plural, one {it was} other {they were}}.",

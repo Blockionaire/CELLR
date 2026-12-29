@@ -77,7 +77,7 @@ export interface MovedMany {
   stayed: Stayed[];
   /**
    * What stopped the run before the last bottle: no connection, a server error, a limit. The bottles after it were not
-   * tried. `open`: whether the one it stopped at moved could not be found out.
+   * tried. `open`: its answer was lost, so the one it stopped at may still turn out to have moved.
    */
   stopped: { step: Step; error: unknown; open: boolean } | null;
 }
@@ -107,7 +107,8 @@ export function arrived(view: RackView, { bottleId, to }: Step): boolean {
 /**
  * Moves them one by one, in order. A bottle the server refuses (its spot was just taken, it left the cellar) is noted
  * and the rest go on. After an answer that was lost the places are read again: when the bottle lies there after all it
- * counts as moved, and the run goes on. Anything else stops the run, so that a phone without a connection does not send
+ * counts as moved, and the run goes on. When it does not lie there yet it stays open: the request may still be on its way
+ * and get there later (`withLate`), so it is never said for certain that it did not move. Anything else stops the run, so that a phone without a connection does not send
  * twenty requests that cannot arrive. Nothing is sent twice. A session that ended throws, as for every write.
  */
 export async function moveEach(
@@ -140,7 +141,7 @@ export async function moveEach(
           return {
             moved,
             stayed,
-            stopped: { step, error, open: kind === "uncertain" && !view },
+            stopped: { step, error, open: kind === "uncertain" },
           };
         moved.push(step);
       }

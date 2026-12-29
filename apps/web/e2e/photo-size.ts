@@ -18,7 +18,8 @@ import type { PhotoSize } from "./scan-helpers";
  * So the sizes are handed out where they are remembered: the stack counts, per kind of photo, and never gives a
  * number twice. Here the number becomes a size inside the block of its kind. The blocks do not overlap each other,
  * and no spec uses a fixed size that lies inside one (150 × 200, 300 × 380, 320 × 400, 500 × 700, 512 × 512,
- * 600 × 800, 900 × 1200, 900–920 × 1600 and 4000 × 3000 or 4000 × 4000 are all outside): keep it that way.
+ * 600 × 800, 900 × 1200, 900–920 × 1600, 1177 × 1505 (sprint-s.spec.ts) and 4000 × 3000 or 4000 × 4000 are all
+ * outside): keep it that way.
  */
 const BLOCKS = {
   /** A label for one scan: the scan specs. About the sizes they always used, upright. */
