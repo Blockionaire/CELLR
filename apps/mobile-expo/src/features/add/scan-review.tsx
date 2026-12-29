@@ -13,6 +13,7 @@ import { useLocale } from "use-intl";
 import type { ScanFlow } from "../../scan/flow";
 import {
   conflictsOf,
+  creditOf,
   existingOrigins,
   fieldsProblem,
   groupedSources,
@@ -22,6 +23,7 @@ import {
   recordOf,
   recordsOf,
   reviewOf,
+  takeFromRecord,
   vintageSource,
   whyOf,
   withoutRecord,
@@ -58,7 +60,7 @@ import { RecordSuggestions, RecordUsed } from "./record-suggestions";
 /** What the review reads of a scan: the single scan's draft, or one photo of a batch. */
 export type ReviewDraft = Pick<
   ScanDraft,
-  "choice" | "fields" | "recordId" | "editingNew" | "year" | "saved"
+  "choice" | "fields" | "record" | "editingNew" | "year" | "saved"
 > & {
   /** Something of it is on its way (a reading, a save): nothing can be changed meanwhile. */
   busy: string | null;
@@ -118,8 +120,9 @@ export function ScanReview({
   const status = statusText(t, review, result);
   const chosen = draft.choice?.kind === "existing" ? draft.choice.wine : null;
   // an external source's record used for the new wine: what it filled in, and where the label says something else
-  const record = recordOf(result, draft.recordId);
-  const origins = newWineOrigins(review, draft.fields, record);
+  const used = draft.record;
+  const record = recordOf(result, used);
+  const origins = newWineOrigins(review, draft.fields, used);
   const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
   // what it is; whether it is in the cellar already; and why it is offered
   const detailOf = (w: WineSummary, why: ResolveReason[] = whyOf(result, w.id)) => {
@@ -221,19 +224,19 @@ export function ScanReview({
               {review.status !== "new" && review.status !== "unread" ? (
                 <Text variant="title">{t("scan.newTitle")}</Text>
               ) : null}
-              {record ? (
+              {record && used ? (
                 <RecordUsed
                   disabled={wineLocked}
+                  filled={creditOf(used) !== null}
                   hit={record}
-                  onWithout={() => flow.editNew(withoutRecord(review, draft.fields, record), null)}
+                  onWithout={() => flow.editNew(withoutRecord(draft.fields, used), null)}
                   t={t}
                 />
               ) : !wineLocked ? (
                 <RecordSuggestions
-                  disabled={wineLocked}
                   onUse={(hit) => {
-                    flow.editNew(withRecord(review, result, draft.fields, hit), hit.recordId);
-                    say(t("addBottle.recordNotice", { provider: hit.provider!.name }));
+                    const next = withRecord(review, result, draft.fields, hit);
+                    flow.editNew(next.fields, next.record);
                   }}
                   records={recordsOf(result)}
                   t={t}
@@ -258,10 +261,16 @@ export function ScanReview({
                 onChange={(fields) => flow.editNew(fields)}
                 origins={origins}
                 record={
-                  record && {
-                    provider: record.provider!.name,
-                    differs: recordDifferences(draft.fields, record),
-                  }
+                  record && used
+                    ? {
+                        provider: record.provider!.name,
+                        differs: recordDifferences(draft.fields, record),
+                        onTake: (field) => {
+                          const next = takeFromRecord(draft.fields, used, field, record);
+                          flow.editNew(next.fields, next.record);
+                        },
+                      }
+                    : null
                 }
                 t={t}
               />

@@ -83,9 +83,15 @@ describe("using a record", () => {
     expect(started(place)).toMatchObject({ name: "Fictif-Contrôlée", region: "Fictif-Contrôlée" });
     expect(used(place)).toMatchObject({
       name: "Cuvée Exemple",
-      region: "Bordeaux",
+      region: "Fictif-Contrôlée",
       appellation: "Fictif-Contrôlée",
     });
+  });
+
+  it.each(["Champagne", "Rioja"])("leaves %s, an appellation that is the region too", (place) => {
+    const read = facts({ producer: "Domaine Fictif", name: "Cuvée Exemple", appellation: place });
+    expect(started(read).region).toBe(place);
+    expect(used(read, hit({ region: "Somewhere" })).region).toBe(place);
   });
 
   it("leaves a region that was worked out from the appellation, and what the person typed", () => {

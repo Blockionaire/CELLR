@@ -14,6 +14,7 @@ import {
   type PlaceFields,
   type PlaceIssue,
   type RecordDifference,
+  type WineField,
   type WineType,
 } from "@cellr/domain";
 import { useState, type ReactNode } from "react";
@@ -29,6 +30,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Translate } from "./copy";
+import { RecordDiffers } from "./record-suggestions";
 
 /**
  * THE FORM PARTS of adding a bottle: a labelled text field, the kind as chips, a country list, the vintage with NV,
@@ -285,40 +287,31 @@ export function NewWineFields({
   onChange: (fields: DraftFields) => void;
   origins?: Record<NewWineField, FieldOrigin> | null;
   /** The external source a record of is used, and where that record says something else than the fields. */
-  record?: { provider: string; differs: readonly RecordDifference[] } | null;
+  record?: {
+    provider: string;
+    differs: readonly RecordDifference[];
+    onTake: (field: WineField) => void;
+  } | null;
   t: Translate;
   disabled?: boolean;
   /** The field the keyboard comes up on (a scan opened at what could not be read). */
   focus?: "producer" | "name" | null;
 }) {
   const styles = useStyles();
-  const locale = useLocale();
   const set = (patch: Partial<DraftFields>) => onChange({ ...fields, ...patch });
   const tag = (field: NewWineField) => {
-    const other = record?.differs.find((d) => d.field === field)?.value;
-    const said =
-      other === undefined
-        ? null
-        : field === "type"
-          ? t(`wineTypes.${other}`)
-          : field === "countryCode"
-            ? (countryName(other, locale) ?? other)
-            : other;
+    const other = record?.differs.find((d) => d.field === field);
     return (
       <>
         {origins ? <SourceTag source={origins[field].source} t={t} /> : null}
-        {said !== null ? (
-          <>
-            <Text accessibilityLiveRegion="polite" variant="small">
-              {t("mobile.add.record.differs", { provider: record!.provider, value: said })}
-            </Text>
-            <Button
-              disabled={disabled}
-              kind="secondary"
-              label={t("addBottle.placeCheck.use", { value: said })}
-              onPress={() => set({ [field]: other })}
-            />
-          </>
+        {record && other ? (
+          <RecordDiffers
+            difference={other}
+            disabled={disabled}
+            onTake={() => record.onTake(other.field)}
+            provider={record.provider}
+            t={t}
+          />
         ) : null}
       </>
     );

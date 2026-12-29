@@ -26,8 +26,9 @@ export const fieldsOfHit = (
 const blank = (value: string | null | undefined) => (value ?? "").trim() === "";
 
 /**
- * The fields with the record's values where the label said nothing: an empty field, or one that still holds a stand-in
- * the review started with (the only name on the label as its producer, the appellation as the wine's name or region).
+ * The fields with the record's values where the label said nothing: an empty field, or a producer or name that is still
+ * the stand-in the review started with (the only name on the label as its producer, the appellation as the wine's
+ * name). A region is only filled in when it is empty: the appellation standing there may well be the region ("Rioja").
  * `start`: the fields as the review started them from `facts`.
  */
 export function fillFromRecord(
@@ -37,21 +38,19 @@ export function fillFromRecord(
   hit: CatalogSearchHit,
 ): DraftFields {
   const record = fieldsOfHit(hit);
-  const text = (field: "producer" | "name" | "region", read: string | null | undefined) => {
+  const text = (field: "producer" | "name", read: string | null | undefined) => {
     const standIn = blank(read) && fields[field] === start[field];
     return !blank(record[field]) && (blank(fields[field]) || standIn)
       ? record[field]
       : fields[field];
   };
-  // a region that was worked out from the appellation is no stand-in: it is what our own table says
-  const workedOut = start.region !== facts?.appellation ? start.region : null;
   return {
     ...fields,
     producer: text("producer", facts?.producer),
     name: text("name", facts?.name),
     type: fields.type ?? record.type,
     countryCode: blank(fields.countryCode) ? record.countryCode : fields.countryCode,
-    region: text("region", facts?.region ?? workedOut),
+    region: blank(fields.region) ? record.region : fields.region,
   };
 }
 

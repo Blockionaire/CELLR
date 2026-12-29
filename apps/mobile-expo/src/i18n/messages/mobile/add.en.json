@@ -37,6 +37,7 @@
   },
   "record": {
     "differs": "{provider} says “{value}”. Check it.",
+    "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
     "without": "Go on without {provider}"
   },
   "read": {

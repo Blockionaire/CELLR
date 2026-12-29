@@ -797,7 +797,7 @@ function Editor({
       draft={{
         choice: item.choice,
         fields: item.fields,
-        recordId: item.recordId,
+        record: item.record,
         editingNew: item.editingNew,
         year: item.year,
         saved: item.saved,
@@ -805,7 +805,7 @@ function Editor({
       }}
       flow={{
         choose: (choice) => flow.choose(item.key, choice),
-        editNew: (next, recordId) => flow.editNew(item.key, next, recordId),
+        editNew: (next, record) => flow.editNew(item.key, next, record),
         setYear: (year) => flow.setYear(item.key, year),
       }}
       footer={(vintageReady) => (
@@ -895,9 +895,7 @@ function QuickConfirm({
                 wine.source === "typed" || wine.source === "record"
                   ? `mobile.batch.quick.${wine.source}`
                   : "mobile.batch.quick.reading",
-                {
-                  wine: described(wine.choice),
-                },
+                { wine: described(wine.choice), provider: wine.provider ?? "" },
               )}
             </Text>
           ) : null

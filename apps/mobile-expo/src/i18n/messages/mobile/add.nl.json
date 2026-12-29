@@ -37,6 +37,7 @@
   },
   "record": {
     "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
+    "nothing": "Hier is niets ingevuld uit {provider}: het stond al op het etiket of je vulde het zelf in. Zegt {provider} iets anders, dan zie je dat bij het veld.",
     "without": "Ga verder zonder {provider}"
   },
   "read": {

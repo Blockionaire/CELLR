@@ -1,9 +1,11 @@
 import {
+  countryName,
   noEndorsement,
   placeLine,
   RECORD_REASONS,
   safeHttpUrl,
   type CatalogSearchHit,
+  type RecordDifference,
   type RecordReason,
   type RecordSuggestion,
 } from "@cellr/domain";
@@ -11,11 +13,11 @@ import * as WebBrowser from "expo-web-browser";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
 import { Button } from "../../ui/button";
+import { ListRow } from "../../ui/list-row";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import type { Translate } from "./copy";
-import { WineOption } from "./fields";
 
 /**
  * "COULD BE THIS WINE" (the web's `RecordSuggestions`): records of an external source that may be the wine on the
@@ -29,12 +31,10 @@ type Provider = NonNullable<CatalogSearchHit["provider"]>;
 export function RecordSuggestions({
   records,
   onUse,
-  disabled,
   t,
 }: {
   records: readonly RecordSuggestion[];
   onUse: (hit: CatalogSearchHit) => void;
-  disabled: boolean;
   t: Translate;
 }) {
   const styles = useStyles();
@@ -52,8 +52,10 @@ export function RecordSuggestions({
         </Text>
       </View>
       {records.map(({ hit, reasons }) => (
-        <WineOption
-          detail={[
+        <ListRow
+          key={hit.recordId}
+          onPress={() => onUse(hit)}
+          subtitle={[
             [
               hit.type ? t(`wineTypes.${hit.type}`) : "",
               placeLine(hit.region, hit.countryCode, locale),
@@ -67,10 +69,6 @@ export function RecordSuggestions({
           ]
             .filter(Boolean)
             .join("\n")}
-          disabled={disabled}
-          key={hit.recordId}
-          onPress={() => onUse(hit)}
-          selected={false}
           title={`${hit.producer} · ${hit.name}`}
         />
       ))}
@@ -81,14 +79,20 @@ export function RecordSuggestions({
   );
 }
 
-/** Above the fields once a record is used: whose details they are, and the way back to the label alone. */
+/**
+ * Above the fields once a record is used: whose details they are, and the way back to the label alone. While nothing of
+ * the record is in the fields nothing is credited to it: it is only compared with them.
+ */
 export function RecordUsed({
   hit,
+  filled,
   onWithout,
   disabled,
   t,
 }: {
   hit: CatalogSearchHit;
+  /** Some field holds a value of the record. */
+  filled: boolean;
   onWithout: () => void;
   disabled: boolean;
   t: Translate;
@@ -98,9 +102,11 @@ export function RecordUsed({
   return (
     <View style={styles.list}>
       <Text accessibilityLiveRegion="polite" variant="small">
-        {t("addBottle.recordNotice", { provider: provider.name })}
+        {t(filled ? "addBottle.recordNotice" : "mobile.add.record.nothing", {
+          provider: provider.name,
+        })}
       </Text>
-      <RecordCredit provider={provider} t={t} />
+      {filled ? <RecordCredit provider={provider} t={t} /> : null}
       <Button
         disabled={disabled}
         kind="quiet"
@@ -108,6 +114,43 @@ export function RecordUsed({
         onPress={onWithout}
       />
     </View>
+  );
+}
+
+/**
+ * At a field where the record says something else: what it says, and one tap to take that. Not announced: several may
+ * come at once, and VoiceOver finds each with its field.
+ */
+export function RecordDiffers({
+  difference: { field, value },
+  provider,
+  onTake,
+  disabled,
+  t,
+}: {
+  difference: RecordDifference;
+  provider: string;
+  onTake: () => void;
+  disabled: boolean;
+  t: Translate;
+}) {
+  const locale = useLocale();
+  const said =
+    field === "type"
+      ? t(`wineTypes.${value}`)
+      : field === "countryCode"
+        ? (countryName(value, locale) ?? value)
+        : value;
+  return (
+    <>
+      <Text variant="small">{t("mobile.add.record.differs", { provider, value: said })}</Text>
+      <Button
+        disabled={disabled}
+        kind="secondary"
+        label={t("addBottle.placeCheck.use", { value: said })}
+        onPress={onTake}
+      />
+    </>
   );
 }
 

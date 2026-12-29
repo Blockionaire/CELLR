@@ -9,8 +9,12 @@ import {
   nearlyOwn,
   newWineOf,
   newWineOrigins,
+  creditOf,
+  filledBy,
+  recordAfter,
   recordOf,
   recordsOf,
+  takeFromRecord,
   reviewOf,
   vintageSource,
   whyOf,
@@ -109,8 +113,46 @@ describe("an external source's records", () => {
     ).toEqual([]);
     const nobodys = { ...SUGGESTION, hit: { ...RECORD, provider: null } };
     expect(recordsOf(withRecords({}, [nobodys]))).toEqual([]);
-    expect(recordOf(withRecords(), "another")).toBeNull();
+    expect(recordOf(withRecords(), { id: "another", before: {} })).toBeNull();
     expect(recordOf(withRecords(), null)).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ["no list", { 0: SUGGESTION }],
+    ["nothing", null],
+    ["words", "records"],
+  ])("are none when the answer has %s where they should be", (_, records) => {
+    const scan = result({
+      resolution: { reasons: {}, records } as unknown as NonNullable<ScanResult["resolution"]>,
+    });
+    expect(recordsOf(scan)).toEqual([]);
+    expect(reviewOf(scan).status).toBe("new");
+  });
+
+  it("leave out a suggestion that is not what it should be, and keep the others", () => {
+    const { hit } = SUGGESTION;
+    const wrong: unknown[] = [
+      null,
+      "a record",
+      {},
+      { hit: null, reasons: [] },
+      { hit },
+      { hit, reasons: "same_name" },
+      { hit, reasons: [1] },
+      { hit: { ...hit, kind: "wine" }, reasons: [] },
+      { hit: { ...hit, recordId: 7 }, reasons: [] },
+      { hit: { ...hit, producer: undefined }, reasons: [] },
+      { hit: { ...hit, name: null }, reasons: [] },
+      { hit: { ...hit, type: "purple" }, reasons: [] },
+      { hit: { ...hit, region: {} }, reasons: [] },
+      { hit: { ...hit, provider: "A source" }, reasons: [] },
+      { hit: { ...hit, provider: { ...hit.provider, name: 3 } }, reasons: [] },
+      { hit: { ...hit, provider: { ...hit.provider, id: undefined } }, reasons: [] },
+      { hit: { ...hit, provider: { ...hit.provider, attribution: 3 } }, reasons: [] },
+    ];
+    expect(recordsOf(withRecords({}, [...wrong, SUGGESTION] as RecordSuggestion[]))).toEqual([
+      SUGGESTION,
+    ]);
   });
 
   it("change nothing until one is used: then only what the label left out, marked as the source's", () => {
@@ -118,9 +160,10 @@ describe("an external source's records", () => {
     const review = reviewOf(scan);
     expect(review.status).toBe("new");
     expect(review.start).toMatchObject({ type: null, countryCode: "", region: "" });
-    const fields = withRecord(review, scan, review.start, RECORD);
+    const { fields, record } = withRecord(review, scan, review.start, RECORD);
     expect(fields).toMatchObject({ type: "red", countryCode: "FR", region: "Bourgogne" });
-    const origins = newWineOrigins(review, fields, RECORD);
+    expect(recordOf(scan, record)).toBe(RECORD);
+    const origins = newWineOrigins(review, fields, record);
     expect(origins).toMatchObject({
       producer: { source: "label" },
       name: { source: "label" },
@@ -128,13 +171,61 @@ describe("an external source's records", () => {
       countryCode: { source: "record" },
       region: { source: "record" },
     });
-    expect(newWineOf(fields, RECORD.recordId)).toMatchObject({ sourceRecordId: RECORD.recordId });
+    expect(newWineOf(fields, record)).toMatchObject({ sourceRecordId: RECORD.recordId });
     expect(newWineOf(fields)).not.toHaveProperty("sourceRecordId");
     // and back: what was typed since stays
-    expect(withoutRecord(review, { ...fields, region: "Typed" }, RECORD)).toEqual({
+    const typed = { ...fields, region: "Typed" };
+    expect(withoutRecord(typed, recordAfter(record, fields, typed)!)).toEqual({
       ...review.start,
       region: "Typed",
     });
+  });
+
+  it("credit nothing when the label had it all, or once everything they filled in was typed over", () => {
+    const scan = withRecords({
+      facts: facts({ type: "red", countryCode: "FR", region: "Beaune" }),
+    });
+    const review = reviewOf(scan);
+    const nothing = withRecord(review, scan, review.start, RECORD);
+    expect(nothing.fields).toEqual(review.start);
+    expect(creditOf(nothing.record)).toBeNull();
+    expect(newWineOf(nothing.fields, nothing.record)).not.toHaveProperty("sourceRecordId");
+
+    const open = withRecords({ facts: facts({ type: "red", countryCode: "FR", region: null }) });
+    const { fields, record } = withRecord(reviewOf(open), open, reviewOf(open).start, RECORD);
+    expect(creditOf(record)).toBe(RECORD.recordId);
+    // letter by letter, back to the same word: it is the person's now
+    const half = { ...fields, region: "Bourgogn" };
+    const after = recordAfter(recordAfter(record, fields, half), half, fields);
+    expect(creditOf(after)).toBeNull();
+    expect(newWineOf(fields, after)).not.toHaveProperty("sourceRecordId");
+    expect(newWineOrigins(reviewOf(open), fields, after).region).toEqual({ source: "typed" });
+  });
+
+  it("gone on without keep what the person typed, also when it is what the record says", () => {
+    const scan = withRecords({ facts: facts({ type: null, countryCode: null, region: null }) });
+    const review = reviewOf(scan);
+    const typed = { ...review.start, region: "Bourgogne" };
+    const { fields, record } = withRecord(review, scan, typed, RECORD);
+    expect(filledBy(record)).toEqual(["type", "countryCode"]);
+    expect(newWineOrigins(review, fields, record).region).toEqual({ source: "typed" });
+    expect(withoutRecord(fields, record)).toEqual(typed);
+  });
+
+  it("give one value where they say something else, and take it back to what stood there", () => {
+    const scan = withRecords({
+      facts: facts({ type: "white", countryCode: "FR", region: "Beaune" }),
+    });
+    const review = reviewOf(scan);
+    const used = withRecord(review, scan, review.start, RECORD);
+    expect(used.fields.type).toBe("white");
+    const taken = takeFromRecord(used.fields, used.record, "type", RECORD);
+    expect(taken.fields).toEqual({ ...review.start, type: "red" });
+    expect(newWineOrigins(review, taken.fields, taken.record).type).toEqual({ source: "record" });
+    expect(newWineOf(taken.fields, taken.record)).toMatchObject({
+      sourceRecordId: RECORD.recordId,
+    });
+    expect(withoutRecord(taken.fields, taken.record)).toEqual(review.start);
   });
 });
 

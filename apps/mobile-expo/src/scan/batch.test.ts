@@ -1192,15 +1192,36 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
 
   it("a new wine with an external source's details says so on its card, and sends whose they are", async () => {
     const recordId = "11111111-1111-4111-8111-111111111111";
+    const provider = { id: "src", name: "A source", license: "CC0-1.0", licenseUrl: null };
+    const hit = { kind: "record", recordId, producer: "Maison Neuve", name: "Rouge", type: "red" };
+    const suggestion = {
+      hit: {
+        ...hit,
+        countryCode: "FR",
+        region: "Alsace",
+        provider: { ...provider, attribution: "" },
+      },
+      reasons: ["same_name"],
+    };
+    const used = { id: recordId, before: { region: "" } };
     const ctx = setup();
-    ctx.handlers.scan = async () => unknownWine() as unknown as ScanResult;
+    ctx.handlers.scan = async () =>
+      ({
+        ...unknownWine(),
+        resolution: { reasons: {}, records: [suggestion] },
+      }) as unknown as ScanResult;
     await ctx.shoot(1);
     expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
-    ctx.flow.editNew(key(1), ctx.item(1).fields, recordId);
+    ctx.flow.editNew(key(1), ctx.item(1).fields, used);
     expect(quickLookOf(ctx.item(1)).wine).toMatchObject({
       source: "record",
+      provider: "A source",
       choice: { kind: "new", wine: { sourceRecordId: recordId } },
     });
+    // used, and nothing of it in the fields: it is the label's reading, and nobody is credited
+    ctx.flow.editNew(key(1), ctx.item(1).fields, { id: recordId, before: {} });
+    expect(quickLookOf(ctx.item(1)).wine).toMatchObject({ source: "reading" });
+    expect(quickLookOf(ctx.item(1)).wine?.choice.wine).not.toHaveProperty("sourceRecordId");
     ctx.flow.editNew(key(1), ctx.item(1).fields, null);
     expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
   });
@@ -2226,8 +2247,14 @@ describe("a photo without an answer is filled in by hand", () => {
     await ctx.shoot(1);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
     expect(canFillIn(ctx.batch(), ctx.item(1))).toBe(true);
+    // of an earlier reading: what is typed now is nobody else's
+    ctx.store.update(ctx.batch().id, (b) => ({
+      ...b,
+      items: b.items.map((i) => ({ ...i, record: { id: "a-record", before: { region: "" } } })),
+    }));
     ctx.flow.byHand(key(1));
     expect(ctx.item(1)).toMatchObject({ read: "read", editingNew: true, year: null, choice: null });
+    expect(ctx.item(1).record).toBeNull();
     expect(ctx.item(1).thumbUri).not.toBeNull();
     ctx.handlers.items = async () => ({
       status: "open",

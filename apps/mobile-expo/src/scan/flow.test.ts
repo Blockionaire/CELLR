@@ -1369,22 +1369,27 @@ describe("the review after a scan: the web's rules", () => {
 
   it("an external source's record used goes along with the new wine, until the person goes on without it", async () => {
     const recordId = "11111111-1111-4111-8111-111111111111";
+    const used = { id: recordId, before: { region: "" } };
     const ctx = setup((h) => {
       h.wines = [];
       h.scan = read({});
     });
     await ctx.flow.start("user-a", "camera");
     const { fields } = ctx.store.get()!;
-    expect(ctx.store.get()!.recordId).toBeNull();
-    ctx.flow.editNew(fields, recordId);
-    // a field changed afterwards keeps it
+    expect(ctx.store.get()!.record).toBeNull();
+    ctx.flow.editNew(fields, used);
+    // another field changed afterwards keeps it
     ctx.flow.editNew({ ...fields, name: "Cuvée Corrigée" });
     expect(ctx.store.get()!).toMatchObject({
-      recordId,
+      record: used,
       choice: { wine: { name: "Cuvée Corrigée", sourceRecordId: recordId } },
     });
+    // the one it filled in, typed over: nothing of it is left to credit
+    ctx.flow.editNew({ ...fields, region: "Typed" });
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+    ctx.flow.editNew(fields, used);
     ctx.flow.editNew(fields, null);
-    expect(ctx.store.get()!.recordId).toBeNull();
+    expect(ctx.store.get()!.record).toBeNull();
     expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
   });
 
@@ -1461,8 +1466,11 @@ describe("a photo that was not read is filled in by hand", () => {
     await ctx.flow.start("user-a", "camera");
     const { id, photo, key } = ctx.store.get()!;
     const before = ctx.network.mock.calls.length;
+    // of an earlier reading: what is typed now is nobody else's
+    ctx.store.update(id, { record: { id: "a-record", before: { region: "" } } });
     ctx.flow.byHand();
     expect(ctx.store.get()).toMatchObject({
+      record: null,
       id,
       photo,
       key,

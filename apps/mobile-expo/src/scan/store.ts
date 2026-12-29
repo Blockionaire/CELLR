@@ -8,6 +8,7 @@ import type {
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
 import type { ScanAdd } from "./flow";
+import type { UsedRecord } from "./review";
 
 /**
  * THE SCAN IN PROGRESS: one at a time, in memory only. It holds a household's data (the photo on disk, what the label
@@ -56,8 +57,8 @@ export interface ScanDraft {
    * grape suggests, scan/review.ts), kept while another wine is tried. Picking "a new wine" makes `choice` of them.
    */
   fields: DraftFields;
-  /** The external source's record the person used for the new wine (scan/review.ts, `recordOf`); null: none. */
-  recordId: string | null;
+  /** The external source's record the person used for the new wine (scan/review.ts); null: none. */
+  record: UsedRecord | null;
   /** The review is on the new wine's fields (rather than on a wine that exists). */
   editingNew: boolean;
   year: number | null;

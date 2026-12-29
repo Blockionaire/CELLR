@@ -69,7 +69,10 @@ const decided = photoItem("k", 3, {
     appellation: "Pauillac",
     grapes: "Merlot, Shiraz",
   },
-  recordId: "11111111-1111-4111-8111-111111111111",
+  record: {
+    id: "11111111-1111-4111-8111-111111111111",
+    before: { region: "", type: null },
+  },
   year: 2019,
   vintageSet: true,
   quantity: 6,
@@ -296,6 +299,16 @@ describe("a photo's record", () => {
       appellation: "",
       grapes: "",
     });
+    // an external source's record: what it filled in is kept only where it can be, and nothing else is credited to it
+    expect(with_({ record: "a-record" }).record).toBeNull();
+    expect(with_({ record: { before: {} } }).record).toBeNull();
+    expect(with_({ record: { id: "r", before: "region" } }).record).toEqual({
+      id: "r",
+      before: {},
+    });
+    expect(
+      with_({ record: { id: "r", before: { region: "", name: 4, type: "blue", year: 1 } } }).record,
+    ).toEqual({ id: "r", before: { region: "" } });
     // what was added cannot be read: perhaps added, so only ever sent with its own key
     expect(with_({ saved: { bottleIds: 3 } })).toMatchObject({ saved: null, mayHaveSaved: true });
     // read, and its answer cannot be: asked again for free, never simply read a second time
