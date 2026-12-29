@@ -6,7 +6,14 @@ import { withWriteFaults } from "../../api/faults";
 import { fakeCellr, type FakeBottle } from "../../test/fake-cellr";
 import { createCellarWrites } from "./actions";
 import type { OutReason } from "./take-out";
-import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import {
+  heldTaking,
+  leftToTake,
+  NONE_TAKEN,
+  notAskedYet,
+  takeEach,
+  type TakenMany,
+} from "./take-many";
 
 /** Several bottles taken out together, with the app's own client and writes against the stand-in server. */
 const WINE: WineSummary = {
@@ -131,6 +138,14 @@ describe("taking several out", () => {
     expect(s.sent()).toEqual(["/bottles/b1"]); // looked up in History, not sent again
     expect(s.status()).toEqual(["gifted", "in_cellar", "in_cellar"]); // the others were never asked for again
     expect(heldTaking(held.these, settled)).toBeNull();
+  });
+
+  it("lets the chosen ones wait while an earlier one is settled first", () => {
+    const [b1, b2, b3] = [{ id: "b1" }, { id: "b2" }, { id: "b3" }];
+    expect(notAskedYet([b2, b3], [b1])).toEqual([b2, b3]); // b1 was asked for before, these two were not
+    expect(notAskedYet([b1, b2], [b1])).toEqual([b2]);
+    expect(notAskedYet([b1], [b1, b2])).toEqual([]);
+    expect(notAskedYet([], [b1])).toEqual([]);
   });
 
   it("keeps nothing after a run that is certain: all out, or stopped before anything was sent", () => {

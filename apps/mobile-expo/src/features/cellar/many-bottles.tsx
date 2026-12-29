@@ -27,7 +27,14 @@ import type { CellarContext } from "./hooks";
 import type { Opened } from "./open-many";
 import { useErrorText } from "./parts";
 import type { OutReason } from "./take-out";
-import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import {
+  heldTaking,
+  leftToTake,
+  NONE_TAKEN,
+  notAskedYet,
+  takeEach,
+  type TakenMany,
+} from "./take-many";
 import { BarButton, BarMain } from "./wine-bar";
 
 /** Taking several out: which, why, and how far it came. Held by the page, so that it outlives the sheet. */
@@ -204,9 +211,14 @@ export function useManyBottles({
   // ---- Taking out -----------------------------------------------------------------------------------------------
   const takeOut = () => {
     if (off || count === 0) return;
-    // first the one that was not heard of: another try would leave it unknown
+    // first the one that was not heard of: another try would leave it unknown. The sheet says so, and the chosen ones
+    // stay chosen (`doneChoosing`).
     if (unsure) return setTaking(unsure);
     setTaking({ these: chosen, reason: "removed", run: NONE_TAKEN, busy: false, over: false });
+  };
+  /** Ends the choosing, unless bottles are chosen that this run was not about: those still wait for their own turn. */
+  const doneChoosing = (now: Taking) => {
+    if (notAskedYet(chosen, now.these).length === 0) setSelecting(false);
   };
   const outOf = (run: TakenMany): Opened[] =>
     run.out.map(({ bottleId, previous }) => ({
@@ -230,7 +242,7 @@ export function useManyBottles({
     setUnsure(still && { ...now, ...still });
     const out = outOf(now.run);
     if (out.length === 0) return;
-    setSelecting(false);
+    doneChoosing(now);
     if (empties(now)) return leaveEmpty();
     // said on the page as well, when it was closed before the last one: with the Undo of those that are out
     setSaid(
@@ -266,7 +278,7 @@ export function useManyBottles({
   const undoAll = async (now: Taking) => {
     setTaking({ ...now, busy: true });
     await putBack(...outOf(now.run));
-    setSelecting(false);
+    doneChoosing(now);
     // one that could not be put back is a Notice in the page, with its own way to try again
     setTaking(null);
     setUnsure(null); // there is only an Undo once every one was dealt with
@@ -286,6 +298,7 @@ export function useManyBottles({
       outText={outText}
       subtitle={`${detail.wine.name} ${formatVintage(detail.year)}`}
       taking={taking}
+      waiting={selecting ? notAskedYet(chosen, taking.these).length : 0}
     />
   ) : null;
 
@@ -433,6 +446,7 @@ export function TickRow({
 
 function TakeManySheet({
   taking,
+  waiting,
   subtitle,
   outText,
   errorMessage,
@@ -442,6 +456,8 @@ function TakeManySheet({
   onClose,
 }: {
   taking: Taking;
+  /** So many others are chosen, and wait until this one is settled. */
+  waiting: number;
   subtitle: string;
   outText: (reason: OutReason, count: number) => string;
   errorMessage: (error: unknown) => string;
@@ -502,6 +518,7 @@ function TakeManySheet({
       subtitle={subtitle}
       title={t(gift ? "gaveAwayTitle" : "removeTitle", { count: these.length })}
     >
+      {waiting > 0 ? <Text>{tMany("first", { count: waiting })}</Text> : null}
       {over || run.stopped ? (
         <Notice
           message={result}

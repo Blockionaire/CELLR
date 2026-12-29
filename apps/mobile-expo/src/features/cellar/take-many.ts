@@ -23,6 +23,12 @@ export const NONE_TAKEN: TakenMany = { out: [], elsewhere: [], stopped: null };
 export const leftToTake = (these: readonly { id: string }[], run: TakenMany): number =>
   these.length - run.out.length - run.elsewhere.length;
 
+/** The chosen ones a run is not about: they wait while one from before, whose answer was lost, is settled first. */
+export const notAskedYet = <B extends { id: string }>(
+  chosen: readonly B[],
+  these: readonly { id: string }[],
+): B[] => chosen.filter((b) => !these.some((x) => x.id === b.id));
+
 /**
  * What stays of a run when its sheet is closed: the bottle whose answer was lost, for the same reason, as after a single
  * try (`heldTakeOut`). Only trying that one again says whether it is out, with its Undo. The bottles that were not tried
