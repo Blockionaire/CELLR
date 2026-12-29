@@ -40,10 +40,11 @@ another: the photo after the twentieth starts the next. Nothing on the server ch
 
 - **An answer that was lost is asked from the batch its photo was sent in.** Starting a batch ends the one before it, and
   the server does not keep an answer that comes in after that. So the next one is not started while the answer to a photo of
-  this one may still come: at most a minute and a half. The answers of a batch that is over go with the server's daily
+  this one may still come: at most a minute and a half, counted from when it was lost on a clock that changing the phone's
+  own does not touch. The answers of a batch that is over go with the server's daily
   clean-up. A photo whose answer was lost then stays lost: it is not read again, and its bottle is added by hand.
 - **A batch that is full by the server's own count** (photos left out before the app was closed count there too) is
-  answered before anything is read, and is replaced once for that photo.
+  answered before anything is read, and is replaced once for that photo, after the same wait.
 - **The counts at the end** (`complete`) are those of the whole batch. They are said once, to the last of the server's
   batches: the ones before it are over by then.
 - **The list compares a new wine with the household's wines once**, and with each wine the batch makes once, not again at
@@ -54,11 +55,18 @@ another: the photo after the twentieth starts the next. Nothing on the server ch
 
 ### When the phone locks
 
-While photos are read the screen stays on (`scan/batch-awake.ts`, `expo-keep-awake`), and no longer than that. When the
+While photos are read or bottles added the screen stays on (`scan/batch-awake.ts`, `expo-keep-awake`), and no longer than that. When the
 person locks the phone or leaves the app, iOS may cut off the photo on its way, and reading stops. Back in the app it
 goes on by itself (`away` and `back` in `scan/batch.ts`): the server is first asked for the answer that was cut off, for
 free, and only when it answers are the others read. A photo that never arrived waits for a tap. Without a connection, or
 when it stopped for another reason (a limit, consent), nothing goes on by itself.
+
+### Without a connection
+
+A cellar often has no signal. Photos can be taken as always; none is sent, and all of them wait (`stop` "unreached"). Once
+the iPhone says that there is a connection again, reading goes on by itself, while the app is
+open and after any bottles being added. When CELLR could not be reached though the iPhone never said that there was no connection (the server is
+down), it goes on with one tap.
 
 ### When the server refuses the next of its batches
 

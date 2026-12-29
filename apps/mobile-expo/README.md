@@ -644,7 +644,10 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   deleted as soon as it cannot be read again; the 480 px copy stays for the list. The AI consent gate is asked before
   **every** photo, with the withdrawal stop of the single scan; no consent stops the batch with the consent panel, and
   the photos wait. States: waiting, reading, found, check it, not read, needs your consent, paused, answer not received.
-- **The phone.** The screen stays on while photos are read. Locked anyway, reading goes on by itself once the app is back.
+- **The phone.** The screen stays on while photos are read or bottles added. Locked anyway, reading goes on by itself once
+  the app is back.
+- **No connection.** Photos can still be taken: they wait, none fails, and they are read by themselves once the iPhone says
+  that there is a connection again (tested over the real API client in `scan/batch-offline.test.ts`).
 - **Paid readings only from a tap.** Taking the photo is the tap; a reading again is its own tap (**Read again**, only
   after a certain failure). An answer lost on the way is **never** read again: its answer is asked from the batch
   (`GET /scan-sessions/:id/items`, free), at once and on **Ask for the answer again**. Only when the server never took
@@ -2023,8 +2026,9 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
    answer is asked from the batch and it shows "Found", with no second reading. Close, arm the switch again, go on,
    **Add 2 bottles**: photo A "May have been added", photo B "Added". **Try again**: A "Added", and the cellar has each
    bottle once.
-7. **Offline.** In a new batch, airplane mode on, add a photo: "couldn't be reached", nothing lost. Airplane mode off,
-   **Go on**: it is read.
+7. **Offline.** In a new batch, airplane mode on, add a photo: "There is no connection", nothing lost. Airplane mode off,
+   it is read by itself. Then five photos in airplane mode, with the first of the batch read before it: all five wait, none
+   fails, and they are read once airplane mode is off.
 8. **Switch and close.** With photos in a batch, switch the household in Profile: a question names the bottles. **Cancel**:
    nothing changed. Again, **Delete and go on**: the batch is gone, and nothing asks about it in the other household. Start
    one again, close the screen and open it from the scanner (**Go on with your batch**): it is there. Close the app from the

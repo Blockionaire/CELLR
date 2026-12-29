@@ -374,9 +374,16 @@ export const asksFirst = (batch: Batch | null): boolean =>
   batch?.stop?.reason === "consent" || batch?.stop?.reason === "refused";
 
 /** Why the batch sends no more photos, in words; or, for a limit whose time has passed, that it can go on. */
-export function stopText(t: Translate, batch: Batch, locale: string, now: number): string {
+export function stopText(
+  t: Translate,
+  batch: Batch,
+  locale: string,
+  now: number,
+  offline: boolean,
+): string {
   const stop = batch.stop!;
   if (stopOver(stop, now)) return t("mobile.batch.stop.over");
+  if (stop.reason === "unreached" && offline) return t("mobile.batch.stop.offline");
   if (refusedHalfway(batch)) return t("mobile.batch.stop.refusedHalfway");
   switch (stop.reason) {
     case "consent":
@@ -416,7 +423,7 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
   const now = useNow().getTime();
-  const text = stopText(t, batch, locale, now);
+  const text = stopText(t, batch, locale, now, useOffline());
   const meanwhile = meanwhileText(t, batch, now);
   const unread = batch.items.filter(
     (i) => !i.dropped && (i.read === "waiting" || i.read === "paused"),
@@ -446,6 +453,7 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
         />
       ) : stop.reason !== "refused" || refusedHalfway(batch) ? (
         <Button
+          needsConnection
           disabled={batch.saving}
           kind="secondary"
           label={t("mobile.batch.actions.goOn")}

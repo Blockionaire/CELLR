@@ -367,6 +367,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
       unsure: app.unsure,
     }),
     now: () => at.clock,
+    running: () => at.clock,
     later,
   });
   const changed = vi.fn();
@@ -383,6 +384,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     kept,
     changed,
     now: () => at.clock,
+    running: () => at.clock,
     later,
   });
   const idle = async () => {

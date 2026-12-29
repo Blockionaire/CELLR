@@ -98,7 +98,6 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.choose")',
     't("mobile.batch.end")',
     't("mobile.add.camera.settings")',
-    't("mobile.batch.actions.goOn")',
     'open ? t("mobile.batch.actions.closeEditor") : t("mobile.batch.actions.check")',
     't("mobile.batch.actions.countWith", { n: same.n })',
     't("mobile.batch.actions.separate")',

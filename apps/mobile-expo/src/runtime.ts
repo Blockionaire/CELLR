@@ -43,7 +43,7 @@ import { photoFileSystem } from "./device/photo-file-system";
 import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
-import { awakeWhileReading } from "./scan/batch-awake";
+import { awakeWhileBusy } from "./scan/batch-awake";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
 import { createBatchStart, type BatchStart } from "./scan/batch-start";
@@ -260,6 +260,7 @@ export function createRuntime(config: AppConfig): Runtime {
   const batchStart = createBatchStart();
   const batch = createBatchFlow({
     waits: batchStart.again,
+    offline: connection.readOnly,
     api,
     kept,
     store: batches,
@@ -300,7 +301,14 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   limitPictures();
   watchPhone(connection, savedCopies, kept, batch);
-  awakeWhileReading(batches, keepAwake);
+  awakeWhileBusy(batches, keepAwake);
+  // a batch that stopped without a connection goes on when there is one
+  let mayWrite = !connection.readOnly();
+  connection.subscribe(() => {
+    const before = mayWrite;
+    mayWrite = !connection.readOnly();
+    if (mayWrite && !before) batch.online();
+  });
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])

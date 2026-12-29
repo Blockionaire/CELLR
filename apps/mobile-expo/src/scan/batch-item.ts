@@ -33,6 +33,9 @@ export type ReadState =
   /** Sent, but the answer was lost: it is asked from the batch, never read again. */
   | "lost";
 
+/** How long this launch has been running (ms): changing the phone's clock does not change it. */
+export const sinceLaunch = (): number => Math.round(performance.now());
+
 export interface BatchItem {
   /** A uuid: the photo's `sessionItem` and its bottle's idempotency key, for life. */
   key: string;
@@ -42,7 +45,7 @@ export interface BatchItem {
   photo: LocalPhoto | null;
   /** The server's batch this photo was last sent in: a lost answer is asked there. Null: not sent in one. */
   sentIn: string | null;
-  /** When its answer was lost (the clock's ms), for the second look (`check`). */
+  /** When its answer was lost, for the second look (`check`): by `sinceLaunch`, so it says nothing in another launch. */
   lostAt: number | null;
   /** The small copy, for the list. */
   thumbUri: string | null;

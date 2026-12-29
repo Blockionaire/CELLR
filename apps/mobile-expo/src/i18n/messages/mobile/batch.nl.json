@@ -96,6 +96,7 @@
     "refusedHalfway": "Er kunnen nu geen foto's van deze reeks meer worden gelezen voor dit huishouden. De foto's die al zijn gelezen, kun je nog controleren en toevoegen. De andere blijven hier staan: probeer het later opnieuw, of laat ze weg en scan die flessen een voor een.",
     "unchecked": "{app} kon niet nagaan welke van deze flessen al in je kelder liggen. De wachtende foto's blijven hier staan tot dat lukt, zodat er niets twee keer wordt gelezen of toegevoegd. Probeer het zo nog eens.",
     "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan.",
+    "offline": "Er is geen verbinding. De wachtende foto's blijven hier staan en worden vanzelf gelezen als {app} open is en er weer verbinding is.",
     "resumed": "{app} werd afgesloten voordat alle foto's waren gelezen. Er wordt niets verstuurd tot je op de knop tikt.",
     "device": "Deze iPhone kon niet vastleggen dat een foto wordt gelezen, dus die is niet verstuurd. Misschien is hij vol: maak wat ruimte en ga dan verder."
   },

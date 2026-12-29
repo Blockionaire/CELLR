@@ -66,7 +66,7 @@ describe("a batch of 150 photos", () => {
     expect(list).toMatch(
       /stop\.reason === "resumed" \|\| stopOver\(stop, now\) \? \(\s*<Button\s+needsConnection/,
     );
-    expect(screen).toContain("stopText(t, batch, locale, now)");
+    expect(screen).toContain("stopText(t, batch, locale, now, readOnly)");
   });
 
   it("refused halfway, the list says that what was read can be added, and offers to go on", () => {

@@ -255,6 +255,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
   let user: string | null = "user-a";
   let active: string | null | undefined = HOME;
   let clock = 1_000_000;
+  /** What the person changed the phone's clock by. */
+  let set = 0;
   /** What the flow asked to run later (the second look at a lost answer), by the test's clock. */
   let timers: { run: () => void; at: number }[] = [];
   const changed = vi.fn();
@@ -268,7 +270,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     currentUser: () => user,
     currentHousehold: () => active,
     changed,
-    now: () => clock,
+    now: () => clock + set,
+    running: () => clock,
     later: (run, ms) => void timers.push({ run, at: clock + ms }),
     ...(options.consent ? { consent: options.consent } : {}),
   });
@@ -292,6 +295,7 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     signOut: () => (user = null),
     switchTo: (household: string) => (active = household),
     tick: (ms: number) => (clock += ms),
+    setClock: (by: number) => (set += by),
     /** How many looks are planned. */
     planned: () => timers.length,
     /** Lets `ms` pass: what was due runs, and is let run to its end. */
@@ -589,10 +593,48 @@ describe("the server's batch", () => {
     expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2)]);
     expect(ctx.item(3).read).toBe("waiting");
     expect(starts).toBe(1);
-    // nobody waits for ever for an answer that does not come
-    for (let past = 0; past <= READING_AT_MOST_MS; past += SETTLE_MS) await ctx.wait(SETTLE_MS);
+    // nobody waits for ever for an answer that does not come, nor for a clock that was put back or on
+    ctx.setClock(-3_600_000);
+    await ctx.wait(SETTLE_MS);
+    ctx.setClock(2 * 3_600_000);
+    await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(1);
+    ctx.setClock(-3 * 3_600_000);
+    for (let past = 2 * SETTLE_MS; past <= READING_AT_MOST_MS; past += SETTLE_MS)
+      await ctx.wait(SETTLE_MS);
     expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2), key(3)]);
     expect(starts).toBe(2);
+  });
+
+  it("nor one that is full by the server's own count: it waits as long, and the photo goes in the next", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 20, expiresAt: "x" },
+    });
+    ctx.handlers.scan = async ({ sessionItem, sessionId }) => {
+      if (sessionItem === key(1)) throw new ApiError("NETWORK", "no answer", true);
+      if (sessionId === "session-1") throw new ApiError("CONFLICT", "full", false, null, 409);
+      return found();
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 1,
+      items: [{ item: key(1), readings: 1, result: null }],
+    });
+    await ctx.shoot(2);
+    ctx.flow.resume();
+    await flush();
+    await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(1);
+    expect(ctx.item(2)).toMatchObject({ read: "waiting", sentIn: null });
+    expect(ctx.batch().stop).toBeNull();
+    // asked once, not again and again while it waits
+    expect(ctx.scans().filter((s) => s.sessionItem === key(2))).toHaveLength(1);
+    for (let past = SETTLE_MS; past <= READING_AT_MOST_MS; past += SETTLE_MS)
+      await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(2);
+    expect(ctx.item(2)).toMatchObject({ read: "read", sentIn: "session-2" });
   });
 
   it("takes no more photos than the batch holds, whatever one of the server's holds", async () => {

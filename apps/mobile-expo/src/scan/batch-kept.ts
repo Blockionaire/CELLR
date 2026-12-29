@@ -1,5 +1,12 @@
 import { headOf, type KeptHead } from "./batch-format";
-import { BATCH_LIMIT, stopOver, type Batch, type BatchItem, type BatchStop } from "./batch-item";
+import {
+  BATCH_LIMIT,
+  sinceLaunch,
+  stopOver,
+  type Batch,
+  type BatchItem,
+  type BatchStop,
+} from "./batch-item";
 import {
   overdue,
   type Asker,
@@ -116,10 +123,13 @@ export function createKeptBatches(deps: {
   /** Who is signed in, and their active household. */
   who: () => Someone | null;
   now?: () => number;
+  /** As in scan/batch.ts. */
+  running?: () => number;
   later?: (run: () => void, ms: number) => void;
 }): KeptBatches {
   const { keep, store } = deps;
   const now = deps.now ?? Date.now;
+  const running = deps.running ?? sinceLaunch;
   const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
 
   /** The batch in memory, as far as it is on the device. */
@@ -353,7 +363,7 @@ export function createKeptBatches(deps: {
       thumbUri,
       read: lost ? "lost" : waits && !photo ? "failed" : unsent ? "waiting" : item.read,
       // the request may have left a moment before the app was closed: the second look is counted from now
-      lostAt: lost ? now() : item.lostAt,
+      lostAt: lost ? running() : null,
     };
   };
   const stopOf = (head: KeptHead, items: readonly BatchItem[]): BatchStop | null => {
