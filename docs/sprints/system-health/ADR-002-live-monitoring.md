@@ -78,13 +78,13 @@ counted as CI.
 
 ## Who sees what
 
-| Surface                      | Who                                                                    | Shows                                                                                                                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/health`            | anyone                                                                 | `{"status":"ok"}` while the app runs. Nothing else (no DB, no version)                                                                                                   |
-| `GET /api/health/ready`      | holder of `CELLR_HEALTH_READY_TOKEN` (≥ 24 chars)                      | one word + monitor state; 200 only while the monitor runs on time and every infrastructure check is measured and not failed, otherwise 503; **404 when no token is set** |
-| `GET /api/cron/health`       | holder of `CELLR_HEALTH_ROUND_SECRET`, else `CRON_SECRET` (≥ 16 chars) | recorded or not, outcome, and the **number** of failed infrastructure checks (when skipped: those of the round that ran instead)                                         |
-| System › Health, the overlay | admins (proxy 404 + page check + `assertAdmin`)                        | everything stored: statuses, reasons, numbers, what each check proves                                                                                                    |
-| The repository (public)      | anyone                                                                 | what is measured (catalogue, thresholds), never a measurement                                                                                                            |
+| Surface                      | Who                                                                    | Shows                                                                                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/health`            | anyone                                                                 | `{"status":"ok"}` while the app runs. Nothing else (no DB, no version)                                                                                                                     |
+| `GET /api/health/ready`      | holder of `CELLR_HEALTH_READY_TOKEN` (≥ 24 chars)                      | one word + monitor state; 200 while the monitor runs (at most late: one lost round) and every infrastructure check is measured and not failed, otherwise 503; **404 when no token is set** |
+| `GET /api/cron/health`       | holder of `CELLR_HEALTH_ROUND_SECRET`, else `CRON_SECRET` (≥ 16 chars) | recorded or not, outcome, and the **number** of failed infrastructure checks (when skipped: those of the round that ran instead)                                                           |
+| System › Health, the overlay | admins (proxy 404 + page check + `assertAdmin`)                        | everything stored: statuses, reasons, numbers, what each check proves                                                                                                                      |
+| The repository (public)      | anyone                                                                 | what is measured (catalogue, thresholds), never a measurement                                                                                                                              |
 
 ## Isolation from the map and from CELLR
 
@@ -107,11 +107,11 @@ down with CELLR, so the outage must be **detected and reported by something that
 **The owner's choice (2026-11-19): no operational status in public GitHub Actions.** The design is one external,
 private uptime provider doing three jobs (OPERATIONS.md §3):
 
-| Monitor at the provider                        | Detects                                                                     | State after sprint 2                                   |
-| ---------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A. Round trigger (every 10 min)                | app down, or the database takes no round (503); also _starts_ the rounds    | endpoint built, own secret `CELLR_HEALTH_ROUND_SECRET` |
-| B. Readiness (`/api/health/ready`)             | monitor late or stopped, an infrastructure check failed or unmeasured (503) | endpoint built (token)                                 |
-| C. Dead man's switch (`CELLR_HEALTH_PING_URL`) | rounds stopped for any reason: A not firing, app or database down           | ping built                                             |
+| Monitor at the provider                        | Detects                                                                        | State after sprint 2                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| A. Round trigger (every 10 min)                | app down, or the database takes no round (503); also _starts_ the rounds       | endpoint built, own secret `CELLR_HEALTH_ROUND_SECRET` |
+| B. Readiness (`/api/health/ready`)             | monitor stopped or failing, an infrastructure check failed or unmeasured (503) | endpoint built (token)                                 |
+| C. Dead man's switch (`CELLR_HEALTH_PING_URL`) | rounds stopped for any reason: A not firing, app or database down              | ping built                                             |
 
 The provider alerts through its own channels, independent of CELLR, Vercel and GitHub. Choosing and configuring it
 is the owner's step; no code change is needed.

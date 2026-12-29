@@ -15,9 +15,9 @@ import { runHealthRound, type RoundResult } from "./round";
  *   GET /api/health         PUBLIC liveness: {"status":"ok"} and nothing else. No database, no detail, no version.
  *                           Answers as long as the app runs; an external uptime check watches it.
  *   GET /api/health/ready   readiness for an external uptime provider, with CELLR_HEALTH_READY_TOKEN: one word
- *                           for the whole system from the stored measurements (no probe runs). 200 only while the
- *                           monitor runs on time and every infrastructure check is measured and not failed; 503
- *                           otherwise. 404 while no token is configured.
+ *                           for the whole system from the stored measurements (no probe runs). 200 while the
+ *                           monitor runs (at most late: one lost round) and every infrastructure check is
+ *                           measured and not failed; 503 otherwise. 404 while no token is configured.
  *   GET /api/health/watch   /admin's warnings for an open sign-up, for an external uptime provider, with the same
  *                           CELLR_HEALTH_READY_TOKEN: one word from a stored measurement (no probe runs): 200
  *                           "quiet", 503 "look" (a warning is up: look at /admin) or 503 "unknown" (not measured
@@ -83,21 +83,27 @@ export async function handleHealthCron(request: Request): Promise<Response> {
   return jsonResponse(body, ROUND_HTTP[result.kind]);
 }
 
-export async function handleReadiness(request: Request): Promise<Response> {
+export async function handleReadiness(
+  request: Request,
+  // tests give these; the route gives neither
+  { port: given, now = () => new Date() }: { port?: HealthPort | null; now?: () => Date } = {},
+): Promise<Response> {
   const token = getHealthEnv().readyToken;
   if (!token) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   if (!bearerMatches(request, token)) return jsonResponse({ status: "unauthorized" }, 401);
-  const port = healthPort(HEALTH_PROBE_TIMEOUT_MS);
+  const port = given !== undefined ? given : healthPort(HEALTH_PROBE_TIMEOUT_MS);
   if (!port) return jsonResponse({ status: "unknown", monitor: "not_configured" }, 503);
   try {
     const latest = await withTimeout(port.latest(), HEALTH_PROBE_TIMEOUT_MS);
-    const o = summarizeHealth(PROBES, latest, [], new Date());
+    const o = summarizeHealth(PROBES, latest, [], now());
     const infra = o.probes.filter((p) => p.probe.kind === "infrastructure");
     const failed = infra.some((p) => p.status === "failed");
     // an infrastructure check without a current measurement is not "ok": we cannot vouch for it
     const unmeasured = infra.some((p) => p.status === "unknown");
     const degraded = infra.some((p) => p.status === "degraded");
-    const running = o.monitor.state === "running";
+    // "late" still counts: one lost or delayed round must not page anyone while every measurement is current
+    // (HEALTH_STALE_SEC). Rounds that stay away turn it "stopped", and the dead man's switch alerts too.
+    const running = o.monitor.state === "running" || o.monitor.state === "late";
     const status = failed
       ? "failed"
       : !running || unmeasured
