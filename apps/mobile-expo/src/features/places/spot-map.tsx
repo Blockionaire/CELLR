@@ -11,15 +11,17 @@ import {
   type ReactNode,
 } from "react";
 import { useIsFocused } from "expo-router";
-import { Animated, Easing, Pressable, View } from "react-native";
+import { Animated, Easing, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useStage } from "../../ui/bottle";
+import { Icon } from "../../ui/icon";
 import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { durations, space } from "../../ui/tokens";
 import { NO_CHANGE, RackMotion, spotKey } from "./arrivals";
-import { spotLabel, type Translate } from "./copy";
+import { onChosen, orderIn, type Chosen } from "./chosen";
+import { chosenLabel, spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
 import { DragGrid, RackScroll, type RackDrag } from "./drag";
 import { BOARD, COL_NUMBER, GAP, PITCH, sameCell, SHELF_NUMBER, SPOT } from "./drag-model";
@@ -47,9 +49,21 @@ export interface SpotMapProps {
   /** The same for a free spot, where bottles can be tapped as well. */
   freeHint?: string;
   disabled?: boolean;
+  /**
+   * The spots chosen for what is being placed (chosen.ts): the bottle lies there already, lit. Null: none chosen yet.
+   * Absent where nothing is being chosen (a place that is only looked at).
+   */
+  chosen?: Chosen | null | undefined;
+  /**
+   * The empty spot whose sheet is open (place-screen.tsx): ringed as "this spot", and nothing more, for which bottle
+   * comes there is what the sheet asks.
+   */
+  asking?: { row: number; col: number } | null;
   /** Bottles can be held and dragged to another spot (drag.tsx); without it a spot is only tapped. */
   drag?: RackDrag;
 }
+
+const NO_ORDER: ReadonlyMap<string, number> = new Map();
 
 /**
  * ONE PLACE FROM THE FRONT, as the web's RackGrid (apps/web/src/features/cellar/rack-grid.tsx; the flat grid of v1,
@@ -57,7 +71,9 @@ export interface SpotMapProps {
  * right, numbered on both edges, so a spot can be found in a 30 by 30 rack too. A wide place scrolls sideways; a tall
  * one is as tall as it is and scrolls with the page (a scroll inside the page's scroll would catch the page's own).
  * A taken spot is a round slot on its wine's stage with the bottle standing in it; a free one is a dashed circle,
- * with a plus in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a
+ * with a plus in the accent where a bottle can go; the bottle being moved has the accent ring. A chosen spot (`chosen`)
+ * shows the bottle itself in its wine's colour, in a thick glowing ring with a check mark, or its number when several
+ * go together: it fades and grows in softly, or is there at once under Reduce Motion. Every spot is a
  * VoiceOver element of its own ("Shelf 2, spot 5: Producer · Wine 2019"), and the list (spot-list.tsx) reads the same
  * place shelf by shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of
  * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape. With
@@ -76,6 +92,8 @@ export function SpotMap({
   hint,
   freeHint = hint,
   disabled = false,
+  chosen,
+  asking = null,
   drag,
 }: SpotMapProps) {
   const styles = useStyles();
@@ -95,13 +113,21 @@ export function SpotMap({
   const focused = useIsFocused();
   const [motion] = useState(() => new RackMotion(unit));
   const moment = useSyncExternalStore(motion.subscribe, motion.current);
+  const order = orderIn(chosen, unit.id);
+  // The spots that showed the bottle before this reading: one that comes to lie there was seen and felt already.
+  const seen = useRef(NO_ORDER);
   useLayoutEffect(() => {
     const next = motion.read(unit, {
       shown: focused,
-      dropped: (bottleId) => drag?.landed(bottleId) ?? false,
+      dropped: (bottleId) =>
+        (drag?.landed(bottleId) ?? false) || onChosen(unit, bottleId, seen.current),
     });
     if (next.tick) feel("land");
   }, [motion, unit, focused, drag]);
+  useLayoutEffect(() => {
+    // after the reading above, so that it still knows what was shown before it
+    seen.current = orderIn(chosen, unit.id);
+  }, [chosen, unit]);
   useEffect(() => {
     if (moment.what === NO_CHANGE) return;
     const over = setTimeout(motion.forget, MOVING_FOR);
@@ -143,17 +169,24 @@ export function SpotMap({
               </View>
               {cells.map((cell) => {
                 // only while something moves is a spot looked up in the marks
-                const at = marks ? spotKey(cell.row, cell.col) : "";
+                const at = marks || order.size > 0 ? spotKey(cell.row, cell.col) : "";
+                // a spot that was taken meanwhile shows what lies there
+                const nth = cell.bottle ? 0 : (order.get(at) ?? 0);
                 return (
                   <Spot
                     arrived={marks?.what.arrived.has(at) ? marks.turn : 0}
+                    asked={!cell.bottle && asking?.row === cell.row && asking.col === cell.col}
                     cell={cell}
+                    choosing={Boolean(chosen)}
+                    chosenOf={nth > 0 ? (chosen?.of ?? 0) : 0}
+                    chosenType={nth > 0 ? (chosen?.type ?? null) : null}
                     current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
                     disabled={disabled}
                     hint={cell.bottle ? hint : freeHint}
                     key={cell.col}
                     left={marks?.what.left.get(at) ?? null}
                     leftTurn={marks?.what.left.has(at) ? marks.turn : 0}
+                    nth={nth}
                     onTap={onTap && canTap(cell) ? tap : undefined}
                     reduced={reduced}
                     t={t}
@@ -173,16 +206,19 @@ export function SpotMap({
   );
 }
 
+/** A bottle whose wine is not known yet: a grey that stands out on the light and the dark page alike. */
+const UNKNOWN_TINT = "#8a7f78";
+
 /**
  * The bottle in a taken spot: one flat shape in its wine's colour with a pale label (no shading, no shadow), light
- * enough for a place of hundreds of spots. Also the legend's (place-screen.tsx).
+ * enough for a place of hundreds of spots. Also the legend's (place-screen.tsx). Null: the wine is not known yet.
  */
-export function FlatBottle({ type, height }: { type: WineType; height: number }) {
+export function FlatBottle({ type, height }: { type: WineType | null; height: number }) {
   return (
     <Svg height={height} viewBox="0 0 100 320" width={(height * 100) / 320}>
       <Path
         d="M40 4h20v92c0 24 26 36 26 66v140a14 14 0 0 1-14 14H28a14 14 0 0 1-14-14V162c0-30 26-42 26-66z"
-        fill={WINE_TINT[type]}
+        fill={type ? WINE_TINT[type] : UNKNOWN_TINT}
       />
       <Rect fill="#fbf4ea" height={64} opacity={0.9} rx={4} width={56} x={22} y={196} />
     </Svg>
@@ -208,6 +244,14 @@ interface SpotProps {
   /** The wine that just left this spot, and which change took it (0: none): it lifts away once. */
   left: WineType | null;
   leftTurn: number;
+  /** A spot is chosen, here or in another place: from then on each one says whether it is. */
+  choosing: boolean;
+  /** Its sheet is open: ringed, still empty. */
+  asked: boolean;
+  /** Which of the bottles being placed goes here, from 1 (0: none), of how many, and the wine's colour. */
+  nth: number;
+  chosenOf: number;
+  chosenType: WineType | null;
 }
 
 /** Drawn again only when what it shows or does changed: a place read again makes new cells of the same spots. */
@@ -221,7 +265,12 @@ const sameSpot = (a: SpotProps, b: SpotProps): boolean =>
   a.reduced === b.reduced &&
   a.arrived === b.arrived &&
   a.left === b.left &&
-  a.leftTurn === b.leftTurn;
+  a.leftTurn === b.leftTurn &&
+  a.choosing === b.choosing &&
+  a.asked === b.asked &&
+  a.nth === b.nth &&
+  a.chosenOf === b.chosenOf &&
+  a.chosenType === b.chosenType;
 
 const Spot = memo(function Spot({
   cell,
@@ -234,17 +283,35 @@ const Spot = memo(function Spot({
   arrived,
   left,
   leftTurn,
+  choosing,
+  asked,
+  nth,
+  chosenOf,
+  chosenType,
 }: SpotProps) {
   const styles = useStyles();
   const bottle = cell.bottle;
-  const label = spotLabel(t, cell, current ? bottle?.bottleId : null);
-  const stage = useStage(bottle?.type ?? "red");
+  const chosen = nth > 0;
+  const label = chosen
+    ? chosenLabel(t, cell, nth, chosenOf)
+    : spotLabel(t, cell, current ? bottle?.bottleId : null);
+  const stage = useStage(bottle?.type ?? chosenType ?? "red");
   const look = [
     styles.spot,
-    bottle ? [styles.taken, { backgroundColor: stage }] : onTap ? styles.free : styles.idle,
+    bottle || chosenType
+      ? [styles.taken, { backgroundColor: stage }]
+      : chosen
+        ? styles.unknown
+        : onTap
+          ? styles.free
+          : styles.idle,
   ];
   const flat = bottle ? <FlatBottle height={BOTTLE} type={bottle.type} /> : null;
-  const inside = bottle ? (
+  const inside = chosen ? (
+    <Appear still={reduced}>
+      <FlatBottle height={BOTTLE} type={chosenType} />
+    </Appear>
+  ) : bottle ? (
     arrived > 0 && !reduced ? (
       <Settle key={arrived}>{flat}</Settle>
     ) : (
@@ -255,12 +322,25 @@ const Spot = memo(function Spot({
       +
     </Text>
   ) : null;
-  const ring = current ? <View pointerEvents="none" style={styles.ring} /> : null;
+  const lit = chosen || asked;
+  const ring = lit ? (
+    <Appear still={reduced} style={styles.over}>
+      <View style={styles.chosenRing} />
+      {chosen ? <ChosenBadge nth={nth} of={chosenOf} style={styles.badgeAt} /> : null}
+    </Appear>
+  ) : current ? (
+    <View pointerEvents="none" style={styles.ring} />
+  ) : null;
   const away = left && leftTurn > 0 && !reduced ? <LiftAway key={leftTurn} type={left} /> : null;
   if (!onTap)
     return (
-      <View style={styles.cell}>
-        <View accessibilityLabel={label} accessible style={look}>
+      <View style={[styles.cell, lit ? styles.above : null]}>
+        <View
+          accessibilityLabel={label}
+          accessibilityState={chosen ? { selected: true } : undefined}
+          accessible
+          style={look}
+        >
           {inside}
         </View>
         {ring}
@@ -268,12 +348,16 @@ const Spot = memo(function Spot({
       </View>
     );
   return (
-    <View style={styles.cell}>
+    <View style={[styles.cell, lit ? styles.above : null]}>
       <Pressable
-        accessibilityHint={hint}
+        accessibilityHint={chosen ? undefined : hint}
         accessibilityLabel={label}
         accessibilityRole="button"
-        accessibilityState={{ disabled }}
+        accessibilityState={choosing ? { disabled, selected: chosen } : { disabled }}
+        // iOS says "selected" by itself, and nothing for a spot that is not
+        accessibilityValue={
+          choosing && !chosen ? { text: t("mobile.places.picker.notSelected") } : undefined
+        }
         disabled={disabled}
         onPress={() => onTap(cell)}
         style={({ pressed }) => [
@@ -288,6 +372,77 @@ const Spot = memo(function Spot({
     </View>
   );
 }, sameSpot);
+
+/** The chosen spot's mark, so that it is not told by its colour alone: a check, or the bottle's number of several. */
+export function ChosenBadge({
+  nth,
+  of,
+  style,
+}: {
+  nth: number;
+  of: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const styles = useStyles();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.badge, style]}
+    >
+      {of > 1 ? (
+        <Text
+          maxFontSizeMultiplier={NUMBER_SCALE}
+          tone="onAccent"
+          variant="micro"
+          weight="semibold"
+        >
+          {nth}
+        </Text>
+      ) : (
+        <Icon color="accentInk" name="checkmark" size={11} weight="semibold" />
+      )}
+    </View>
+  );
+}
+
+/** What shows that a spot was chosen: it fades and grows in, softly and once; at once under Reduce Motion. */
+function Appear({
+  children,
+  still,
+  style,
+}: {
+  children: ReactNode;
+  still: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const [shown] = useState(() => new Animated.Value(still ? 1 : 0));
+  useLayoutEffect(() => {
+    if (still) return shown.setValue(1);
+    const appear = Animated.timing(shown, {
+      toValue: 1,
+      duration: durations.base,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    appear.start();
+    return () => appear.stop();
+  }, [shown, still]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        style,
+        {
+          opacity: shown,
+          transform: [{ scale: shown.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 /** A bottle that came into the place: it drops into its slot from above and settles with a small bounce. */
 function Settle({ children }: { children: ReactNode }) {
@@ -389,6 +544,36 @@ const useStyles = makeStyles(({ colors }) => ({
     borderWidth: 2,
     borderColor: colors.accentFg,
   },
+  // A chosen spot: over its neighbours, so that its glow and its mark are whole.
+  above: { zIndex: 1 },
+  over: {
+    position: "absolute",
+    width: PITCH,
+    height: SPOT + 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chosenRing: {
+    width: SPOT + 6,
+    height: SPOT + 6,
+    borderRadius: (SPOT + 6) / 2,
+    borderWidth: 3,
+    borderColor: colors.accentFg,
+    boxShadow: `0 0 10px 2px ${colors.accentFg}`,
+  },
+  unknown: { borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.raised },
+  badge: {
+    minWidth: 18,
+    minHeight: 18,
+    paddingHorizontal: 3,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: colors.surface,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeAt: { position: "absolute", top: -4, right: -3 },
   board: {
     height: BOARD.height,
     borderRadius: 2,

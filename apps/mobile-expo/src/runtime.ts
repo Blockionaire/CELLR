@@ -33,6 +33,7 @@ import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
+import { language } from "./device/language-file";
 import { keepAwake } from "./device/awake";
 import { batchFiles, ONE_SCAN_FOLDER, showPicture } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
@@ -199,6 +200,7 @@ export function createRuntime(config: AppConfig): Runtime {
       keptScan,
       listWish,
       review,
+      language,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -323,6 +325,8 @@ export function createRuntime(config: AppConfig): Runtime {
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).
   settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
+  // And every one of them says which language the account has: the app and the account speak the same (i18n/language.ts).
+  language.connect({ api, client: queryClient, session });
   // Listens from before the first `GET /me`: it decides when the copy may be shown, and when it must go.
   savedCopies = createSavedCopies({
     client: queryClient,
@@ -348,7 +352,9 @@ export function createRuntime(config: AppConfig): Runtime {
   connection.subscribe(() => {
     const before = mayWrite;
     mayWrite = !connection.readOnly();
-    if (mayWrite && !before) batch.online();
+    if (!mayWrite || before) return;
+    batch.online();
+    language.online();
   });
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.

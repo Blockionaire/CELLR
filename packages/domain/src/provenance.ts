@@ -1,3 +1,5 @@
+import type { Locale } from "./languages";
+
 /**
  * WHERE A FACT COMES FROM (Sprint 004A): the model behind a wine page's "Bronnen & betrouwbaarheid" section.
  *
@@ -71,8 +73,6 @@ export interface ProvenancedFact {
   /** For external_catalog: which source. */
   source?: SourceNotice;
 }
-
-export type Locale = "nl" | "en";
 
 const LABELS: Record<Locale, Record<FactOrigin, string>> = {
   nl: {

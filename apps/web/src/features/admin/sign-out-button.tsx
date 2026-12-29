@@ -3,6 +3,7 @@
 import { LogOut } from "lucide-react";
 import { forgetDeviceBatches } from "@/features/account/hooks";
 import { useState } from "react";
+import { forgetLocale } from "@/i18n/client";
 import { cn } from "@/ui/cn";
 
 /**
@@ -26,6 +27,7 @@ export function SignOutButton({ className }: { className?: string }) {
             body: "{}",
           });
           await forgetDeviceBatches();
+          forgetLocale();
         } finally {
           // Full load on purpose (see above), as the CELLR app's own sign-out does.
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination

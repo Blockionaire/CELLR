@@ -10,6 +10,7 @@ import { Entrances } from "../features/home/tonight-motion";
 import { ListWish } from "../features/onboarding/list-wish";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
+import { createLanguage } from "../i18n/language";
 import { createBatchStore } from "../scan/batch";
 import { fakePhone } from "./fake-batch";
 import { MovedNotes } from "../features/places/moved";
@@ -178,6 +179,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     keptScan: { wipe: async () => undefined },
     listWish: new ListWish(),
     review,
+    language: createLanguage(fakeTextFile(), () => "en"),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy, review };
 }

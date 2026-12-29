@@ -1,6 +1,6 @@
 import { AccessibilityInfo } from "react-native";
-import { meKey } from "../../api/keys";
 import { updateProfile } from "../../api/me";
+import { language } from "../../device/language-file";
 import { LOCALES, type Locale } from "../../i18n/locale";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
@@ -13,9 +13,9 @@ import { WriteFailed } from "./parts";
 
 /**
  * THE LANGUAGE: English or Dutch, as on the web. The app switches at once (`useLocaleChoice`, i18n/provider.tsx)
- * and the profile keeps the choice (`PATCH /me { locale }`), so the web follows. When saving fails the app still
- * speaks the chosen language, and the screen says the profile did not get it and offers to save it again (the same
- * request; saving twice is harmless). The choice on this iPhone ends when the person signs out.
+ * and the account keeps the choice (`PATCH /me { locale }`), so the web and everything the server writes follow. When
+ * saving fails the app still speaks the chosen language, and the screen says the account did not get it and offers to
+ * save it again (the same request; saving twice is harmless); it is also sent again by itself (i18n/language.ts).
  */
 export function LanguageScreen() {
   const scope = useAccountScope();
@@ -32,8 +32,9 @@ function Language({ scope }: { scope: AccountScope }) {
 
   async function save(next: Locale) {
     const result = await write.run(async () => {
+      await setLocale(next);
       const me = await updateProfile(scope.api, { locale: next });
-      write.client.setQueryData(meKey(scope.userId), me);
+      await language.saved(me);
       return me;
     });
     if (result.status === "done") AccessibilityInfo.announceForAccessibility(t("common.saved"));
@@ -41,7 +42,6 @@ function Language({ scope }: { scope: AccountScope }) {
 
   function choose(next: Locale) {
     if (write.busy) return;
-    setLocale(next);
     void save(next);
   }
 
