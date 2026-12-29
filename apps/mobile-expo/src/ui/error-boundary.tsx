@@ -23,7 +23,9 @@ export function AppErrorBoundary({ retry }: ErrorBoundaryProps) {
   const styles = useStyles();
   useEffect(() => {
     const result = getRuntime();
-    if (result.ok) result.runtime.savedCopies.crashed();
+    if (!result.ok) return;
+    result.runtime.savedCopies.crashed();
+    result.runtime.review.trouble();
   }, []);
   const locale = pickLocale(getLocales().map((l) => l.languageTag));
   const t = createTranslator({ locale, messages: catalog[locale], namespace: "errorPage" });

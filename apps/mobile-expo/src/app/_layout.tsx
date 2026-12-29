@@ -12,6 +12,7 @@ import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { KeptQuestion } from "../features/add/kept-question";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
+import { BringList } from "../features/onboarding/bring-list";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
@@ -240,6 +241,8 @@ function Navigation({
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
         {inHousehold && !covered ? <KeptQuestion /> : null}
         {inHousehold && !covered ? <PinOfferSheet /> : null}
+        {/* the import, for someone who said in onboarding that there is a list to bring over; the PIN's offer waits for it */}
+        {inHousehold && !covered ? <BringList /> : null}
       </View>
     </ThemeProvider>
   );
