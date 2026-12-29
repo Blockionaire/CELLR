@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { WINE_COUNTRIES } from "./cellar"; // first, as in the index: it and grapes.ts need each other
-import { checkFields, latestVintage, vintageCheck, type CheckedFields } from "./field-checks";
+import { AddBottlesSchema, FUTURE_VINTAGE, latestVintage, WINE_COUNTRIES } from "./cellar"; // first, as in the index: it and grapes.ts need each other
+import { checkFields, vintageCheck, type CheckedFields } from "./field-checks";
 import { grapeNamed, likelyGrape } from "./grapes";
 import { notAMaker } from "./maker-name";
 import { APPELLATION_RULES, REGION_RULES } from "./pairing-engine/knowledge/index";
@@ -205,6 +205,10 @@ describe("places, grapes and the vintage", () => {
     expect(vintageCheck(2027, NOW)).toMatchObject({ kind: "future", level: "impossible" });
     expect(vintageCheck(1865, NOW)).toMatchObject({ kind: "old", level: "check" });
     for (const year of [2026, 1900, null, undefined]) expect(vintageCheck(year, NOW)).toBeNull();
+    const add = { wineId: "7d9f7a52-3c1e-4a51-9f0a-0d8e2b1c4f00", quantity: 1 };
+    const said = AddBottlesSchema.safeParse({ ...add, year: latestVintage() + 1 });
+    expect(said.error?.issues[0]?.message).toBe(FUTURE_VINTAGE);
+    expect(AddBottlesSchema.safeParse({ ...add, year: latestVintage() }).success).toBe(true);
   });
 });
 

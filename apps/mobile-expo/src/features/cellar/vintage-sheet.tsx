@@ -50,7 +50,7 @@ export function VintageSheet({
 
   const submit = async () => {
     if (busy || !bottleId) return;
-    const next = correctedYear(year, nonVintage, new Date().getFullYear());
+    const next = correctedYear(year, nonVintage);
     setProblem(next === undefined);
     if (next === undefined) return;
     if (next === detail.year && !uncertain) {

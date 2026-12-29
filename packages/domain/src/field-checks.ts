@@ -1,4 +1,4 @@
-import type { WineType } from "./cellar";
+import { latestVintage, type WineType } from "./cellar";
 import { grapeNamed, likelyGrape, readGrapes, splitGrapes, WHITE_GRAPES } from "./grapes";
 import { notAMaker, type NotAMaker } from "./maker-name";
 import type { DraftFields } from "./scan-provenance";
@@ -25,10 +25,6 @@ export type FieldCheck = {
   | { field: "grapes"; kind: "slip"; written: string; use: string }
   | { field: "year"; kind: "future" | "old"; year: number }
 );
-
-/** The youngest vintage there can be today, wherever the person is: the year it is in the first time zone. */
-export const latestVintage = (now: Date = new Date()): number =>
-  new Date(now.getTime() + 14 * 60 * 60 * 1000).getUTCFullYear();
 
 /** Older than this is asked about: such bottles exist, but a slip of the pen is likelier. */
 const OLD = 1900;

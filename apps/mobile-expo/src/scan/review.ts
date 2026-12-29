@@ -79,6 +79,8 @@ export interface Review {
   hardToRead: boolean;
   /** The label names no kind: suggested from what it does name, or to be chosen. Null when the label names it. */
   typeNote: ({ kind: "suggested" } & TypeHint) | { kind: "unclear" } | null;
+  /** What was read as the producer and is a grape or a kind of wine: not filled in, asked about. */
+  producerDoubt: ReturnType<typeof suggestWine>["producerDoubt"];
   /** The new wine starts as the review's choice (rather than a wine that exists, or none). */
   startsNew: boolean;
 }
@@ -110,9 +112,9 @@ export function reviewOf(result: ScanResult): Review {
   const reliable = match !== null && !contradicts(match, result);
   const offered =
     outcome === "choose" ? matches.map((m) => m.wine) : match && !reliable ? [match] : [];
-  const hint = facts && outcome !== "unread" ? typeHint(facts) : null;
-  const hintedType = hint?.type ?? null;
   const read = facts && outcome !== "unread" ? suggestWine(facts) : null;
+  const hint = facts && read ? typeHint({ ...facts, grapes: [...read.grapes] }) : null;
+  const hintedType = hint?.type ?? null;
   const start: DraftFields = read
     ? {
         producer: read.producer,
@@ -159,6 +161,7 @@ export function reviewOf(result: ScanResult): Review {
           ? { kind: "suggested", ...hint }
           : { kind: "unclear" }
         : null,
+    producerDoubt: read?.producerDoubt ?? null,
     startsNew: !(match && reliable) && offered.length === 0,
   };
 }

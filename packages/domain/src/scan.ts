@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  latestVintage,
   normalizeText,
   WINE_COUNTRIES,
   WINE_TYPES,
@@ -116,7 +117,7 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
   const derivedCountry = derived !== null && COUNTRY_CODES.has(derived) ? derived : null;
   const countryCode = readCountry ?? derivedCountry;
 
-  const ceiling = now.getUTCFullYear() + 1;
+  const ceiling = latestVintage(now);
   let year: number | null = null;
   let yearConfidence = raw.confidence.vintage;
   if (raw.vintage !== null) {
@@ -178,12 +179,15 @@ export function countryRead(
   return issue?.field === "countryCode" && issue.kind === "differs" ? null : facts.countryCode;
 }
 
-/** A name that is a grape or grapes and no place: "Gewürztraminer", not "Montepulciano". */
+/** Grapes that are a place too, which our list of places does not have: as a wine's name they settle nothing. */
+const ALSO_PLACES: ReadonlySet<string> = new Set(["montepulciano"]);
+
+/** The grapes a name is, when it is nothing else: "Gewürztraminer", not "Montepulciano". */
 const grapesNamed = (text: string | null): string[] => {
   const names = splitGrapes(text ?? "");
   return names.length > 0 &&
     names.every((g) => grapeNamed(g) !== null) &&
-    !knownPlace(text!)?.countries.length
+    !names.some((g) => ALSO_PLACES.has(normalizeText(g)) || knownPlace(g)?.countries.length)
     ? names
     : [];
 };
