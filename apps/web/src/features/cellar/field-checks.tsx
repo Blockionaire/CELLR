@@ -11,6 +11,7 @@ import {
   type NotAMaker,
 } from "@cellr/domain";
 import { Button } from "@/ui/button";
+import { goOnFrom } from "./go-on";
 
 /**
  * WHAT TO LOOK AT IN A FIELD, in words and with one tap to put it right: the domain's field-checks.ts, the same rules as
@@ -102,10 +103,21 @@ export function FieldNote({
   onAction?: (() => void) | undefined;
 }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
+    <div
+      data-open-point
+      tabIndex={-1}
+      className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 outline-none ring-1 ring-accent-fg/30 focus-visible:ring-2 focus-visible:ring-accent-fg"
+    >
       <p className="text-small text-ink">{text}</p>
       {action && (
-        <Button type="button" variant="secondary" onClick={onAction}>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={(e) => {
+            goOnFrom(e.currentTarget);
+            onAction?.();
+          }}
+        >
           {action}
         </Button>
       )}

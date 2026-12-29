@@ -94,7 +94,7 @@ describe("the check list on the website", () => {
   it("makes a line that asks for a look a button to its field, and says when something is not known", () => {
     const html = list({ fields: wine({ producer: "Riesling", region: "Clos Inconnu" }) });
     expect(html.match(/<button/g)).toHaveLength(1);
-    expect(html).toMatch(/data-check-line="maker" data-state="check"><button/);
+    expect(html).toMatch(/data-check-line="maker" data-state="check"[^>]*><button/);
     expect(html).toContain('data-check-line="place" data-state="unknown"');
     expect(text(html)).toContain("1 thing to look at.");
   });

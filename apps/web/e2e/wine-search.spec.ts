@@ -211,6 +211,10 @@ test.describe("wine search: adding a bottle", () => {
     await expect(combobox(page)).toHaveValue(unknown);
     await page.getByRole("button", { name: `Add “${unknown}” as a new wine` }).click();
     await page.getByLabel("Producer").fill(`Kelder Nieuw ${m}`);
+    await page
+      .getByRole("group", { name: "Colour or style" })
+      .getByRole("button", { name: "Red" })
+      .click();
     await page.getByRole("button", { name: "Continue" }).click();
     await addOneBottle(page, "2022");
     expect(

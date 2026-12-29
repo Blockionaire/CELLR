@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import {
   countryName,
   inCellarOf,
@@ -21,17 +21,29 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { AlertIcon, CheckCircleIcon, ChevronRightIcon, MinusIcon } from "@/ui/icons";
 import { FieldNote, useCheckText } from "./field-checks";
+import { goOnFrom } from "./go-on";
 import { cellarKey } from "./hooks";
 
 const NONE: readonly WineSummary[] = [];
 
-/** Whether the household has this wine: one that exists, or a new one as it is typed (compared once the keys rest). */
+/** The wines of the household a new wine looks like, and what the person can say of them. */
+export interface LooksLike {
+  wines: readonly WineSummary[];
+  /** It is none of these: they are not asked about again. */
+  onOther: () => void;
+}
+
+/**
+ * Whether the household has this wine: one that exists, or a new one as it is typed (compared once the keys rest), and
+ * which of theirs it looks like.
+ */
 export function useInCellar(
   wine: WineSummary | DraftFields | null,
   wines: readonly WineSummary[] = NONE,
   /** Offered beside the fields already: not asked about again. */
   shown: readonly WineSummary[] = NONE,
-): InCellar | null {
+): { inCellar: InCellar | null; near: LooksLike } {
+  const [others, setOthers] = useState<ReadonlySet<string>>(() => new Set());
   const cellar = useQuery({
     queryKey: cellarKey,
     queryFn: () => api.get<CellarView>("/cellar"),
@@ -54,10 +66,21 @@ export function useInCellar(
   }, [cellar.data]);
   const typed = useDeferredValue(wine);
   const near = useMemo(
-    () => (typed && !("id" in typed) ? nearlyOwn(typed, wines, shown).length : 0),
-    [typed, wines, shown],
+    () =>
+      typed && !("id" in typed)
+        ? nearlyOwn(typed, wines, shown)
+            .map((n) => n.wine)
+            .filter((w) => !others.has(w.id))
+        : [],
+    [typed, wines, shown, others],
   );
-  return wine && inCellarOf(wine, own, near);
+  return {
+    inCellar: wine && inCellarOf(wine, own, near.length),
+    near: {
+      wines: near,
+      onOther: () => setOthers((was) => new Set([...was, ...near.map((w) => w.id)])),
+    },
+  };
 }
 
 /** Brings the person to the field a line is about (`data-check` on the field itself). */
@@ -82,11 +105,16 @@ const LOOK: Record<CheckState, { Icon: typeof AlertIcon; className: string }> = 
 export function CheckList({
   lines,
   fields,
+  near,
+  onPick,
   onSeen,
 }: {
   lines: readonly CheckLine[];
   /** The new wine; null for a wine that exists. */
   fields: Pick<DraftFields, "type"> | null;
+  /** Named at the line about the cellar, each with a way to choose it. */
+  near?: LooksLike | undefined;
+  onPick?: ((wine: WineSummary) => void) | undefined;
   /** The person looked at a label that was hard to read: that line has no field to lead to. */
   onSeen?: (() => void) | undefined;
 }) {
@@ -115,7 +143,11 @@ export function CheckList({
       data-testid="check-list"
       className="flex flex-col gap-3 rounded-card bg-surface p-4 shadow-raised ring-1 ring-hairline"
     >
-      <div>
+      <div
+        data-check-heading
+        tabIndex={-1}
+        className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-accent-fg"
+      >
         <p className="text-caption font-medium uppercase tracking-[0.14em] text-ink-2">
           {t("title")}
         </p>
@@ -142,7 +174,16 @@ export function CheckList({
             </>
           );
           return (
-            <li key={line.key} data-check-line={line.key} data-state={line.state}>
+            <li
+              key={line.key}
+              data-check-line={line.key}
+              data-state={line.state}
+              // no field to lead to: the line itself is what there is to look at
+              {...(line.state === "check" && !field
+                ? { "data-open-point": true, tabIndex: -1 }
+                : {})}
+              className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-accent-fg"
+            >
               {field ? (
                 <button
                   type="button"
@@ -156,9 +197,47 @@ export function CheckList({
                 <div className="flex items-center gap-3 py-1">{words}</div>
               )}
               {line.key === "label" && line.state === "check" && onSeen && (
-                <Button type="button" variant="secondary" className="mt-1" onClick={onSeen}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-1"
+                  onClick={(e) => {
+                    goOnFrom(e.currentTarget);
+                    onSeen();
+                  }}
+                >
                   {t("labelSeen")}
                 </Button>
+              )}
+              {line.key === "cellar" && line.state === "check" && near && onPick && (
+                <div className="flex flex-col items-start gap-3 pb-1 pl-[30px]">
+                  {near.wines.map((wine) => (
+                    <div key={wine.id} data-testid="near-wine" className="flex flex-col gap-2">
+                      <p id={`near-${wine.id}`} className="text-small font-medium text-ink">
+                        {`${wine.producer} · ${wine.name}`}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="self-start"
+                        aria-describedby={`near-${wine.id}`}
+                        onClick={() => onPick(wine)}
+                      >
+                        {t("cellarThis")}
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={(e) => {
+                      goOnFrom(e.currentTarget);
+                      near.onOther();
+                    }}
+                  >
+                    {t("cellarOther")}
+                  </Button>
+                </div>
               )}
             </li>
           );

@@ -43,6 +43,7 @@ import type { PreferredSpot } from "@/features/cellar/add-spot";
 import { BottleDetails } from "@/features/cellar/bottle-details";
 import { CheckList, useInCellar } from "@/features/cellar/check-list";
 import { ChooseWine } from "@/features/cellar/choose-wine";
+import { goOnFrom, goOnTo } from "@/features/cellar/go-on";
 import { winesKey } from "@/features/cellar/hooks";
 import { LabelImage } from "@/features/cellar/label-image";
 import {
@@ -261,7 +262,7 @@ export function ScanReview({
   const credit = record && creditOfHit(record.hit);
   // offered already, above the fields: the check list does not ask about them again
   const shown = useMemo(() => matches.map((m) => m.wine), [matches]);
-  const inCellar = useInCellar(
+  const { inCellar, near } = useInCellar(
     pick?.kind === "wine" ? pick.wine : pick?.kind === "new" ? fields : null,
     wines,
     shown,
@@ -302,6 +303,7 @@ export function ScanReview({
     setFields(fieldsOf(next.fields));
     setRecord({ hit, used: next.record });
     choose({ kind: "new" }, "new_wine");
+    goOnTo("[data-record-used]");
   }
 
   function goOnWithout() {
@@ -607,13 +609,24 @@ export function ScanReview({
                   <p className="font-display text-title">{t("newTitle")}</p>
                 )}
                 {record && (
-                  <div className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
+                  <div
+                    data-record-used
+                    tabIndex={-1}
+                    className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 outline-none ring-1 ring-accent-fg/30 focus-visible:ring-2 focus-visible:ring-accent-fg"
+                  >
                     <p role="status" data-testid="new-wine-notice" className="text-small text-ink">
                       {filled
                         ? tAdd("recordNotice", { provider })
                         : tCheck("record.nothing", { provider })}
                     </p>
-                    <Button type="button" variant="secondary" onClick={goOnWithout}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={(e) => {
+                        goOnFrom(e.currentTarget);
+                        goOnWithout();
+                      }}
+                    >
                       {tCheck("record.without", { provider })}
                     </Button>
                   </div>
@@ -745,6 +758,12 @@ export function ScanReview({
                 yearUnsure: !yearLook.sure,
                 inCellar,
               })}
+              near={near}
+              onPick={(wine) => {
+                choose({ kind: "wine", wine }, "candidate");
+                // to the wine that is chosen now, in place of the fields
+                goOnTo('[data-testid="scan-review-wine"]');
+              }}
               onSeen={() => setLabelSeen(true)}
             />
           ) : undefined

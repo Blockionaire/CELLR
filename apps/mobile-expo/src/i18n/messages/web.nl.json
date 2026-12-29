@@ -194,6 +194,8 @@
     "cellarNew": "Nog niet in je kelder",
     "cellarHas": "{count, plural, one {Je hebt # fles van deze wijn} other {Je hebt # flessen van deze wijn}}",
     "cellarNear": "Hij lijkt op een wijn die je hebt",
+    "cellarThis": "Het is deze",
+    "cellarOther": "Het is een andere wijn",
     "cellarUnknown": "Niet vergeleken met je kelder: die is niet geladen",
     "state": {
       "ok": "in orde",

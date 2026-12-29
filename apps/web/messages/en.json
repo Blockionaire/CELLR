@@ -1287,6 +1287,8 @@
     "cellarNew": "Not in your cellar yet",
     "cellarHas": "{count, plural, one {You have # bottle of this wine} other {You have # bottles of this wine}}",
     "cellarNear": "It looks like a wine you have",
+    "cellarThis": "It is this one",
+    "cellarOther": "It is another wine",
     "cellarUnknown": "Not compared with your cellar: it is not loaded",
     "state": {
       "ok": "fine",
