@@ -113,7 +113,7 @@ public, so a scheduled workflow's run history would show anyone when CELLR had t
 | Monitor                    | Calls                                                                                                      | Every                   | Alerts when                                                                                                                               |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **A. Round trigger**       | `GET https://<production>/api/cron/health` with header `Authorization: Bearer <CELLR_HEALTH_ROUND_SECRET>` | 10 min                  | not 200: the app is down, or the database took no round (503)                                                                             |
-| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: monitor not running on time, or an infrastructure check failed or is unmeasured                                                  |
+| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: rounds stopped (30 min) or not recorded, or an infrastructure check failed or is unmeasured                                      |
 | **C. Dead man's switch**   | the provider's heartbeat URL, called **by CELLR** after every recorded round (`CELLR_HEALTH_PING_URL`)     | period 10 min, grace 20 | no ping: rounds stopped for any reason (A not firing, app or database down)                                                               |
 | (optional) **D. Liveness** | `GET https://<production>/api/health`, no header                                                           | 1 min                   | not 200: the app does not answer                                                                                                          |
 | **E. Unusual activity**    | `GET https://<production>/api/health/watch` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 10 min                  | not 200: a wave of accounts or codes or many refusals needs a look (`look`), or it could not be judged (`unknown`)                        |
@@ -147,7 +147,7 @@ Steps (all in Vercel → Settings → Environment Variables, **Production**, the
      answers `200 {"status":"ok"|"degraded","monitor":"running"}`.
    - **The provider** shows A, B and D green, and C receiving pings.
    - **One alert test:** pause monitor A for 30 minutes. C must alert (no pings) and B must turn to 503 (monitor
-     late, then stopped). Resume A.
+     stopped, after 30 minutes; `late` alone stays 200). Resume A.
 
 What each failure means:
 

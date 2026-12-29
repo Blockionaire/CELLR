@@ -570,6 +570,63 @@ describe("the watch on an open sign-up", () => {
   });
 });
 
+describe("GET /api/health/ready", () => {
+  const saved = { ...process.env };
+  const TOKEN = "r".repeat(28);
+  beforeEach(() => {
+    process.env.CELLR_HEALTH_READY_TOKEN = TOKEN;
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+  const answer = async (ageSec: number, db = "healthy") => {
+    const port = fakePort({
+      latest: async () => ({
+        rounds: [
+          {
+            id: 9,
+            trigger: "heartbeat",
+            startedAt: ago(ageSec + 1),
+            finishedAt: ago(ageSec),
+            outcome: "ok",
+          },
+        ],
+        samples: PROBES.filter((p) => p.kind === "infrastructure").map((p) => ({
+          probe: p.id,
+          status: (p.id === "db.read" ? db : "healthy") as "healthy",
+          reason: "ok",
+          latencyMs: 5,
+          detail: {},
+          measuredAt: ago(ageSec),
+        })),
+      }),
+    });
+    const res = await handleReadiness(
+      new Request("http://app.test/api/health/ready", {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
+      { port, now: () => NOW },
+    );
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("one lost round (late) does not page; rounds that stay away do", async () => {
+    expect(await answer(60)).toEqual({ status: 200, body: { status: "ok", monitor: "running" } });
+    expect(await answer(19 * 60)).toEqual({
+      status: 200,
+      body: { status: "ok", monitor: "late" },
+    });
+    expect(await answer(31 * 60)).toEqual({
+      status: 503,
+      body: { status: "unknown", monitor: "stopped" },
+    });
+  });
+  it("a failed infrastructure check pages, also while the monitor is late", async () => {
+    expect((await answer(60, "failed")).status).toBe(503);
+    expect((await answer(19 * 60, "failed")).body).toEqual({ status: "failed", monitor: "late" });
+  });
+});
+
 describe("GET /api/health/watch", () => {
   const saved = { ...process.env };
   const TOKEN = "w".repeat(28);
