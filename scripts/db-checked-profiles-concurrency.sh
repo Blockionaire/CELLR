@@ -5,6 +5,12 @@
 #   2. The whole purchase, 20 households at once: claim, "pay", publish; who is refused waits and looks. Paid once, one
 #      row, and everybody uses it.
 #   3. A withdrawal at the moment another language is published, ten times: whoever comes first, no text is left.
+#   4. The same with a publication under newer identity rules, which is another row of the same wine.
+#   5. A publication that waits for its turn, and meanwhile the permission is withdrawn, the person leaves the household or
+#      the wine is corrected: nothing is shared.
+#   6. A publication that was first: who withdraws the permission or leaves waits until it is done. Somebody who is leaving
+#      at that moment, alone or not: no deadlock, and nothing is shared.
+#   7. A wine that is corrected while its profile is looked up: the link that is made does not count for it.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-checked-profiles-concurrency.sh
 set -euo pipefail
@@ -63,12 +69,12 @@ create function test.fresh() returns void language sql security definer as \$\$
   update public.bottle_images set label_reading = '{"facts": {}, "text": "Sol"}';
   update public.vintage_insights set checked_profile_id = null, checked_wine = null;
 \$\$;
-create function test.ident() returns jsonb language sql as \$\$
-  select '{"rules": 1, "producer": "bodegas uno", "name": "sol", "country": "ES", "place": "rioja", "type": "red", "colour": "red",
+create function test.ident(rules int default 1) returns jsonb language sql as \$\$
+  select jsonb_build_object('rules', rules) || '{"producer": "bodegas uno", "name": "sol", "country": "ES", "place": "rioja", "type": "red", "colour": "red",
            "vintage": 2019, "volumeMl": 750, "release": null}'::jsonb
 \$\$;
-create function test.prof(lang text) returns jsonb language sql as \$\$
-  select jsonb_build_object('language', lang) || '{"identityRules": 1, "profileRules": 1, "profileVersion": 6,
+create function test.prof(lang text, rules int default 1) returns jsonb language sql as \$\$
+  select jsonb_build_object('language', lang, 'identityRules', rules) || '{"profileRules": 1, "profileVersion": 6,
     "wine": {"producer": "Bodegas Uno", "name": "Sol", "countryCode": "ES", "region": null, "appellation": "Rioja", "type": "red",
              "colour": "red", "vintage": 2019, "volumeMl": 750, "release": null},
     "summary": "A firm red.", "style": null, "tasting": null, "aging": null, "grapes": [], "abvPercent": null, "serving": null,
@@ -76,21 +82,42 @@ create function test.prof(lang text) returns jsonb language sql as \$\$
     "flavors": [], "pairings": [], "pairingKinds": [], "sources": [{"name": "uno.example", "url": "https://uno.example/sol"}], "basis": {}}'::jsonb
 \$\$;
 -- the calls of the server for household n, with the ids looked up for it
-create function test.claim(k int, lang text) returns jsonb language plpgsql security definer as \$\$
+create function test.claim(k int, lang text, rules int default 1) returns jsonb language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
-  return public.claim_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, 1, 'share-1'); end \$\$;
-create function test.publish(k int, lang text, t uuid) returns text language plpgsql security definer as \$\$
+  return public.claim_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(rules), lang, 1, 'share-1'); end \$\$;
+create function test.publish(k int, lang text, t uuid, rules int default 1) returns text language plpgsql security definer as \$\$
+declare x test.homes; j jsonb; begin select * into x from test.homes where n = k;
+  j := public.publish_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(rules), lang, t, test.prof(lang, rules),
+                                           'share-1');
+  return 'state=' || concat_ws(':', j ->> 'state', j ->> 'reason'); end \$\$;
+create function test.uses(k int, lang text, rules int default 1) returns text language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
-  return 'state=' || (public.publish_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, t, test.prof(lang),
-                                                          'share-1') ->> 'state'); end \$\$;
-create function test.uses(k int, lang text) returns text language plpgsql security definer as \$\$
+  return 'state=' || (public.use_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(rules), lang, 1) ->> 'state'); end \$\$;
+create function test.reads(k int, lang text) returns text language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
-  return 'state=' || (public.use_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, 1) ->> 'state'); end \$\$;
+  return 'state=' || (public.household_checked_wine_profile(test.uid(k), x.h, x.v, lang, 1) ->> 'state'); end \$\$;
+-- what somebody else does meanwhile
+create function test.withdraws(k int) returns text language plpgsql security definer as \$\$
+begin perform public.set_ai_consent(test.uid(k), 'wine', null, null, null); return 'done'; end \$\$;
+create function test.leaves(k int) returns text language plpgsql security definer as \$\$
+begin delete from public.household_members m using test.homes x where x.n = k and m.household_id = x.h and m.user_id = test.uid(k);
+  return 'done'; end \$\$;
+create function test.corrects(k int) returns text language plpgsql security definer as \$\$
+begin update public.wines w set appellation = 'Navarra' from test.homes x, public.wine_vintages v where x.n = k and v.id = x.v and w.id = v.wine_id;
+  return 'done'; end \$\$;
+create function test.takes_the_turn() returns text language plpgsql security definer as \$\$
+begin perform private.lock_checked_wine((private.read_checked_identity(test.ident())).wine_key); return 'done'; end \$\$;
+-- the actor of held (scripts/lib/session-order.sh)
+create function test.as_server(n int) returns void language sql as \$\$ select test.as_service() \$\$;
+-- homes 4 and 6 have a second owner, so that the first may leave
+insert into public.household_members (household_id, user_id, role) select h, test.uid(20), 'owner' from test.homes where n in (4, 6);
 grant usage on schema test to public;
 grant execute on all functions in schema test to public;
 SQL
 token_of() { grep -o '"token": "[0-9a-f-]*"' | cut -d'"' -f4 || true; }
-claim() { as_server "select test.claim($1, '$2')::text" | token_of; }
+claim() { as_server "select test.claim($1, '$2', ${3:-1})::text" | token_of; }
+second() { PGAPPNAME=cellr_second as_server "$1"; }
+profiles() { su "select count(*) from private.checked_wine_profiles"; }
 
 # ---- 1. One holder ------------------------------------------------------------------------------------------------
 su "select test.fresh()" >/dev/null
@@ -145,6 +172,99 @@ for round in $(seq 1 10); do
     || fail "round $round: a text survived the withdrawal"
   [ "$(as_server "select test.uses(2, 'nl')")" = "state=withdrawn" ] || fail "round $round: it is still found"
 done
+echo "• a withdrawal during a publication, ten times: nothing is left of the profile"
+
+# ---- 4. The same, published under newer identity rules --------------------------------------------------------------------
+for round in $(seq 1 8); do
+  su "select test.fresh()" >/dev/null
+  as_server "select test.publish(1, 'en', '$(claim 1 en)')" | grep -q 'state=published' || fail "round $round: the first was not published"
+  id=$(su "select id from private.checked_wine_profiles")
+  t2=$(claim 2 en 2)
+  gate_close
+  at_barrier "select test.publish(2, 'en', '$t2', 2)" >"$OUT/p2" &
+  at_barrier "select public.admin_withdraw_checked_wine_profile('$id', 'wrong_wine', null)" >"$OUT/w" &
+  release_barrier 2; wait
+  grep -Eq '^state=(published|withdrawn)$' "$OUT/p2" || fail "round $round, two versions: $(cat "$OUT/p2")"
+  grep -q '^t$' "$OUT/w" || fail "round $round, two versions: the withdrawal: $(cat "$OUT/w")"
+  [ "$(su "select count(*) from private.checked_wine_profiles where profile_en is not null or profile_nl is not null")" = 0 ] \
+    || fail "round $round: the text of the other version survived the withdrawal"
+  [ "$(as_server "select test.uses(2, 'en', 2)")" = "state=withdrawn" ] || fail "round $round: the other version is still found"
+done
+echo "• a withdrawal during a publication under newer identity rules, eight times: no text of either is left"
+
+# ---- 5. What changed while a publication waited ------------------------------------------------------------------------------
+waits() {   # household, what the other does, the refusal
+  local t held_pid pub_pid
+  su "select test.fresh()" >/dev/null
+  t=$(claim "$1" en); [ -n "$t" ] || fail "$2: no claim"
+  gate_close
+  SESSION_ACTOR=as_server held 1 "select test.takes_the_turn()" >/dev/null & held_pid=$!
+  parked "$held_pid"
+  second "select test.publish($1, 'en', '$t')" >"$OUT/waits" & pub_pid=$!
+  blocked_or_done "$pub_pid"
+  [ "$BLOCKED" = 1 ] || fail "$2: the publication did not wait: $(cat "$OUT/waits")"
+  [ "$(as_server "select test.$2($1)")" = done ] || fail "$2: could not be done while the publication waited"
+  gate_open; wait "$held_pid" "$pub_pid"
+  [ "$(cat "$OUT/waits")" = "state=refused:$3" ] || fail "$2 while a publication waited: $(cat "$OUT/waits")"
+  [ "$(profiles)" = 0 ] || fail "$2 while a publication waited: it was shared"
+}
+waits 3 withdraws no_permission
+waits 4 leaves not_a_member
+waits 5 corrects not_this_wine
+echo "• a permission withdrawn, a member gone or a wine corrected while the publication waits: nothing is shared"
+
+# ---- 6. A publication and somebody who leaves, in either order -------------------------------------------------------------------
+first() {   # household, what the other does
+  local t pub_pid other_pid
+  su "select test.fresh()" >/dev/null
+  t=$(claim "$1" en); [ -n "$t" ] || fail "$2: no claim"
+  gate_close
+  SESSION_ACTOR=as_server held 1 "select test.publish($1, 'en', '$t')" >"$OUT/first" & pub_pid=$!
+  parked "$pub_pid"
+  second "select test.$2($1)" >"$OUT/other" & other_pid=$!
+  blocked_or_done "$other_pid"
+  gate_open; wait "$pub_pid" "$other_pid"
+  [ "$BLOCKED" = 1 ] || fail "$2: did not wait for the publication: $(cat "$OUT/other")"
+  grep -q '^state=published$' "$OUT/first" || fail "$2 after a publication: $(cat "$OUT/first")"
+  [ "$(cat "$OUT/other")" = done ] || fail "$2 after a publication: $(cat "$OUT/other")"
+}
+first 7 withdraws
+first 6 leaves
+# leaving, with another member who stays: the publication is told to try again, and then refused
+su "insert into public.household_members (household_id, user_id, role) select h, test.uid(6), 'owner' from test.homes where n = 6; select test.fresh()" >/dev/null
+t=$(claim 6 en); [ -n "$t" ] || fail "leaving: no claim"
+gate_close
+SESSION_ACTOR=as_server held 1 "select test.leaves(6)" >/dev/null & held_pid=$!
+parked "$held_pid"
+as_server "select test.publish(6, 'en', '$t')" | grep -q 'could not obtain lock' || fail "a publication of somebody who is leaving did not say that it may pass"
+gate_open; wait "$held_pid"
+[ "$(as_server "select test.publish(6, 'en', '$t')")" = "state=refused:not_a_member" ] || fail "somebody who left still shares"
+[ "$(profiles)" = 0 ] || fail "somebody who was leaving shared a profile"
+# leaving alone: the household goes along, and holds the person's row while it does
+t=$(claim 8 en); [ -n "$t" ] || fail "leaving alone: no claim"
+gate_close
+SESSION_ACTOR=as_server held 1 "select test.leaves(8)" >"$OUT/other" & held_pid=$!
+parked "$held_pid"
+second "select test.publish(8, 'en', '$t')" >"$OUT/waits" & pub_pid=$!
+blocked_or_done "$pub_pid"
+gate_open; wait "$held_pid" "$pub_pid"
+grep -q '^done$' "$OUT/other" || fail "leaving alone: $(cat "$OUT/other")"
+[ "$(cat "$OUT/waits")" = "state=refused:not_a_member" ] || fail "somebody who left alone: $(cat "$OUT/waits")"
+[ "$(profiles)" = 0 ] || fail "somebody who left alone shared a profile"
+echo "• whoever withdraws or leaves after a publication waits for it; whoever is leaving shares nothing"
+
+# ---- 7. A wine that is corrected during a lookup ---------------------------------------------------------------------------------
+su "select test.fresh()" >/dev/null
+as_server "select test.publish(1, 'en', '$(claim 1 en)')" | grep -q 'state=published' || fail "the profile to look up was not published"
+gate_close
+SESSION_ACTOR=as_server held 1 "select test.corrects(9)" >/dev/null & held_pid=$!
+parked "$held_pid"
+[ "$(as_server "select test.uses(9, 'en')")" = "state=ready" ] || fail "a lookup during a correction"
+gate_open; wait "$held_pid"
+[ "$(as_server "select test.reads(9, 'en')")" = "state=none" ] || fail "a corrected wine kept the profile of the wine it was"
+[ "$(as_server "select test.reads(1, 'en')")" = "state=ready" ] || fail "somebody else's correction took a profile away"
+echo "• a wine corrected while its profile is looked up: the profile does not count for it"
+
 [ "$(su "select count(*) from pg_stat_database where datname = current_database() and deadlocks > 0")" = 0 ] || fail "a deadlock happened"
-echo "• a withdrawal during a publication, ten times: nothing is left of the profile, no deadlock"
+echo "• no deadlock"
 echo "• a checked profile is paid for once and withdrawn for good"
