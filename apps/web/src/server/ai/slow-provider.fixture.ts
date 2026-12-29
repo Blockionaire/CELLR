@@ -1,3 +1,4 @@
+import "server-only";
 import type { AiEnv } from "@/server/env";
 import { withBudget } from "./budget";
 import { withConsent } from "./consent";

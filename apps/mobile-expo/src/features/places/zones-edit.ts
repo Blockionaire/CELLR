@@ -85,6 +85,14 @@ export function editOf(view: SmartPlace | null | undefined): FridgeEdit | null {
   return { base, revision, cellCapacity, appearance, draft: base };
 }
 
+/**
+ * Why the number of shelves cannot be changed by itself: zones divide the shelves, and the server refuses another number
+ * without other zones (zones_not_a_split, migration 0044). `unread`: zones this version cannot show, so it cannot
+ * change them either. Null: no zones, as far as this answer says.
+ */
+export const shelvesHeldBy = (view: SmartPlace | null | undefined): "zones" | "unread" | null =>
+  view?.zonesUnread ? "unread" : (editOf(view)?.base.design.zones.length ?? 0) > 0 ? "zones" : null;
+
 // ---- Changes --------------------------------------------------------------------------------------------------------
 
 /** What followed a change by itself, so that it is said: the zones went along with the shelves, or the size changed. */

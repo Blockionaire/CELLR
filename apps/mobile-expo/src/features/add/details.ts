@@ -28,6 +28,15 @@ export type DetailsProblem = "year" | "quantity" | "price" | "date";
 
 export const EMPTY_DETAILS: DetailsText = { year: "", nv: false, quantity: 1, price: "", date: "" };
 
+/** What was filled in before, as the form has it: the vintage is asked elsewhere (the review). */
+export const detailsOf = (known: Omit<Details, "year"> | undefined): DetailsText => ({
+  year: "",
+  nv: true,
+  quantity: known?.quantity ?? 1,
+  price: known?.priceCents == null ? "" : (known.priceCents / 100).toFixed(2),
+  date: known?.purchasedAt ?? "",
+});
+
 /** The vintage typed: a year from 1800 until now, null for NV, undefined when it is neither (yet). */
 export function parseYear(text: string, nv: boolean): number | null | undefined {
   if (nv) return null;
