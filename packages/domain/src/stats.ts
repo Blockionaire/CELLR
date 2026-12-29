@@ -129,6 +129,13 @@ export interface ValueMonth {
 }
 
 /**
+ * Whether a month's amount says something: its bottles, or some of them, had a value then. None had: nothing is known,
+ * which is not the same as worth nothing. A cellar without bottles was worth nothing.
+ */
+export const valueKnown = (month: Pick<ValueMonth, "bottles" | "valued">): boolean =>
+  month.valued > 0 || month.bottles === 0;
+
+/**
  * The cellar's value at the end of each month (the last `months` months, and never before the first bottle):
  * the bottles that were in it then, each at the value known then — your own value if you set one, else the
  * latest looked-up value at that moment, else the first one ever looked up (prices before the first lookup

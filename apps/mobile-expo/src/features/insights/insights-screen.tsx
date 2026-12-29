@@ -3,6 +3,7 @@ import {
   formatVintage,
   pressingWindows,
   stageCounts,
+  valueKnown,
   yearFraction,
   type CellarView,
   type Count,
@@ -60,7 +61,6 @@ import { Pace, Prices, Spending, StandOut } from "./figures";
 import { vintageRows, volumeWords } from "./figures-copy";
 import { MissingPrices } from "./missing-prices";
 import { Part, Tile } from "./parts";
-import { valueKnown } from "./value-scrub";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
