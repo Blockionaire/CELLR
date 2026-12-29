@@ -349,7 +349,7 @@ export async function InsightsScreen({
                     }).format(new Date(`${month}-01T00:00:00Z`))
                   }
                 />
-                {!stats.valueByMonth.every(valueKnown) && (
+                {stats.valueByMonth.some(valueKnown) && !stats.valueByMonth.every(valueKnown) && (
                   <p data-testid="value-gap" className="mt-2 text-caption text-ink-2">
                     {t("valueGap")}
                   </p>

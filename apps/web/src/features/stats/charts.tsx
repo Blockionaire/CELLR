@@ -352,7 +352,7 @@ export function WindowTimeline({
  * A value over time, as a calm area under a line (accent colour), with the first and last month and the lowest and
  * highest amount that is known written out. Where no value is known (`cents` null) the line stops and goes on after it: no
  * zero, and no line across. The numbers are in a list for screen readers, which says there that nothing is known
- * (`unknown`); the drawing is decoration.
+ * (`unknown`); the drawing is decoration. With nothing known at all there is no chart, only those words.
  */
 export function ValueLine({
   label,
@@ -368,6 +368,8 @@ export function ValueLine({
   /** What is said of a month without a known value. Left out where every value is known. */
   unknown?: string;
 }) {
+  if (points.every((p) => p.cents === null))
+    return <p className="text-small text-ink-2">{unknown}</p>;
   const W = 320;
   const H = 120;
   const shape = valueLineShape(

@@ -76,8 +76,7 @@ describe("Insights: a month without a known value", () => {
     bottles,
     valued,
   });
-  /** The value over time only: the drawing, what stands under it, and the list for a screen reader. */
-  async function value(valueByMonth: ValueMonth[], locale: "en" | "nl" = "en") {
+  async function page(valueByMonth: ValueMonth[], locale: "en" | "nl" = "en"): Promise<string> {
     lang.locale = locale;
     const stats = buildStats({
       bottles: [bottle(1)],
@@ -87,7 +86,11 @@ describe("Insights: a month without a known value", () => {
       currency: "EUR",
       now: new Date("2026-12-23T12:00:00Z"),
     });
-    const html = renderToStaticMarkup(await InsightsScreen({ stats: { ...stats, valueByMonth } }));
+    return renderToStaticMarkup(await InsightsScreen({ stats: { ...stats, valueByMonth } }));
+  }
+  /** The value over time only: the drawing, what stands under it, and the list for a screen reader. */
+  async function value(valueByMonth: ValueMonth[], locale: "en" | "nl" = "en") {
+    const html = await page(valueByMonth, locale);
     const figure = html.split("<figure").find((part) => part.includes("value-area"))!;
     return {
       html,
@@ -127,6 +130,12 @@ describe("Insights: a month without a known value", () => {
     const { html, read } = await value(months, "nl");
     expect(read[2]).toMatch(/: Geen waarde bekend$/);
     expect(html).toContain("Waar de lijn stopt, was die maand geen waarde bekend.");
+  });
+
+  it("with nothing known at all, says only that: no empty drawing and no range of zeros", async () => {
+    const html = await page([month("2026-11", 0, 2, 0), month("2026-12", 0, 2, 0)]);
+    expect(html).toContain(">No value known</p>");
+    for (const gone of ["value-area", "€0", "value-gap"]) expect(html).not.toContain(gone);
   });
 
   it("an empty cellar was worth nothing: that is known, and there is no gap to explain", async () => {
