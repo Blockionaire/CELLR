@@ -29,6 +29,44 @@ export const notAskedYet = <B extends { id: string }>(
   these: readonly { id: string }[],
 ): B[] => chosen.filter((b) => !these.some((x) => x.id === b.id));
 
+/** How many chosen ones the sheet says are waiting: only while the bottle whose answer was lost is not settled. */
+export const waitingFor = (
+  chosen: readonly { id: string }[],
+  these: readonly { id: string }[],
+  run: TakenMany,
+): number => (run.stopped?.uncertain ? notAskedYet(chosen, these).length : 0);
+
+/** Choosing bottles on the wine's page: whether their boxes are there, and which are ticked. */
+export interface Choosing {
+  on: boolean;
+  ticked: ReadonlySet<string>;
+}
+export const NOT_CHOOSING: Choosing = { on: false, ticked: new Set() };
+export const startChoosing = (): Choosing => ({ on: true, ticked: new Set() });
+export function toggleTick({ on, ticked }: Choosing, bottleId: string): Choosing {
+  const next = new Set(ticked);
+  if (!next.delete(bottleId)) next.add(bottleId);
+  return { on, ticked: next };
+}
+/** One that left or was merged away meanwhile is no longer chosen. */
+export const chosenOf = <B extends { id: string }>(
+  { ticked }: Choosing,
+  bottles: readonly B[],
+): B[] => bottles.filter((b) => ticked.has(b.id));
+
+/**
+ * A run about `these` is settled: their ticks go. The others stay ticked, and the boxes with them: they were chosen
+ * while another bottle had to be settled first, and still wait for their own turn. With none left the choosing is over.
+ */
+export function afterRun(
+  { on, ticked }: Choosing,
+  bottles: readonly { id: string }[],
+  these: readonly { id: string }[],
+): Choosing {
+  const waiting = notAskedYet(chosenOf({ on, ticked }, bottles), these);
+  return { on: on && waiting.length > 0, ticked: new Set(waiting.map((b) => b.id)) };
+}
+
 /**
  * What stays of a run when its sheet is closed: the bottle whose answer was lost, for the same reason, as after a single
  * try (`heldTakeOut`). Only trying that one again says whether it is out, with its Undo. The bottles that were not tried
@@ -43,6 +81,45 @@ export function heldTaking<B extends { id: string }>(
     these: these.filter((b) => b.id === stopped.bottleId),
     run: { ...NONE_TAKEN, stopped },
   };
+}
+
+/** One bottle's outcome with the others'. */
+const withTaken = (run: TakenMany, bottleId: string, taken: Taken): TakenMany =>
+  taken.status === "out"
+    ? { ...run, out: [...run.out, { bottleId, previous: taken.previous }] }
+    : { ...run, elsewhere: [...run.elsewhere, { bottleId, was: taken.was }] };
+
+/** What became of the bottle whose answer was lost, when the person would rather leave it where it is. */
+export interface LeftIn<B> {
+  /** `stays`: it is still in the cellar; `left`: it had left after all; `unknown`: that could not be looked up. */
+  status: "stays" | "left" | "unknown";
+  these: readonly B[];
+  run: TakenMany;
+}
+
+/**
+ * "Leave it in the cellar": the way out of a try whose answer was lost, other than trying again. History is read once
+ * and nothing is sent. Not there: the try is dropped, and the run is no longer about that bottle. There: it had left
+ * after all, and is counted as such, with its Undo. When History cannot be read nothing is dropped.
+ */
+export async function leaveInCellar<B extends { id: string }>(
+  these: readonly B[],
+  run: TakenMany,
+  look: (bottle: B) => Promise<Taken | null>,
+): Promise<LeftIn<B>> {
+  const { stopped } = run;
+  const bottle = stopped?.uncertain ? these.find((b) => b.id === stopped.bottleId) : undefined;
+  if (!stopped || !bottle) return { status: "unknown", these, run };
+  let taken: Taken | null;
+  try {
+    taken = await look(bottle);
+  } catch (error) {
+    if (sessionGone(error)) throw error;
+    return { status: "unknown", these, run: { ...run, stopped: { ...stopped, error } } };
+  }
+  const rest = { ...run, stopped: null };
+  if (taken) return { status: "left", these, run: withTaken(rest, bottle.id, taken) };
+  return { status: "stays", these: these.filter((b) => b.id !== bottle.id), run: rest };
 }
 
 /**

@@ -264,7 +264,10 @@ messages); what only the app says is in `mobile/places.*.json`.
   the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
   for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
   `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
-  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said.
+  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said; and for zones in a shape
+  this version cannot read (`zonesUnread`): they are never shown, or saved, as none. A smaller number of shelves and back again
+  gives the zones back as they were (`zonesBefore`), until something else about them is changed. In `places/edit` a number of
+  shelves typed before the fridge turned out to have zones is dropped with the stepper.
 - **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
   it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
@@ -277,9 +280,12 @@ messages); what only the app says is in `mobile/places.*.json`.
   page stays, says how many moved and why each of the others did not, and the next tap is for exactly those. When the bottles are not all
   ordinary ones, their sizes are named in the order they go, so a magnum is not placed unseen. A move that was not heard of
   stays open, also when the places do not have it there yet, and counts as moved as soon as they do; when it was the last one,
-  what stopped the run is no longer said (`how-far.ts`). What moved is
+  what stopped the run is no longer said (`how-far.ts`). A bottle that left the cellar meanwhile is said too, so "1 of 3 moved"
+  always has its reason. What moved is
   handed to the wine's page (`moved.ts`, in memory, for that household only, wiped), which says it with one Undo for all, also when the person went back
-  before the last one.
+  before the last one. A move that is still open goes along: the wine's page reads the places again after 2, 5, 10 and 20
+  seconds, says so while it waits, and then looks once for each tap on **Look again**. One that arrived after all is counted with
+  the others and their Undo is for it as well; one that did not is said to be where it was.
 - **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
   "Place a bottle here": a tap on it in the Cellar's racks, or on a place's own map or list, opens a sheet with the bottles
   that have no place, one tap each, and **Add a new bottle here**, which opens adding by hand with the spot chosen
@@ -352,7 +358,9 @@ messages); what only the app says is in `mobile/places.*.json`.
   (`take-many.ts`) is the single bottle's request for each, one after the other, with one refresh: a bottle that had left is
   passed over and said; any other failure stops there, and trying again goes on with the rest, after History was read for the
   one that was not heard of. Closing the sheet then keeps that one try: the page says so, with a way to try again. Take out for other bottles
-  first settles that one: the sheet says so, and the chosen ones stay chosen for after it. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
+  first settles that one: the sheet says so, and the chosen ones stay chosen for after it. **Leave it in the cellar** is the
+  other way out: it reads History once and sends nothing. Still there: that try is dropped and it goes on with the chosen ones. It had
+  left after all: said, and counted, with its Undo. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
   someone moved since.
 - **Not built here**, on purpose or for later: the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the

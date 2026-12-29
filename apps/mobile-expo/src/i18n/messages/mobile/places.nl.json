@@ -113,7 +113,7 @@
     "shelvesThere": "Deze wijnkoelkast heeft zones, en die verdelen de planken. Het aantal planken verander je bij “{zones}”.",
     "bottlesStay": "Je flessen blijven op hun plek. Een plank die onder een andere zone komt, neemt zijn flessen mee.",
     "preview": "“{name}” zoals hij wordt: {rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# plek} other {# plekken}}",
-    "closed": "De zones veranderen staat hier nog niet aan. Je ziet hoe ze nu zijn.",
+    "closed": "Je kunt de zones hier nog niet veranderen. Je ziet hoe ze nu zijn.",
     "unchecked": "We konden niet nagaan of de zones hier veranderd kunnen worden.",
     "none": "De zones van deze plek kun je niet in de app veranderen.",
     "saved": "De zones zijn opgeslagen."
@@ -153,6 +153,7 @@
     "offSome": "{moved} van {count} uit hun plek gehaald.",
     "noRoom": "Hier is geen ruimte voor {count, plural, one {# fles} other {# flessen}}.",
     "open": "We hoorden niets terug van {app}, dus er is er misschien nog een verplaatst. Een fles twee keer verplaatsen kan geen kwaad.",
-    "goOn": "Nog {count, plural, one {# fles} other {# flessen}} te verplaatsen: tik op een vrije plek om verder te gaan."
+    "goOn": "Nog {count, plural, one {# fles} other {# flessen}} te verplaatsen: tik op een vrije plek om verder te gaan.",
+    "gone": "{count, plural, one {# fles is} other {# flessen zijn}} intussen uit je kelder."
   }
 }
