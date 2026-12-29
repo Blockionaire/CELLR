@@ -457,6 +457,54 @@ describe("a year printed alone on its line is read a second time", () => {
     expect(worker.terminate).not.toHaveBeenCalled();
   });
 
+  it("two lone lines that read the same, both doubted: both are blanked, each in its own place", async () => {
+    const ocr = await loadReader();
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2018", at: 500 }, { text: "2018", at: 600 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 600 }]));
+    expect((await ocr.readLabelText(new Blob(["jpeg"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex\n0000\n0000",
+    );
+    // only the second doubted: the second is blanked, not the first
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2018", at: 500 }, { text: "2018", at: 600 }]))
+      .mockResolvedValueOnce(page([{ text: "2018", at: 500 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 600 }]));
+    expect((await ocr.readLabelText(new Blob(["two"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex\n2018\n0000",
+    );
+  });
+
+  it("a second look that fails: the first reading goes, and that reader is replaced, not switched off", async () => {
+    const ocr = await loadReader();
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2018", at: 500 }]))
+      .mockRejectedValueOnce(new Error("the worker broke"));
+    const reading = await ocr.readLabelText(new Blob(["jpeg"]), 10_000);
+    expect(reading?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2018");
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(ocr.ocrStatus()).not.toBe("failed");
+    // the next photo starts a fresh reader and is read
+    worker.recognize.mockResolvedValueOnce(page([...LABEL]));
+    expect((await ocr.readLabelText(new Blob(["next"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex",
+    );
+    expect(ocr.ocrStatus()).toBe("ready");
+  });
+
+  it("a scan keeps nothing on the reader once it is read: no waiter left behind, one photo or two at once", async () => {
+    const ocr = await loadReader();
+    for (let i = 0; i < 20; i++) await ocr.readLabelText(new Blob([String(i)]), 10_000);
+    expect(ocr.waitingPhotos()).toBe(0);
+    await Promise.all([
+      ocr.readLabelText(new Blob(["a"]), 10_000),
+      ocr.readLabelText(new Blob(["b"]), 10_000),
+      ocr.readLabelText(new Blob(["c"]), 10_000),
+    ]);
+    expect(ocr.waitingPhotos()).toBe(0);
+  });
+
   it("a second look that never ends: the first reading goes, that reader is stopped, and later photos read as usual", async () => {
     const canvases: { width: number; height: number }[] = [];
     vi.stubGlobal("document", {

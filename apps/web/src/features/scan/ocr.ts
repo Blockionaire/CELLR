@@ -128,24 +128,39 @@ export const ocrStatus = () => status;
 interface Lane {
   queue: Promise<unknown>;
   ended: boolean;
+  /** The photos waiting for their turn, each until it has it (so nothing is kept per scan once it has run). */
+  waiting: Set<() => void>;
   end: () => void;
-  ending: Promise<void>;
 }
 function newLane(): Lane {
-  let end!: () => void;
-  const ending = new Promise<void>((resolve) => (end = resolve));
   const lane: Lane = {
     queue: Promise.resolve(),
     ended: false,
-    ending,
+    waiting: new Set(),
     end: () => {
       lane.ended = true;
-      end();
+      for (const go of [...lane.waiting]) go();
     },
   };
   return lane;
 }
 let lane = newLane();
+
+/** For tests: how many photos wait on the current lane (none once every read is done). */
+export const waitingPhotos = () => lane.waiting.size;
+
+/** A photo's turn on the lane: when the read before it is done, or at once when the lane ends. */
+function turn(on: Lane): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (on.ended) return resolve();
+    const go = () => {
+      on.waiting.delete(go);
+      resolve();
+    };
+    on.waiting.add(go);
+    void on.queue.then(go, go);
+  });
+}
 
 /**
  * Gives the reader up for the rest of the visit: a read that ran out of time means this device (or this moment) is
@@ -291,19 +306,22 @@ export function doubts(year: number, again: string | null, now: Date): boolean {
 export const BLANK_YEAR = "0000";
 
 /**
- * The first read's text with the year of one line blanked: the `nth` line of the text whose content is that line
- * (lines that read the same are told apart by their order). The text is otherwise unchanged, character for character.
+ * Where a line of the read is in the text: the row of the `nth` line whose content is that line (lines that read the
+ * same are told apart by their order), or -1. Found in the first read's text, before anything is blanked.
  */
-export function blankYear(text: string, line: string, nth: number): string {
+export function rowOf(text: string, line: string, nth: number): number {
   const rows = text.split("\n");
   let seen = 0;
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i]!.trim() !== line) continue;
-    if (seen++ < nth) continue;
-    rows[i] = rows[i]!.replace(/(19|20)\d\d/, BLANK_YEAR);
-    return rows.join("\n");
-  }
-  return text;
+  for (let i = 0; i < rows.length; i++) if (rows[i]!.trim() === line && seen++ === nth) return i;
+  return -1;
+}
+
+/** The text with the year on row `row` blanked; otherwise unchanged, character for character. */
+export function blankYear(text: string, row: number): string {
+  const rows = text.split("\n");
+  if (row < 0 || row >= rows.length) return text;
+  rows[row] = rows[row]!.replace(/(19|20)\d\d/, BLANK_YEAR);
+  return rows.join("\n");
 }
 
 /**
@@ -326,6 +344,8 @@ interface Progress {
   looking: boolean;
   /** The budget ended: start nothing more. */
   stopped: boolean;
+  /** A second look failed: the reader is replaced once this photo has its text. */
+  broken: boolean;
 }
 
 /**
@@ -356,19 +376,25 @@ async function readOnce(
     .map((line, i) => ({
       line,
       year: loneYear(line.text, today),
-      nth: read.slice(0, i).filter((l) => l.text === line.text).length,
+      row: rowOf(text, line.text, read.slice(0, i).filter((l) => l.text === line.text).length),
     }))
     .filter((c): c is typeof c & { year: number } => c.year !== null)
     .slice(0, OCR.secondLooks);
   if (years.length === 0) return text;
-  await worker.setParameters({ tessedit_pageseg_mode: modes.block });
-  for (const { line, year, nth } of years) {
-    if (progress.stopped || left() < firstMs) break;
-    const rectangle = aroundLine(line.bbox, image.width, image.height);
-    const second = await worker.recognize(image, { rectangle }, { text: true, blocks: true });
-    if (progress.stopped) break;
-    const again = sameLine(linesOf(second.data.blocks), line.bbox)?.text ?? null;
-    if (doubts(year, again, today)) progress.text = blankYear(progress.text!, line.text, nth);
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: modes.block });
+    for (const { line, year, row } of years) {
+      if (progress.stopped || left() < firstMs) break;
+      const rectangle = aroundLine(line.bbox, image.width, image.height);
+      const second = await worker.recognize(image, { rectangle }, { text: true, blocks: true });
+      if (progress.stopped) break;
+      const again = sameLine(linesOf(second.data.blocks), line.bbox)?.text ?? null;
+      if (doubts(year, again, today)) progress.text = blankYear(progress.text!, row);
+    }
+  } catch {
+    // a second look that fails is treated like one that ran out of time: the text as it stands goes (that line
+    // unsettled), and the reader, which may be broken, is replaced
+    progress.broken = true;
   }
   return progress.text;
 }
@@ -396,14 +422,14 @@ export async function readLabelText(
   // that completes late queues nothing, a read that never started never starts. A budget that ends during a second
   // look keeps the first read's text: the reading itself worked, only the extra check did not finish.
   const read = { dropped: false, begun: false };
-  const progress: Progress = { text: null, looking: false, stopped: false };
+  const progress: Progress = { text: null, looking: false, stopped: false, broken: false };
   const on = lane;
   let picture: HTMLCanvasElement | null = null;
   const work = (async (): Promise<string | null> => {
     const image = await shrink(photo);
     if (!image || read.dropped) return null;
     picture = image;
-    const job = Promise.race([on.queue, on.ending]).then(() => {
+    const job = turn(on).then(() => {
       if (read.dropped || on.ended) return null;
       read.begun = true;
       return readOnce(worker, image, left, progress);
@@ -420,7 +446,10 @@ export async function readLabelText(
   };
   try {
     const text = await within(work, left());
-    if (text !== "timeout") return done(text);
+    if (text !== "timeout") {
+      if (progress.broken && on === lane) replace(worker);
+      return done(text);
+    }
     if (progress.looking) {
       // only the second look was too slow: stop that reader (a look that never ends would hold every later photo
       // up), and send the first read's text
@@ -431,6 +460,11 @@ export async function readLabelText(
     if (read.begun) giveUp(worker);
     return done(null);
   } catch {
+    // the first read failed (a second look that fails is caught where it runs, and keeps the first read's text)
+    if (progress.looking) {
+      if (on === lane) replace(worker);
+      return done(progress.text);
+    }
     giveUp(worker);
     return done(null);
   }
