@@ -141,8 +141,10 @@ export function CheckList({
   fields,
   onGo,
   onFix,
+  onSeen,
   t,
   disabled = false,
+  wineDisabled = disabled,
 }: {
   lines: readonly CheckLine[];
   fields: Pick<DraftFields, "type"> | null;
@@ -152,8 +154,12 @@ export function CheckList({
    * leads nowhere and is put right here.
    */
   onFix?: (patch: Partial<DraftFields>) => void;
+  /** The person looked at a label that was hard to read: that line has no field of its own to lead to. */
+  onSeen?: () => void;
   t: Translate;
   disabled?: boolean;
+  /** The wine can no longer be changed, the vintage can: like the fields, its lines lead nowhere and change nothing. */
+  wineDisabled?: boolean;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -171,7 +177,8 @@ export function CheckList({
         {lines.map((line) => {
           const text = lineText(line, fields, locale, t);
           const here = onFix !== undefined && line.field === "type";
-          const field = line.state === "ok" || disabled || here ? null : line.field;
+          const locked = line.field === "year" ? disabled : wineDisabled;
+          const field = line.state === "ok" || locked || here ? null : line.field;
           const check = here && "check" in line.says ? line.says.check : null;
           const fix = check && fixText(check, t);
           const words = (
@@ -205,10 +212,18 @@ export function CheckList({
               </View>
               {fix ? (
                 <Button
-                  disabled={disabled}
+                  disabled={wineDisabled}
                   kind="secondary"
                   label={fix}
                   onPress={() => onFix!(check!.fix!)}
+                />
+              ) : null}
+              {line.key === "label" && line.state === "check" && onSeen ? (
+                <Button
+                  disabled={disabled}
+                  kind="secondary"
+                  label={t("addBottle.checkList.labelSeen")}
+                  onPress={onSeen}
                 />
               ) : null}
             </View>

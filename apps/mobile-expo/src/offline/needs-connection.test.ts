@@ -127,8 +127,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("addBottle.placeCheck.use", { value: names[i]! })',
     't("addBottle.fieldCheck.makerKeep")',
   ],
-  // what one tap puts right in a field of the form
-  "add/check-list.tsx": ["fix"],
+  // what one tap puts right in a field of the form; and a label the person looked at, said on the phone only
+  "add/check-list.tsx": ["fix", 't("addBottle.checkList.labelSeen")'],
   "add/kept-batch.tsx": [
     't("mobile.batch.kept.notNow")',
     't("mobile.batch.kept.open")',

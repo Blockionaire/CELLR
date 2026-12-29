@@ -114,6 +114,12 @@ describe("The vintage of one bottle", () => {
     for (const text of ["", "19", String(last + 1), "1799", "20199", "2O19"])
       expect(correctedYear(text, false), text).toBeUndefined();
   });
+
+  it("does not judge the year a bottle has already", () => {
+    const next = latestVintage() + 1;
+    expect(correctedYear(String(next), false, next)).toBe(next);
+    expect(correctedYear(String(next + 1), false, next)).toBeUndefined();
+  });
 });
 
 describe("How was it?", () => {

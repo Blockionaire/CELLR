@@ -112,6 +112,30 @@ describe("the check list", () => {
     expect(back.filter((n) => n.type === "Pressable")).toHaveLength(1);
   });
 
+  it("changes nothing of a wine that is locked, by its lines or its fixes, and still leads to the vintage", () => {
+    const fields = wine({ type: "red", countryCode: "IT" });
+    const lines = checkListOf({ fields, label: null, year: undefined, inCellar: null }, NOW);
+    const onGo = vi.fn();
+    const nodes = shown(CheckList({ lines, fields, onGo, onFix: vi.fn(), t, wineDisabled: true }));
+    expect(nodes.find((n) => n.type === "Button")!.props["disabled"]).toBe(true);
+    const rows = nodes.filter((n) => n.type === "Pressable");
+    for (const row of rows) (row.props["onPress"] as () => void)();
+    expect(onGo.mock.calls).toEqual([["year"]]);
+  });
+
+  it("lets a label that was hard to read be said to be checked", () => {
+    const fields = wine();
+    const lines = checkListOf({ fields, label: "hard", year: 2017, inCellar: null }, NOW);
+    const onSeen = vi.fn();
+    const button = shown(CheckList({ lines, fields, onGo: vi.fn(), onSeen, t })).find(
+      (n) => n.type === "Button",
+    )!;
+    expect(button.props["label"]).toBe("I checked it");
+    (button.props["onPress"] as () => void)();
+    expect(onSeen).toHaveBeenCalledOnce();
+    expect(list().some((n) => n.type === "Button")).toBe(false);
+  });
+
   it("does not tick a grape or a region it does not know", () => {
     const said = labels(list({ fields: wine({ region: "Clos Inconnu", grapes: "Pugnitello" }) }));
     expect(said[2]).toBe("We don't know this region, so it is not checked, not checked");

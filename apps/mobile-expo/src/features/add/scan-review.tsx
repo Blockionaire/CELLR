@@ -129,6 +129,8 @@ export function ScanReview({
   const vintageReady = parseYear(yearText, nv) !== undefined;
   // a vintage that was hard to read is asked about until the person says it is right, or changes it
   const [yearSure, setYearSure] = useState(() => vintageSource(result) !== "labelCheck");
+  // a label that was hard to read: until the person says they looked
+  const [labelSeen, setLabelSeen] = useState(false);
   const [goTo, setGoTo] = useState<GoTo | null>(null);
   const yearInput = useRef<TextInputInstance>(null);
   const locked = draft.busy !== null || draft.saved !== null;
@@ -163,7 +165,12 @@ export function ScanReview({
     chosen || draft.editingNew
       ? checkListOf({
           fields: draft.editingNew ? draft.fields : null,
-          label: review.status === "unread" ? "unread" : review.hardToRead ? "hard" : "read",
+          label:
+            review.status === "unread"
+              ? "unread"
+              : review.hardToRead && !labelSeen
+                ? "hard"
+                : "read",
           year: typedYear(yearText, nv),
           yearUnsure: !yearSure,
           inCellar: inCellarOf(
@@ -223,11 +230,13 @@ export function ScanReview({
             fields={draft.editingNew ? draft.fields : null}
             lines={lines}
             onFix={(patch) => flow.editNew({ ...draft.fields, ...patch })}
+            onSeen={() => setLabelSeen(true)}
             onGo={(field) => {
               if (field === "year") yearInput.current?.focus();
               else setGoTo((was) => ({ field, n: (was?.n ?? 0) + 1 }));
             }}
             t={t}
+            wineDisabled={wineLocked}
           />
         </Reveal>
       ) : null}
