@@ -11,6 +11,7 @@ import { scanAccessKey } from "../../api/keys";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
+import { BATCH_LIMIT } from "../../scan/batch-item";
 import {
   filledIn,
   leaveWhenGone,
@@ -30,6 +31,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
+import { useNow } from "../home/hooks";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
@@ -76,6 +78,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const navigation = useNavigation();
   const mounted = useMounted();
   const locale = useLocale();
+  const now = useNow().getTime();
   const { runtime, userId, householdId } = scope;
   const readOnly = useOffline();
   const [finder] = useState(() => createFinder({ camera: runtime.camera }));
@@ -225,7 +228,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   };
 
   const bulk = mode === "bulk";
-  const limit = batch?.limit ?? access.data?.batchLimit ?? 0;
+  const limit = batch?.limit ?? BATCH_LIMIT;
   /** Photos on their way into it, in the camera or being copied. */
   const coming = batch?.preparing ?? 0;
   const full = bulk && limit > 0 && open.length + coming >= limit;
@@ -434,7 +437,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                 : landedFull
                   ? t("mobile.batch.full", { limit })
                   : bulk && batch?.stop
-                    ? stopText(t, batch.stop, locale)
+                    ? stopText(t, batch, locale, now, readOnly)
                     : t("scan.privacy")}
             </Text>
             {bulk ? <NotKept batch={batch} t={t} /> : null}

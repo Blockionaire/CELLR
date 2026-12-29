@@ -7,6 +7,7 @@ import {
 import { AppState } from "react-native";
 import type { Connection } from "../offline/connection";
 import type { SavedCopies } from "../offline/saved-copy";
+import type { BatchFlow } from "../scan/batch";
 import type { KeptBatches } from "../scan/batch-kept";
 import type { HeldPress } from "../ui/held-press";
 
@@ -20,14 +21,15 @@ const onWifi = ({ type }: NetworkState): boolean =>
 
 /**
  * What the iPhone says about its connection and about the app being in front, handed on for as long as the app runs
- * (runtime.ts, once): to the one store of offline/connection.ts, to the saved copy, to the batch kept on the device and to a
- * press that waits: it is for someone who looks, so it goes as soon as the app is not in front ("inactive" too, which
- * comes first when the iPhone is locked), and never does its work a minute later.
+ * (runtime.ts, once): to the one store of offline/connection.ts, to the saved copy, to the batch kept on the device, to the
+ * one being read, and to a press that waits: it is for someone who looks, so it goes as soon as the app is not in front
+ * ("inactive" too, which comes first when the iPhone is locked), and never does its work a minute later.
  */
 export function watchPhone(
   connection: Pick<Connection, "setPhoneOffline" | "setWifi">,
   copies: Pick<SavedCopies, "askAgain" | "leaving">,
-  batch: Pick<KeptBatches, "written">,
+  kept: Pick<KeptBatches, "written">,
+  batch: Pick<BatchFlow, "away" | "back">,
   press: Pick<HeldPress, "drop">,
 ): void {
   const tell = (state: NetworkState) => {
@@ -38,10 +40,13 @@ export function watchPhone(
   void read();
   addNetworkStateListener(tell);
   AppState.addEventListener("change", (state) => {
-    if (state === "active") void read().then(() => copies.askAgain());
-    if (state !== "active") press.drop();
+    if (state === "active") {
+      void read().then(() => copies.askAgain());
+      batch.back();
+    } else press.drop();
     if (state !== "background") return;
     void copies.leaving();
-    void batch.written();
+    batch.away();
+    void kept.written();
   });
 }

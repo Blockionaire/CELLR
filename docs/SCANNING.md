@@ -86,7 +86,8 @@ bottle photos sent, and "Start a new batch" (which keeps the destination).
 
 ### The queue (`features/scan/queue.ts`)
 
-- At most two readings at once; at most 20 photos per batch.
+- At most two readings at once; at most 20 photos per batch. (The iPhone app reads one at a time and holds 150, in several
+  of these batches: `docs/mobile/KEPT-BATCH.md`.)
 - Each reading carries a run number: a removed photo never comes back, a late answer never overwrites a retry.
 - Retries are explicit and per photo ("Try again" after a network failure, "Read again (1 scan)" after an unread
   answer). Nothing is retried by itself.

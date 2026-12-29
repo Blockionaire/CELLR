@@ -52,6 +52,31 @@ const live = read("..", "..", "device", "live-camera.tsx");
 const review = read("scan-review.tsx");
 const search = read("own-wine-search.tsx");
 
+describe("a batch of 150 photos", () => {
+  it("draws one part of the list and thirty photos in the tray at most", () => {
+    expect(list).toContain("at === partShown ? (");
+    expect(list).toContain("{part.map((item, index) => (");
+    expect(list).not.toContain("{items.map(");
+    expect(list).toContain("unplaced.slice(0, PART).map(");
+    expect(finder).toContain("Array.from({ length: Math.min(count, IN_TRAY) }");
+  });
+
+  it("says when a limit has passed, and then names what the button reads, on both screens", () => {
+    expect(list).toContain('if (stopOver(stop, now)) return t("mobile.batch.stop.over");');
+    expect(list).toMatch(
+      /stop\.reason === "resumed" \|\| stopOver\(stop, now\) \? \(\s*<Button\s+needsConnection/,
+    );
+    expect(screen).toContain("stopText(t, batch, locale, now, readOnly)");
+  });
+
+  it("refused halfway, the list says that what was read can be added, and offers to go on", () => {
+    expect(list).toContain(
+      'if (refusedHalfway(batch)) return t("mobile.batch.stop.refusedHalfway");',
+    );
+    expect(list).toContain('stop.reason !== "refused" || refusedHalfway(batch) ? (');
+  });
+});
+
 describe("one's own wines in the review", () => {
   it("can be searched from every review, single and in a batch, until the wine is locked", () => {
     expect(review).toMatch(/\{!wineLocked \? \([\s\S]*label=\{t\("scan\.searchMine"\)\}/);
