@@ -52,7 +52,7 @@ export const BOTTLE_COLUMNS =
   "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
 /** A vintage with its wine, as its page needs it. */
 export const VINTAGE_COLUMNS =
-  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name), wine_grapes(pct, grapes(name)))";
+  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, status, producers!inner(name), wine_grapes(pct, grapes(name)))";
 /** Of one vintage a page reads this many bottles (the first added) and tastings (the newest). */
 export const VINTAGE_BOTTLES = 500;
 export const VINTAGE_TASTINGS = 200;
@@ -192,15 +192,19 @@ export const toVintage = (r: {
     appellation: string | null;
     wine_grapes?: GrapeRow[] | null;
   };
-}): Pick<VintageRows, "vintageId" | "year" | "wine"> => ({
-  vintageId: r.id,
-  year: r.year,
-  wine: {
-    ...toWine(r.wines),
-    appellation: r.wines.appellation,
-    grapes: grapesOf(r.wines.wine_grapes),
-  },
-});
+}): Pick<VintageRows, "vintageId" | "year" | "wine" | "shared"> => {
+  const { status, ...wine } = r.wines;
+  return {
+    vintageId: r.id,
+    year: r.year,
+    wine: {
+      ...toWine(wine),
+      appellation: wine.appellation,
+      grapes: grapesOf(wine.wine_grapes),
+    },
+    shared: status === "canonical",
+  };
+};
 
 // Ratings arrive with database step 0008. Until it has been run, the app must not break: reading says
 // "nothing yet", and writing says plainly what is missing.

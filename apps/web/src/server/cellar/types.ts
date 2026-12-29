@@ -144,6 +144,8 @@ export interface VintageRows {
   year: number | null;
   /** The wine itself; whether the viewer has starred it is added by the service. */
   wine: Omit<WineDetail, "favorite">;
+  /** A wine of the shared catalogue, which nobody edits. For the server only: the page does not say it (`wine.catalog`). */
+  shared?: boolean;
   bottles: BottleRow[];
   /** The newest label photo of any of these bottles. */
   image: ImageRef | null;

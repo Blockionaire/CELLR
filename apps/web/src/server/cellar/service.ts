@@ -364,6 +364,7 @@ export function toVintageDetail({
   userId,
   now,
   asked,
+  producersCorrectable,
 }: {
   rows: VintageRows;
   tastings: readonly TastingRow[];
@@ -376,6 +377,8 @@ export function toVintageDetail({
   userId: string;
   now: Date;
   asked?: BottleRow | undefined;
+  /** Whether this database can correct a producer (producer-correction.ts): then a wine of the household's own says so. */
+  producersCorrectable: boolean;
 }): VintageDetail {
   const inCellar = orderBottles(rows.bottles.filter((b) => b.status === "in_cellar"));
   const allOpened = rows.bottles.filter((b) => b.status === "opened");
@@ -403,7 +406,11 @@ export function toVintageDetail({
       },
       now,
     ),
-    wine: { ...rows.wine, favorite },
+    wine: {
+      ...rows.wine,
+      favorite,
+      ...(producersCorrectable && !rows.shared ? { producerEditable: true } : {}),
+    },
     year: rows.year,
     image: rows.image,
     art,
@@ -1209,7 +1216,7 @@ export function createCellarService(
         const own = await repo.getMyTasting(userId, asked.id);
         if (own && own.vintageId === rows.vintageId) tastings.push(own);
       }
-      const detail = toVintageDetail({
+      return toVintageDetail({
         rows,
         tastings,
         backImage,
@@ -1220,10 +1227,9 @@ export function createCellarService(
         userId,
         now: now(),
         asked,
+        producersCorrectable:
+          !rows.shared && producers !== undefined && (await producers.available()),
       });
-      return !rows.wine.catalog && producers && (await producers.available())
-        ? { ...detail, wine: { ...detail.wine, producerEditable: true } }
-        : detail;
     },
 
     /**
