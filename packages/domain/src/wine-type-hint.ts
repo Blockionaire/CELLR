@@ -1,6 +1,6 @@
 import { normalizeText, type WineType } from "./cellar";
 import type { LabelFacts } from "./scan";
-import { placeKey } from "./wine-places";
+import { knownPlace, placeKey } from "./wine-places";
 
 /**
  * THE KIND OF WINE, WORKED OUT FROM THE GRAPE OR THE APPELLATION. Many labels print a grape or an appellation and no
@@ -232,12 +232,33 @@ export interface TypeHint {
   from: "grape" | "appellation";
 }
 
-type HintFacts = Pick<LabelFacts, "type" | "name" | "region" | "appellation" | "grapes">;
+type HintFacts = Pick<LabelFacts, "type" | "name" | "region" | "appellation" | "grapes"> & {
+  countryCode?: string | null;
+};
+
+/**
+ * The kind this appellation's own rules leave, or null. Not when the wine is from another country than the appellation
+ * (a Greek "Cava" is an aged still red), and not for "Cadillac" where the rest says it is the red Côtes de Bordeaux.
+ */
+export function kindOfAppellation(
+  wine: Pick<HintFacts, "name" | "region" | "appellation" | "countryCode">,
+): WineType | null {
+  if (!wine.appellation) return null;
+  const key = placeKey(wine.appellation);
+  const kind = APPELLATION_KINDS.get(key);
+  if (!kind) return null;
+  const country = (wine.countryCode ?? "").trim().toUpperCase();
+  if (country && !knownPlace(wine.appellation)?.countries.includes(country)) return null;
+  if (key === "cadillac" && [wine.name, wine.region].some((text) => COTES.test(text ?? "")))
+    return null;
+  return kind;
+}
+const COTES = /c[oô]tes\s+de\s+bordeaux/i;
 
 /** The kind the printed grapes or the appellation settle; null when the label says it itself, or doubt is left. */
 export function typeHint(facts: HintFacts): TypeHint | null {
   if (facts.type !== null) return null;
-  const place = facts.appellation ? APPELLATION_KINDS.get(placeKey(facts.appellation)) : undefined;
+  const place = kindOfAppellation(facts) ?? undefined;
   // sparkling, sweet or rosé by its rules: then it is so whatever colour or grape stands beside it
   if (place && place !== "red" && place !== "white") return { type: place, from: "appellation" };
   const grape = kindOfGrapes(facts, place !== undefined);
