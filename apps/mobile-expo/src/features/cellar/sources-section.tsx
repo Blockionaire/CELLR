@@ -5,8 +5,6 @@ import {
   safeHttpUrl,
   SOURCES_FRESHNESS,
   type SourceNotice,
-  type VintageDetail,
-  type VintageInsightView,
   type WineSourcesView,
 } from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +25,14 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
 import type { CellarContext } from "./hooks";
-import { joinWords, sourcesInterval, sourcesOf, sourcesTrusted } from "./origins";
+import {
+  joinWords,
+  sourcesInterval,
+  sourcesOf,
+  sourcesTrusted,
+  type SourcedInsight,
+  type SourcedPage,
+} from "./origins";
 import { useErrorText } from "./parts";
 
 const notShown = (error: unknown) => error instanceof ApiError && error.code === "NOT_FOUND";
@@ -47,10 +52,13 @@ export function SourcesSection({
   context,
   detail,
   insight,
+  queryKey: keptAt,
 }: {
   context: CellarContext;
-  detail: VintageDetail;
-  insight: VintageInsightView | null | undefined;
+  detail: SourcedPage;
+  insight: SourcedInsight | null | undefined;
+  /** Where the answer is kept, for a page that is not a vintage's: a wish's card (`wishSourcesKey`). */
+  queryKey?: readonly unknown[];
 }) {
   const { runtime, userId, householdId } = context;
   const t = useTranslations("sources");
@@ -62,8 +70,8 @@ export function SourcesSection({
   const [trusted, setTrusted] = useState(false);
   const watched = useIsFocused() && open;
   const queryKey = useMemo(
-    () => wineSourcesKey(userId, householdId ?? "none", detail.vintageId),
-    [userId, householdId, detail.vintageId],
+    () => keptAt ?? wineSourcesKey(userId, householdId ?? "none", detail.vintageId),
+    [keptAt, userId, householdId, detail.vintageId],
   );
   const sources = useQuery({
     queryKey,

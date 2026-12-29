@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { api, arrive, audit, bearer, sessionToken, signIn, sql, stamp } from "./helpers";
-
-/** The admin the test server is started with (playwright.config.ts → CELLR_ADMIN_USER_IDS). */
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 const rowsOf = (email: string) =>
   sql<{ category: string; message: string; location: string | null; device: string | null }>(
@@ -152,10 +149,7 @@ test.describe("beta feedback", () => {
     expect(denied?.status()).toBe(404);
 
     // The admin sees it.
-    await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-      ADMIN_ID,
-      ADMIN_EMAIL,
-    ]);
+    await ensureAdmin();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const admin = await context.newPage();
     await signIn(admin, ADMIN_EMAIL);

@@ -40,6 +40,7 @@ the link in Notes and tap it. In Expo Go it is
 | At the largest text: the list, the grid, a wine's page, the filter | Names go on over more lines; nothing overlaps or is cut off     |
 | With VoiceOver, open a sheet on a wine's page and close it again   | The reader comes back to the page, near the button you used     |
 | Open the same bottle on two phones                                 | One succeeds; the other says that it is no longer in the cellar |
+| At the largest text: the three tiles at the top of the Cellar      | They stand under each other, each name in full                  |
 | With VoiceOver, go through **History**                             | Each row reads as one item, your score included                 |
 
 ## 4. Home and onboarding
@@ -87,11 +88,16 @@ Back in the first household the app says once that the bottle may be in the cell
 
 ## 8. Wishlist, ratings, taste and Insights
 
-| Do                                                               | Should happen                                                |
-| ---------------------------------------------------------------- | ------------------------------------------------------------ |
-| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                               |
-| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                      |
-| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date |
+| Do                                                               | Should happen                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Tap a wine on the wishlist                                       | Its full card, like a wine's own page; back is the same spot in the list        |
+| Open a wish, remove it, tap **Undo**                             | You are back on the list, and the wine is on it again                           |
+| Airplane mode on, open a wine on the wishlist you never opened   | The wine and your wish are there, with a line that the rest could not be loaded |
+| At the largest text: the wishlist and a wine on it               | Nothing is cut off; the buttons go under each other                             |
+| With VoiceOver, on a wine with two wishes (any vintage, a year)  | Each wish is one element that opens, and its three buttons name the vintage     |
+| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                                                  |
+| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                                         |
+| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date                    |
 
 ## 9. Bringing the old app's cellar over
 

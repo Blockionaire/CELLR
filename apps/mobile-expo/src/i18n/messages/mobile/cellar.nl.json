@@ -171,5 +171,8 @@
     "moveOpen": "We hoorden niets terug over {count, plural, one {één fles} other {# flessen}}: misschien {count, plural, one {ligt hij} other {liggen ze}} al op de nieuwe plek.",
     "lookAgain": "Kijk opnieuw",
     "notMoved": "We keken net: {count, plural, one {de fles lag} other {# flessen lagen}} niet op de nieuwe plek."
+  },
+  "tiles": {
+    "taste": "Mijn smaak"
   }
 }

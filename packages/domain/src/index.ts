@@ -39,6 +39,7 @@ export * from "./sommelier-check";
 export * from "./wine-label";
 export * from "./cellar-facts";
 export * from "./wishlist";
+export * from "./wish-list";
 export * from "./insights";
 export * from "./cellar-pages";
 export * from "./export";
