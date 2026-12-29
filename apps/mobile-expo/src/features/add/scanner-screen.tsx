@@ -42,11 +42,11 @@ import { LoadFailed, useOffline } from "../places/states";
 import { AddNotice, asksFirst, BatchAbout, BatchList, stopText } from "./batch-screen";
 import { addErrorText, cameraDenied, leaveLabel, startNotice, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
-import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } from "./details";
+import { checkDetails, detailsOf, type DetailsProblem, type DetailsText } from "./details";
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
-import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
+import { KeptBatchCard, KeptScanCard, NotKept, useKept } from "./kept-batch";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -132,7 +132,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   });
 
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
-  const kept = useKeptBatch(runtime, scope.me.data !== undefined, readOnly);
+  const kept = useKept(runtime.batch, scope.me.data !== undefined, readOnly);
   const found = open.length === 0 && kept.answer?.status !== "none" ? kept.answer : null;
   const goOn = async () => {
     if (!(await kept.open()) || !mounted()) return;
@@ -147,6 +147,24 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     checked.current = true;
     if (runtime.batchStart.mayOpen(userId, kept.answer)) queueMicrotask(() => void goOn());
   });
+
+  // The same for one scan that was not saved when the app was closed.
+  const keptScan = useKept(runtime.scan, scope.me.data !== undefined, readOnly);
+  const goOnWithScan = async () => {
+    setNotice(null);
+    if ((await keptScan.open()) && mounted()) setMode("single");
+  };
+  const scanChecked = useRef(false);
+  useEffect(() => {
+    if (scanChecked.current || keptScan.answer === null) return;
+    scanChecked.current = true;
+    if (runtime.scanStart.mayOpen(userId, keptScan.answer))
+      queueMicrotask(() => void goOnWithScan());
+  });
+  const keptScanCard =
+    keptScan.answer?.status === "kept" || keptScan.answer?.status === "gone" ? (
+      <KeptScanCard kept={keptScan} onOpen={() => void goOnWithScan()} t={t} />
+    ) : null;
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
@@ -262,7 +280,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       ) : (
         <Loading label={t("common.loading")} />
       )
-    ) : !bulk || open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
+    ) : !bulk ? (
+      keptScan.answer === null ? (
+        <Loading label={t("common.loading")} />
+      ) : (
+        keptScanCard
+      )
+    ) : open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
       <Loading label={t("common.loading")} />
     ) : keptCard ? (
       keptCard
@@ -318,6 +342,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
         {/* said by whichever way the scanner was opened, until it was read */}
         {!bulk && found?.status === "gone" ? keptCard : null}
+        {!bulk && !draft && keptScan.damaged > 0 ? (
+          <Text accessibilityLiveRegion="polite" tone="danger">
+            {t("mobile.add.kept.gone.unreadable")}
+          </Text>
+        ) : null}
         {bulk && kept.damaged > 0 ? (
           <Text accessibilityLiveRegion="polite" tone="danger">
             {t("mobile.batch.kept.damaged", { count: kept.damaged })}
@@ -537,10 +566,11 @@ function Draft(props: {
   const flow = scope.runtime.scan;
   const { result } = draft;
   // How many, their price and date, and where: chosen before the save, as add by hand has them (V1-GAPS item 2).
-  const [details, setDetails] = useState<DetailsText>(EMPTY_DETAILS);
+  // What reads is the draft's, so that it is kept with it (scan/kept-scan.ts); the text as typed is this screen's.
+  const [details, setDetails] = useState<DetailsText>(() => detailsOf(draft.bottles));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** undefined: not chosen yet; null: not placed yet. */
-  const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
+  const { place } = draft;
   // A new place made on the way, as in add by hand: a page over the scanner would be a second sheet, and end on the
   // new place instead of on this scan. The next tap is a spot in it.
   const [madeId, setMadeId] = useState<string | null>(null);
@@ -548,7 +578,7 @@ function Draft(props: {
     scope,
     ({ id }) => {
       setMadeId(id);
-      setPlace(undefined);
+      flow.setPlace(undefined);
     },
     { again: true },
   );
@@ -581,6 +611,8 @@ function Draft(props: {
       />
     );
 
+  if (draft.busy === "asking") return <Loading label={t("mobile.add.kept.asking")} shape="lines" />;
+
   if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;
 
   const review = (
@@ -605,10 +637,10 @@ function Draft(props: {
         />
       ) : null}
 
-      {!result && !draft.busy && draft.error ? (
+      {!result && !draft.busy && (draft.error || draft.interrupted) ? (
         <Card>
           <Text accessibilityLiveRegion="assertive" tone="danger">
-            {errorOf(draft.error)}
+            {draft.error ? errorOf(draft.error) : t("mobile.add.kept.interrupted")}
           </Text>
           {draft.readUncertain ? (
             <>
@@ -661,6 +693,10 @@ function Draft(props: {
                 onChange={(next) => {
                   setDetails(next);
                   setProblem(null);
+                  const checked = checkDetails({ ...next, year: "", nv: true });
+                  if (!checked.ok) return;
+                  const { quantity, priceCents, purchasedAt } = checked.details;
+                  flow.setBottles({ quantity, priceCents, purchasedAt });
                 }}
                 problem={problem}
                 t={t}
@@ -669,7 +705,7 @@ function Draft(props: {
                 draft={draft}
                 madeId={madeId}
                 newPlace={newPlace}
-                onPlace={setPlace}
+                onPlace={flow.setPlace}
                 place={place}
                 quantity={details.quantity}
                 scope={scope}
@@ -697,11 +733,13 @@ function Draft(props: {
                   {t("scan.review.pickFirst")}
                 </Text>
               ) : null}
-              {draft.error && draft.attempts > 0 && draft.busy === null ? (
+              {draft.attempts > 0 && draft.busy === null ? (
                 <View accessible style={styles.section}>
-                  <Text accessibilityLiveRegion="assertive" tone="danger">
-                    {errorOf(draft.error)}
-                  </Text>
+                  {draft.error ? (
+                    <Text accessibilityLiveRegion="assertive" tone="danger">
+                      {errorOf(draft.error)}
+                    </Text>
+                  ) : null}
                   <Text tone="ink2" variant="small">
                     {t("mobile.add.saveRetryNote")}
                   </Text>
@@ -721,6 +759,7 @@ function Draft(props: {
             </View>
           )}
           key={draft.id}
+          nonVintage={draft.vintageSet}
           result={result}
           scope={scope}
           t={t}
@@ -742,7 +781,7 @@ function Draft(props: {
 /**
  * Before the save: where the bottles go, on the real PlacePicker (the first on the spot tapped, the others on the
  * place's next free spots), or "Not placed yet", with "New place" under it. A spot taken meanwhile (409), or a place that
- * is gone: this try added nothing; the places are reloaded and the spot let go, so another is picked.
+ * is gone: this try added nothing; the places are reloaded and the flow let the spot go, so another is picked.
  */
 function SpotChoice({
   draft,
@@ -775,12 +814,6 @@ function SpotChoice({
     setMaking(false);
   }
   const taken = draft.error !== null && draft.busy === null && spotTaken(draft.error);
-  const [seenTaken, setSeenTaken] = useState<unknown>(null);
-  if (taken && draft.error !== seenTaken) {
-    // Adjusted while rendering (React's pattern for state that follows a change), once per refusal.
-    setSeenTaken(draft.error);
-    onPlace(undefined);
-  }
   const refetch = racks.refetch;
   useEffect(() => {
     if (taken) void refetch();

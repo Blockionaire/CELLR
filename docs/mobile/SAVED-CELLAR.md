@@ -6,13 +6,13 @@ kept to be sent later.
 
 ## What is stored
 
-| What                                                          | From                                                                                                                                                                               | Bound                                                                                                |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Who and which household                                       | `GET /me`: the person's id, name and language; of the active household its id, name, currency, role and size                                                                       | One person, one household                                                                            |
-| The bottle list                                               | `GET /cellar`                                                                                                                                                                      | Whole                                                                                                |
-| The places, and what sits in each spot                        | `GET /racks` (the list, the racks, the map and the 3D view)                                                                                                                        | Whole                                                                                                |
-| The pages of all wines in the list                            | `GET /cellar/pages`, or `GET /cellar/:id` and its two companions when a page is opened: the wine, its stored profile and value, and extras (purchase, occasion, who gave a bottle) | Only wines still in the list, at most 16 MB with the list, and see "What someone takes back"         |
-| Label pictures of all wines, and bottle pictures already seen | The picture view's own disk cache, small sizes                                                                                                                                     | 60 MB of label pictures, 150 MB for all; iOS's picture cache drops one a week after it was put there |
+| What                                                                                                  | From                                                                                                                                                                               | Bound                                                                                                   |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Who and which household                                                                               | `GET /me`: the person's id, name and language; of the active household its id, name, currency, role and size                                                                       | One person, one household                                                                               |
+| The bottle list                                                                                       | `GET /cellar`                                                                                                                                                                      | Whole                                                                                                   |
+| The places, and what sits in each spot                                                                | `GET /racks` (the list, the racks, the map and the 3D view)                                                                                                                        | Whole                                                                                                   |
+| The pages of all wines in the list                                                                    | `GET /cellar/pages`, or `GET /cellar/:id` and its two companions when a page is opened: the wine, its stored profile and value, and extras (purchase, occasion, who gave a bottle) | Only wines still in the list, at most 16 MB with the list, and see "What someone takes back"            |
+| Label pictures of all wines, their bottle pictures from the shared library, and pictures already seen | The picture view's own disk cache; labels in their small size                                                                                                                      | 60 MB fetched for the copy, 150 MB for all; iOS's picture cache drops one a week after it was put there |
 
 Of a wine whose page is not saved yet, the page says so first, and shows what the list and the places know: the wine, when to drink it, how
 many there are and where they are. Profile says how far it is, in one line: "All 214 wines are available without
@@ -175,12 +175,12 @@ A wine's page is held against the places when it is shown: a bottle that moved o
 below. In this order: a wine that is not there, one that changed or is half there, then the one fetched longest ago. A
 price in a newer list that differs from the one before counts as changed: the page stays, and is fetched again soon.
 
-|                                     | On Wi-Fi                                           | On mobile data                              |
-| ----------------------------------- | -------------------------------------------------- | ------------------------------------------- |
-| Never saved, or changed             | Yes                                                | Yes                                         |
-| Fetched again when it is older than | 4 days                                             | 6 days, just before it would be thrown away |
-| Wines in one question               | 50                                                 | 20                                          |
-| Label pictures                      | Yes, after the pages; again in the cache at 4 days | No                                          |
+|                                      | On Wi-Fi                                           | On mobile data                              |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------- |
+| Never saved, or changed              | Yes                                                | Yes                                         |
+| Fetched again when it is older than  | 4 days                                             | 6 days, just before it would be thrown away |
+| Wines in one question                | 50                                                 | 20                                          |
+| Label pictures, then bottle pictures | Yes, after the pages; again in the cache at 4 days | No                                          |
 
 What the iPhone does not say counts as mobile data. The app cannot see Low Data Mode or that a Wi-Fi is another phone's
 hotspot: `expo-network` does not tell.
@@ -213,10 +213,13 @@ What it costs, with pages in which every text is about as long as a real one:
 | 500   | 10 / 25                                        | 3.4 MB            | 10 to 20 MB                |
 | 2,000 | 40 / 100                                       | 13.6 MB           | 40 to 60 MB                |
 
-After that the same number of questions every four days on Wi-Fi. A label picture is asked for once, one at a time, and is
-put in iOS's picture cache again from the phone itself before iOS drops it. They stop at 60 MB, within the 150 MB for all
-pictures. Bottle pictures of the library are not fetched: without a connection such a wine shows its label photo when the
-bottle picture was not seen before.
+After that the same number of questions every four days on Wi-Fi. A picture is asked for once, one at a time, and is
+put in iOS's picture cache again from the phone itself before iOS drops it. They stop at 60 MB together, within the 150 MB for all pictures.
+
+**Bottle pictures** of the shared library come after all the label pictures, each once, also when several wines have the
+same one. A bottle picture that is only the household's own is not fetched for the copy: the server asks for that not to
+be stored. Without a connection a wine whose bottle picture is not on the phone shows its label photo. A picture the list
+no longer names is not put in the cache again, so iOS drops it within a week. How large they are together in a real cellar was not measured.
 
 Comparing two lists and writing the copy are done in stretches of about 8 ms with a pause in between, so that a tap is
 not held up. Tests do it for 2,000 wines, for the list
