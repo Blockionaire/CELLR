@@ -64,6 +64,9 @@ jobs:
         run: node apps/web/scripts/preview-isolation-check.mjs
       # Next also type-checks the e2e files; this is what the e2e job used to catch on every pull request.
       - run: pnpm build
+      # Only the files Next lists for them, on Linux as on Vercel: sharp must start there and make a picture.
+      - name: The two admin functions that make small bottle pictures carry sharp
+        run: node apps/web/scripts/sharp-trace-check.mjs
       - name: No server secrets in the browser bundle
         run: bash scripts/check-bundle-secrets.sh
       - name: Generated files are up to date

@@ -2896,6 +2896,7 @@ export type Database = {
           path: string;
           published_at: string | null;
           published_by: string | null;
+          small_path: string | null;
           vintage_id: string | null;
           width: number;
           wine_id: string;
@@ -2911,6 +2912,7 @@ export type Database = {
           path: string;
           published_at?: string | null;
           published_by?: string | null;
+          small_path?: string | null;
           vintage_id?: string | null;
           width: number;
           wine_id: string;
@@ -2925,6 +2927,7 @@ export type Database = {
           path?: string;
           published_at?: string | null;
           published_by?: string | null;
+          small_path?: string | null;
           vintage_id?: string | null;
           width?: number;
           wine_id?: string;

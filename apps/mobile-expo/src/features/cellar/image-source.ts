@@ -60,10 +60,10 @@ const label = (base: string, imageId: string, size: "thumb" | "photo") => ({
 });
 /** The small one: what the saved cellar keeps on the phone (device/label-pictures.ts). */
 export const labelThumb = (base: string, imageId: string) => label(base, imageId, "thumb");
-/** A finished bottle picture. The saved cellar keeps those of the shared library as well. */
-export const artPicture = (base: string, artId: string) => ({
-  uri: `${base}${bottleArtUrl(artId)}`,
-  cacheKey: `art:${artId}`,
+/** A finished bottle picture: the small one in lists, and in the saved cellar (those of the shared library). */
+export const artPicture = (base: string, artId: string, size: "small" | "full") => ({
+  uri: `${base}${bottleArtUrl(artId, size)}`,
+  cacheKey: size === "small" ? `art:${artId}:small` : `art:${artId}`,
 });
 
 export function pictureSource(
@@ -79,9 +79,11 @@ export function pictureSource(
   // the small one is what the list has shown, so what the cache is likely to have
   const size = accessToken.saved ? "thumb" : wanted;
   const tried = accessToken.saved ? "saved:" : "";
-  const noArt = accessToken.saved && wine.image && failed === `saved:art:${wine.art?.id}`;
-  if (wine.art && !noArt) {
-    const bottle = artPicture(base, wine.art.id);
+  const bottle = wine.art
+    ? artPicture(base, wine.art.id, size === "thumb" ? "small" : "full")
+    : null;
+  const noArt = accessToken.saved && wine.image && failed === `saved:${bottle?.cacheKey}`;
+  if (wine.art && bottle && !noArt) {
     return {
       ...bottle,
       headers,

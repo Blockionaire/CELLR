@@ -93,7 +93,8 @@ and each asks that its notice go with copies (L1).
 These run on the server or at build time only. They are not handed to anyone, so they need nothing in the apps:
 
 - web-push (MPL-2.0);
-- sharp with libvips (Apache-2.0 and LGPL-3.0-or-later), Next.js's image step;
+- sharp with libvips (Apache-2.0 and LGPL-3.0-or-later), which makes the small version of a bottle picture on our server
+  (a dependency of `apps/web`) and comes with Next.js;
 - caniuse-lite (CC-BY-4.0), the browser list used at build time;
 - node-forge (BSD-3-Clause or GPL-2.0, at the user's choice), lightningcss (MPL-2.0) and argparse (Python-2.0) in the Expo build tools.
 
