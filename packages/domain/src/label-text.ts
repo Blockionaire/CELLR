@@ -275,7 +275,7 @@ export const QUALIFIERS: ReadonlySet<string> = new Set([
   "second",
 ]);
 
-/** Classification statements about the estate, not another bottling ("Grand Cru Classé", "Grand Vin de …"). */
+/** Statements about the estate, not another bottling ("Grand Cru Classé", "Grand Vin de …", "Estate Bottled"). */
 const STATEMENTS: Tokens[] = [
   ["premier", "grand", "cru", "classe"],
   ["1er", "grand", "cru", "classe"],
@@ -284,6 +284,9 @@ const STATEMENTS: Tokens[] = [
   ["cru", "bourgeois"],
   ["cru", "artisan"],
   ["grand", "vin"],
+  ["estate", "bottled"],
+  ["chateau", "bottled"],
+  ["domaine", "bottled"],
 ];
 
 /** Starting words of "since 1855", "fondé en 1902": a year that is not the vintage. */
