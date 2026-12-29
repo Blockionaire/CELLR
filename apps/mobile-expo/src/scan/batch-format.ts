@@ -159,7 +159,11 @@ function stopOf(value: unknown): BatchStop | null {
     case "limit":
       return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
     case "budget":
-      return withRest(raw, { reason: raw.reason, share: shareOf(raw.share) });
+      return withRest(raw, {
+        reason: raw.reason,
+        share: shareOf(raw.share),
+        since: whole(raw.since, 0),
+      });
     case "consent":
     case "device":
     case "refused":

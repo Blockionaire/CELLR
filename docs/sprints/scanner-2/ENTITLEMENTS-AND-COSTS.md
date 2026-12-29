@@ -173,7 +173,9 @@ Order matters only for the `premium` policy:
    approval; never by hand). From then on, under the `open` policy, batches are counted on the server, capped at 20
    photos, and adds with a key are idempotent. Still nobody is refused a batch.
 3. **Only then, and only by owner decision, set `CELLR_BULK_SCAN=premium`** (and an intro allowance if wanted) and
-   redeploy. Setting it before step 2 refuses Bulk Scan for everyone (`unavailable`): fail closed, by design.
+   redeploy. Setting it before step 2 refuses Bulk Scan for everyone (`unavailable`): fail closed, by design. **Not
+   before one batch of the iPhone app counts once**: it starts up to eight for its 150 photos, and each would count as an
+   intro batch (register risk `R-SCN-2`, `docs/mobile/KEPT-BATCH.md`).
 4. Grant Premium per household (§4).
 
 Rollback, in the reverse order: unset `CELLR_BULK_SCAN` (everything is open again at the next deploy); roll the app

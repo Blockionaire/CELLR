@@ -1,4 +1,4 @@
-import type { RackUnit } from "@cellr/domain";
+import type { RackUnit, RackView } from "@cellr/domain";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View, type ScrollViewInstance } from "react-native";
@@ -12,8 +12,9 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { errorText, sizesLine, whereLabel } from "./copy";
+import { sizesLine } from "./copy";
 import { usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
+import { whyNotAll } from "./how-far";
 import { findBottle, wineLine } from "./model";
 import {
   arrived,
@@ -115,12 +116,6 @@ export function MoveMany({
     }),
   );
   const placed = rest.some((id) => findBottle(view, id).kind === "placed");
-  const spotOf = (bottleId: string) => {
-    const where = findBottle(view, bottleId);
-    return where.kind === "placed"
-      ? whereLabel(t, { unit: where.unit.label, row: where.bottle.row!, col: where.bottle.col! })
-      : t("vintage.notPlaced");
-  };
 
   async function send(steps: readonly Step[], left: number, place: string | null) {
     if (steps.length === 0 || !view || !first || first.kind === "gone") return;
@@ -160,7 +155,7 @@ export function MoveMany({
   };
 
   const told = outcome ? (
-    <HowFar howFar={howFar} outcome={outcome} spotOf={spotOf} still={rest.length} />
+    <HowFar howFar={howFar} outcome={outcome} still={rest.length} view={view} />
   ) : null;
 
   // all dealt with, or gone from the cellar: nothing is left to choose for
@@ -234,28 +229,22 @@ export function MoveMany({
 function HowFar({
   outcome,
   howFar,
-  spotOf,
+  view,
   still,
 }: {
   outcome: Outcome;
   howFar: (moved: number, of: number, place: string | null) => string;
-  spotOf: (bottleId: string) => string;
+  view: RackView;
   still: number;
 }) {
   const t = useText();
-  const { moved, stayed, stopped, left, asked, place } = outcome;
-  const lines = [
-    ...stayed.map((s) => `${spotOf(s.bottleId)}: ${errorText(t, s.error) ?? ""}`),
-    left > 0 ? t("mobile.places.moveMany.noRoom", { count: left }) : null,
-    stopped ? errorText(t, stopped.error) : null,
-    stopped?.open ? t("mobile.places.moveMany.open") : null,
-    still > 0 ? t("mobile.places.moveMany.goOn", { count: still }) : null,
-  ].filter((line): line is string => Boolean(line));
+  const { moved, asked, place } = outcome;
+  const { lines, wrong } = whyNotAll(t, view, outcome, still);
   return (
     <Notice
       message={howFar(moved.length, asked, place)}
       note={lines.join("\n")}
-      tone={stayed.length > 0 || stopped ? "danger" : "info"}
+      tone={wrong ? "danger" : "info"}
     />
   );
 }

@@ -32,6 +32,7 @@ import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
+import { keepAwake } from "./device/awake";
 import { batchFiles, showSmall } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
@@ -46,6 +47,7 @@ import { priceRoundsFile } from "./device/price-rounds-file";
 import { reviewDevice } from "./device/review-device";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
+import { awakeWhileBusy } from "./scan/batch-awake";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
 import { createBatchStart, type BatchStart } from "./scan/batch-start";
@@ -256,6 +258,7 @@ export function createRuntime(config: AppConfig): Runtime {
     keep: keptBatch,
     store: batches,
     readFile: (uri) => photoFiles.read(uri),
+    forgetFile: (uri) => photoFiles.forget([uri]),
     show: showSmall(photoFiles),
     who: () => {
       const userId = currentUser();
@@ -265,7 +268,10 @@ export function createRuntime(config: AppConfig): Runtime {
       return { userId, household: id === undefined ? "unknown" : { id }, unsure };
     },
   });
+  const batchStart = createBatchStart();
   const batch = createBatchFlow({
+    waits: batchStart.again,
+    offline: connection.readOnly,
     api,
     kept,
     store: batches,
@@ -306,7 +312,15 @@ export function createRuntime(config: AppConfig): Runtime {
     dropPress: () => heldPress.drop(),
   });
   limitPictures();
-  watchPhone(connection, savedCopies, kept, heldPress);
+  watchPhone(connection, savedCopies, kept, batch, heldPress);
+  awakeWhileBusy(batches, keepAwake);
+  // a batch that stopped without a connection goes on when there is one
+  let mayWrite = !connection.readOnly();
+  connection.subscribe(() => {
+    const before = mayWrite;
+    mayWrite = !connection.readOnly();
+    if (mayWrite && !before) batch.online();
+  });
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])
@@ -338,7 +352,7 @@ export function createRuntime(config: AppConfig): Runtime {
     files: photoFiles,
     batches,
     batch,
-    batchStart: createBatchStart(),
+    batchStart,
     unsureWithdrawals,
     consentGate,
     insightAsks,
