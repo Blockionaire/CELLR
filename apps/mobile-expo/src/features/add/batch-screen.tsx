@@ -77,6 +77,7 @@ import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
+import { WishesAfterAdd } from "../wishlist/wishes-after-add";
 import { PART, partOf, partsOf, type Part } from "./batch-parts";
 import {
   addErrorText,
@@ -1675,6 +1676,11 @@ function Summary({
           ) : null}
         </View>
       ) : null}
+      <WishesAfterAdd
+        saved={batch.items.flatMap((i) => (i.saved ? [i.saved] : []))}
+        scope={scope}
+        t={t}
+      />
       <Button
         disabled={batch.saving || batch.preparing > 0}
         label={t("mobile.batch.openCellar")}

@@ -10,7 +10,7 @@
     "earlier": "An earlier try did go through: {wine} ({vintage}) is on your wishlist.",
     "already": "A wish for {wine} ({vintage}) is on your wishlist already.",
     "earlierNote": "Nothing was saved this time. Add it only if you want this wish as well; to change the other one, edit it on your wishlist.",
-    "boughtHint": "Adds {wine} to your cellar and takes it off the wishlist",
+    "boughtHint": "Adds {wine} to your cellar, then asks whether it stays on the wishlist",
     "searchLabel": "Search your wishlist",
     "searchPlaceholder": "Wine, country, year or note",
     "arrange": "Sort and group",
@@ -56,6 +56,15 @@
       "goneBody": "It was bought or taken off the list.",
       "removedBody": "Changed your mind? Put it back with one tap.",
       "also": "Also on your wishlist"
+    },
+    "again": "Want again",
+    "againHint": "Puts this wine on your wishlist",
+    "after": {
+      "title": "This wine is on your wishlist",
+      "question": "Take it off, or keep it for next time?",
+      "takeOff": "Take it off",
+      "keep": "Keep it",
+      "kept": "It stays on your wishlist."
     }
   },
   "ratings": {

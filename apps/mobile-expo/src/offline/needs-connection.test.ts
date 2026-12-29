@@ -267,7 +267,9 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("cellarFilters.reset")',
     't("cellarFilters.show", { count: found })',
   ],
+  "wishlist/want-again.tsx": ['t("wishlist.savedTitle")'],
   "wishlist/wish-screen.tsx": ['t("wishlist.seeWishlist")', "formatVintage(v.year)"],
+  "wishlist/wishes-after-add.tsx": ['t("mobile.mine.wishlist.after.keep")'],
   "wishlist/wishlist-screen.tsx": ['t("mobile.mine.wishlist.clearSearch")'],
 };
 

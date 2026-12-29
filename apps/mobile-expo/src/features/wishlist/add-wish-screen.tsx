@@ -1,5 +1,7 @@
-import type { WishlistItem } from "@cellr/domain";
-import { Stack, useRouter } from "expo-router";
+import type { VintageDetail, WishlistItem } from "@cellr/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { wineKey } from "../../api/keys";
 import { useState } from "react";
 import { View } from "react-native";
 import type { WineChoice } from "../../scan/store";
@@ -14,6 +16,7 @@ import { space } from "../../ui/tokens";
 import { useAnnounce } from "../../ui/announce";
 import { useText } from "../account/hooks";
 import { useAddScope, useMounted, type AddScope } from "../add/hooks";
+import { startFromVintage } from "../add/start";
 import { useWhichWine, WhichWine, type WhichStep } from "../add/which-wine";
 import { useRefreshingWrite } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
@@ -25,6 +28,9 @@ import { checkWish, createWishAdd, EMPTY_WISH, type WishAdded, type WishText } f
  * ADD A WISH, as the web's flow (apps/web/src/features/wishlist/add-wish-flow.tsx): which wine (the same first steps
  * as adding a bottle by hand), what is wanted of it, done, with "Add another". One attempt at a time; what a repeat
  * after a lost answer means is in writes.ts. A new wine is made when the wish is saved, not before.
+ *
+ * "Want again" on a wine's page opens it with `vintage`: that wine is chosen already, for any vintage, since the shop
+ * may have another year by now. A page the phone no longer holds for this household starts with the choice of a wine.
  */
 export function AddWishScreen() {
   const scope = useAddScope();
@@ -38,8 +44,17 @@ function AddWish({ scope }: { scope: AddScope }) {
   const { colors } = useTheme();
   const router = useRouter();
   const which = useWhichWine(scope);
-  const [step, setStep] = useState<WhichStep | "details" | "done">("choose");
-  const [wine, setWine] = useState<WineChoice | null>(null);
+  const client = useQueryClient();
+  const { vintage } = useLocalSearchParams<{ vintage?: string }>();
+  const [wine, setWine] = useState<WineChoice | null>(() => {
+    const detail =
+      vintage && scope.householdId
+        ? client.getQueryData<VintageDetail>(wineKey(scope.userId, scope.householdId, vintage))
+        : undefined;
+    const start = detail ? startFromVintage(detail).wine : null;
+    return start && { kind: "existing", wine: start };
+  });
+  const [step, setStep] = useState<WhichStep | "details" | "done">(wine ? "details" : "choose");
   const [text, setText] = useState<WishText>(EMPTY_WISH);
   const [submitted, setSubmitted] = useState(false);
   const mounted = useMounted();

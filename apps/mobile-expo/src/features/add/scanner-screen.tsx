@@ -53,6 +53,7 @@ import { useRefreshPhotoStorage } from "./photo-storage";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
+import { WishesAfterAdd } from "../wishlist/wishes-after-add";
 import { ToWishlist, useScanWish, WishedDone } from "./scan-wish";
 import { TrayPhoto } from "./tray-photo";
 import { dotOf } from "./tray";
@@ -630,15 +631,18 @@ function Draft(props: {
 
   if (draft.saved)
     return (
-      <AddedDone
-        anotherLabel={t("scan.another")}
-        onAnother={props.onAnother}
-        onCellar={props.onCellar}
-        onClose={props.onClose}
-        // where they went, from the server's answer: the spot only for one bottle, and honestly how many got no place
-        saved={draft.saved}
-        t={t}
-      />
+      <>
+        <WishesAfterAdd saved={[draft.saved]} scope={scope} t={t} />
+        <AddedDone
+          anotherLabel={t("scan.another")}
+          onAnother={props.onAnother}
+          onCellar={props.onCellar}
+          onClose={props.onClose}
+          // where they went, from the server's answer: the spot only for one bottle, and honestly how many got no place
+          saved={draft.saved}
+          t={t}
+        />
+      </>
     );
 
   if (draft.busy === "asking") return <Loading label={t("mobile.add.kept.asking")} shape="lines" />;

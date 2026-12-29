@@ -10,7 +10,7 @@
     "earlier": "Een eerdere poging is toch gelukt: {wine} ({vintage}) staat op je verlanglijst.",
     "already": "Er staat al een wens voor {wine} ({vintage}) op je verlanglijst.",
     "earlierNote": "Er is deze keer niets bewaard. Voeg het alleen toe als je deze wens ook wilt; de andere wijzig je op je verlanglijst.",
-    "boughtHint": "Zet {wine} in je kelder en haalt hem van de verlanglijst",
+    "boughtHint": "Zet {wine} in je kelder en vraagt daarna of hij op de verlanglijst blijft",
     "searchLabel": "Zoek op je verlanglijst",
     "searchPlaceholder": "Wijn, land, jaar of notitie",
     "arrange": "Sorteren en groeperen",
@@ -56,6 +56,15 @@
       "goneBody": "Hij is gekocht of van de lijst gehaald.",
       "removedBody": "Toch niet? Zet hem met één tik terug.",
       "also": "Ook op je verlanglijst"
+    },
+    "again": "Wil ik nog eens",
+    "againHint": "Zet deze wijn op je verlanglijst",
+    "after": {
+      "title": "Deze wijn staat op je verlanglijst",
+      "question": "Eraf halen, of laten staan voor de volgende keer?",
+      "takeOff": "Haal eraf",
+      "keep": "Laat staan",
+      "kept": "Hij blijft op je verlanglijst staan."
     }
   },
   "ratings": {

@@ -49,6 +49,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
 import { RecommendButton } from "../friends/recommend";
+import { WantAgain } from "../wishlist/want-again";
 import { useText } from "../places/hooks";
 import { CompleteSection } from "./complete-section";
 import { CountRow } from "./count-row";
@@ -1078,6 +1079,7 @@ function Loaded({
               onPress={addMore}
             />
           ) : null}
+          <WantAgain context={context} detail={detail} />
           <RecommendButton
             key={detail.vintageId}
             householdId={context.householdId}
