@@ -1541,10 +1541,13 @@ const components = [
     status: "implemented",
     summary: "Insights, valuations, shared profiles, tastings, preferences",
     responsibility:
-      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person). A lookup that found no price is in valuation_misses (migration 0090): its day, a fingerprint of what was asked and what other vintages cost, which is no value and in no total. How lookups end is counted per day in private.price_lookup_counts (0090, outside the generated types), without a wine, person or household.",
+      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person). A lookup that found no price is in valuation_misses (migration 0090): its day, a fingerprint of what was asked and what other vintages cost, which is no value and in no total. How lookups end is counted per day in private.price_lookup_counts (0090, outside the generated types), without a wine, person or household. Checked wine profiles for everyone with exactly the same wine are prepared in private.checked_wine_profiles and private.checked_profile_claims (0098, a draft; outside the generated types; no household or person in them, reached only through functions of the service role): nothing calls them yet, so there is no edge to them.",
     inputs: [],
     outputs: [],
-    sources: [M + "20261030000022_shared_wine_profiles.sql"],
+    sources: [
+      M + "20261030000022_shared_wine_profiles.sql",
+      M + "20270117000098_checked_wine_profiles.sql",
+    ],
     tables: [
       "shared_wine_profiles",
       "taste_preferences",

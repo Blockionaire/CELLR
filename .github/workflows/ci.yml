@@ -236,6 +236,10 @@ jobs:
       # one row; only the holder gives it back; an expired claim is taken over by one.
       - name: Paid AI calls under concurrency · one holder (0087)
         run: bash scripts/db-ai-spend-claim-concurrency.sh
+      # Checked wine profiles (0098): 20 households asking for one wine at once pay once and share one row; a withdrawal at
+      # the moment of a publication leaves no text.
+      - name: Shared checked profiles under concurrency (0098)
+        run: bash scripts/db-checked-profiles-concurrency.sh
       # A Wijnkelder backup comes over once (0091): one request, one file from many phones, and "again" from many at
       # once each add one time; an import that dies in the middle leaves nothing, and its key works the next time.
       - name: Bringing a backup over exactly once under concurrency (0091)

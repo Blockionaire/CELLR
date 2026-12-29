@@ -38,6 +38,7 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Next: the owner agreed to it on 2026-12-28; not applied; `../MIGRATIONS.md` §2m    |
 | 0093      | `20270112000093_unfinished_accounts_purge.sql`                                    | #409              | On `main`, installed switched off; `../MIGRATIONS.md` §2n                          |
 | 0094      | `20270113000094_more_grapes.sql`                                                  | grape list        | New rows only; needs both database reviewers and the owner; `../MIGRATIONS.md` §2o |
+| 0098      | `20270117000098_checked_wine_profiles.sql`                                        | draft PR          | Draft, applied nowhere; two reviews and the owner first; `../MIGRATIONS.md` §2r    |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
