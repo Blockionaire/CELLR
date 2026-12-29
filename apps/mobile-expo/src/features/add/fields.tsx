@@ -13,6 +13,8 @@ import {
   type NewWineField,
   type PlaceFields,
   type PlaceIssue,
+  type RecordDifference,
+  type WineField,
   type WineType,
 } from "@cellr/domain";
 import { useState, type ReactNode } from "react";
@@ -28,6 +30,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Translate } from "./copy";
+import { RecordDiffers } from "./record-suggestions";
 
 /**
  * THE FORM PARTS of adding a bottle: a labelled text field, the kind as chips, a country list, the vintage with NV,
@@ -275,6 +278,7 @@ export function NewWineFields({
   fields,
   onChange,
   origins,
+  record = null,
   t,
   disabled = false,
   focus = null,
@@ -282,15 +286,36 @@ export function NewWineFields({
   fields: DraftFields;
   onChange: (fields: DraftFields) => void;
   origins?: Record<NewWineField, FieldOrigin> | null;
+  /** The external source a record of is used, and where that record says something else than the fields. */
+  record?: {
+    provider: string;
+    differs: readonly RecordDifference[];
+    onTake: (field: WineField) => void;
+  } | null;
   t: Translate;
   disabled?: boolean;
   /** The field the keyboard comes up on (a scan opened at what could not be read). */
   focus?: "producer" | "name" | null;
 }) {
   const styles = useStyles();
-  const tag = (field: NewWineField) =>
-    origins ? <SourceTag source={origins[field].source} t={t} /> : null;
   const set = (patch: Partial<DraftFields>) => onChange({ ...fields, ...patch });
+  const tag = (field: NewWineField) => {
+    const other = record?.differs.find((d) => d.field === field);
+    return (
+      <>
+        {origins ? <SourceTag source={origins[field].source} t={t} /> : null}
+        {record && other ? (
+          <RecordDiffers
+            difference={other}
+            disabled={disabled}
+            onTake={() => record.onTake(other.field)}
+            provider={record.provider}
+            t={t}
+          />
+        ) : null}
+      </>
+    );
+  };
   return (
     <View style={styles.form}>
       <TextField
