@@ -17,9 +17,11 @@ export type BoardMaterial =
   | "back"
   | "lip"
   | "glow"
-  // a wine cooler's (templates.ts): its glass door, its displays and the worktop it is built in under
+  // a wine cooler's (templates.ts): its glass door, its displays with what a zone is set to, and the worktop it is
+  // built in under
   | "glass"
   | "display"
+  | "digit"
   | "stone";
 
 /** A box of the furniture: its middle and its size along x, y and z. */
@@ -152,7 +154,8 @@ export function boardsOf(
   for (let r = 1; r < rows; r += 1) {
     const y = innerH / 2 - r * SLOT;
     if (zoneEnds.has(r)) {
-      boards.push(...zoneBar(y, innerW, depth, cooler!));
+      const below = cooler!.zones.find((zone) => zone.fromRow === r + 1);
+      boards.push(...zoneBar(y, innerW, depth, cooler!, below?.targetTempC ?? null));
       continue;
     }
     boards.push({ material: "shelf", at: [0, y, z], size: [innerW, shelfThickness, depth] });
@@ -183,19 +186,112 @@ export function boardsOf(
   return boards;
 }
 
+// ---- What a zone is set to, on its display ----------------------------------------------------------------------------
+
 /**
- * Between two zones of a cooler: an insulated bar as thick as the room between two bottles allows, the zone's display
- * in its front and a light strip along its underside for the zone below.
+ * The seven strokes of a figure on a display, as fractions of its box: the middle and the size, y up. In the order a
+ * (top), b, c (right, down), d (bottom), e, f (left, up), g (middle).
  */
-function zoneBar(y: number, innerW: number, depth: number, cooler: Cooler): Board[] {
+const STROKE = 0.2;
+const STROKES: readonly (readonly [x: number, y: number, w: number, h: number])[] = [
+  [0, 0.5, 1, STROKE],
+  [0.5, 0.25, STROKE, 0.5],
+  [0.5, -0.25, STROKE, 0.5],
+  [0, -0.5, 1, STROKE],
+  [-0.5, -0.25, STROKE, 0.5],
+  [-0.5, 0.25, STROKE, 0.5],
+  [0, 0, 1, STROKE],
+];
+/** Which strokes are lit (a = 0 to g = 6). */
+const LIT: Readonly<Record<string, readonly number[]>> = {
+  "0": [0, 1, 2, 3, 4, 5],
+  "1": [1, 2],
+  "2": [0, 1, 6, 4, 3],
+  "3": [0, 1, 6, 2, 3],
+  "4": [5, 6, 1, 2],
+  "5": [0, 5, 6, 2, 3],
+  "6": [0, 5, 6, 4, 2, 3],
+  "7": [0, 1, 2],
+  "8": [0, 1, 2, 3, 4, 5, 6],
+  "9": [0, 1, 2, 3, 5, 6],
+  "-": [6],
+  "°": [0, 1, 5, 6],
+};
+/** How wide a figure is for its height, and how far the next one stands from it for its width. */
+const FIGURE = { wide: 0.46, step: 1.65 };
+
+/** "12.5°": what a display says of a setting, in whole and half degrees; null when nothing is known of it. */
+export const displayText = (targetTempC: number | null): string | null =>
+  targetTempC === null || !Number.isFinite(targetTempC)
+    ? null
+    : `${Math.round(targetTempC * 2) / 2}°`;
+
+/**
+ * A display in the front of a cooler: a dark plate, and on it what its zone is SET to (never a reading), in the strokes
+ * of a real one. A zone without a setting, or a cooler without zones, leaves it dark: nothing is made up.
+ */
+function displayAt(
+  at: readonly [number, number, number],
+  room: number,
+  targetTempC: number | null,
+): Board[] {
+  const [x, y, z] = at;
+  const w = Math.min(room * 0.4, 0.62);
+  const h = Math.min(DISPLAY_HEIGHT, w * 0.5);
+  const out: Board[] = [{ material: "display", at, size: [w, h, 0.012] }];
+  const text = displayText(targetTempC);
+  if (text === null) return out;
+  const figures = [...text].filter((c) => c !== ".");
+  // as tall as the plate allows, and never wider than it
+  const across = (figures.length - 1) * FIGURE.step + 1 + STROKE;
+  const tall = Math.min(h * 0.6, (w * 0.86) / (across * FIGURE.wide));
+  const wide = tall * FIGURE.wide;
+  const front = z + 0.008;
+  const left = x - ((figures.length - 1) * FIGURE.step * wide) / 2;
+  figures.forEach((figure, i) => {
+    const cx = left + i * FIGURE.step * wide;
+    for (const stroke of LIT[figure] ?? []) {
+      const [sx, sy, sw, sh] = STROKES[stroke]!;
+      // a stroke is as thick lying as standing
+      out.push({
+        material: "digit",
+        at: [cx + sx * wide, y + sy * tall, front],
+        size: [
+          sw === STROKE ? STROKE * wide : sw * wide,
+          sh === STROKE ? STROKE * wide : sh * tall,
+          0.006,
+        ],
+      });
+    }
+  });
+  const point = text.indexOf(".");
+  if (point > 0)
+    out.push({
+      material: "digit",
+      at: [left + (point - 0.5) * FIGURE.step * wide, y - tall / 2, front],
+      size: [STROKE * wide, STROKE * wide, 0.006],
+    });
+  return out;
+}
+
+/** As tall as can be read at arm's length without standing before the bottles beside it. */
+const DISPLAY_HEIGHT = 0.2;
+
+/**
+ * Between two zones of a cooler: an insulated bar as thick as the room between two bottles allows, the display of the
+ * zone below in its front and a light strip along its underside for that zone.
+ */
+function zoneBar(
+  y: number,
+  innerW: number,
+  depth: number,
+  cooler: Cooler,
+  below: number | null,
+): Board[] {
   const h = SHELF_ROOM * 0.95;
   const out: Board[] = [
     { material: "frame", at: [0, y, 0], size: [innerW, h, depth] },
-    {
-      material: "display",
-      at: [0, y, depth / 2 + 0.006],
-      size: [Math.min(innerW * 0.3, 0.6), h * 0.55, 0.012],
-    },
+    ...displayAt([0, y, depth / 2 + 0.006], innerW, below),
   ];
   if (cooler.light !== "none")
     out.push({
@@ -224,11 +320,12 @@ function coolerShell(
   const topY = innerH / 2 + t;
   const out: Board[] = [
     { material: "frame", at: [0, topY + headH / 2, 0], size: [outerW, headH, depth] },
-    {
-      material: "display",
-      at: [0, topY + headH / 2, depth / 2 + 0.006],
-      size: [Math.min(outerW * 0.3, 0.6), headH * 0.4, 0.012],
-    },
+    // the zone at the top; without zones there is nothing to say
+    ...displayAt(
+      [0, topY + headH / 2, depth / 2 + 0.006],
+      outerW,
+      cooler.zones[0]?.targetTempC ?? null,
+    ),
     {
       material: "frame",
       at: [0, -(innerH / 2 + t + footH / 2), -depth * 0.03],

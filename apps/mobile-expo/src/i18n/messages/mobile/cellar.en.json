@@ -166,10 +166,10 @@
     "since": "{count, plural, one {# bottle has} other {# bottles have}} been moved again or left since, so {count, plural, one {it was} other {they were}} left alone.",
     "goBack": "{count, plural, one {# bottle is} other {# bottles are}} not back yet.",
     "leave": "Leave it in the cellar",
-    "stays": "The bottle is still in your cellar.",
+    "stays": "We just looked: the bottle was still in your cellar.",
     "leftAfterAll": "The bottle whose answer was lost had left your cellar after all.",
     "moveOpen": "We couldn't hear back about {count, plural, one {one bottle} other {# bottles}}: {count, plural, one {it} other {they}} may be in {count, plural, one {its} other {their}} new place already.",
     "lookAgain": "Look again",
-    "notMoved": "{count, plural, one {The bottle has} other {# bottles have}} not moved."
+    "notMoved": "We just looked: {count, plural, one {the bottle was} other {# bottles were}} not in the new place."
   }
 }

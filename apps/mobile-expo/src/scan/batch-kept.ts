@@ -55,7 +55,8 @@ export const isKept = (uri: string): boolean => uri.startsWith(KEPT);
 export type KeptAnswer =
   | { status: "none" }
   | { status: "newer" }
-  | { status: "gone"; why: Gone }
+  /** `replaced`: only of one scan (scan/kept-scan.ts). */
+  | { status: "gone"; why: Gone | "replaced" }
   /** Of another household than the active one. Null: a newer app made it. */
   | { status: "household"; photos: number | null; bottles: number | null }
   /** `startedAt`: when it was begun, which tells it from any other. */
@@ -120,6 +121,11 @@ export function createKeptBatches(deps: {
   forgetFile: (uri: string) => Promise<void>;
   /** Puts a small picture where the list can show it, and answers where. */
   show: (key: string, small: Uint8Array) => Promise<string>;
+  /**
+   * Given for one scan (scan/kept-scan.ts), whose photo is on the screen: puts the full picture back in a working file, and
+   * answers where. The working files then stay beside the sealed ones.
+   */
+  whole?: (key: string, full: Uint8Array) => Promise<string>;
   /** Who is signed in, and their active household. */
   who: () => Someone | null;
   now?: () => number;
@@ -200,6 +206,7 @@ export function createKeptBatches(deps: {
    * the room. Not while it is being read, as that file is what is being sent.
    */
   const sealedOnly = async (at: Mine, key: string) => {
+    if (deps.whole) return;
     const batch = store.get();
     const item = batch?.items.find((i) => i.key === key);
     if (batch?.id !== at.id || !item?.photo || isKept(item.photo.uri)) return;
@@ -402,7 +409,15 @@ export function createKeptBatches(deps: {
     for (const opened of found.items) {
       const { key } = opened.item;
       const small = opened.small ? await found.batch.picture(key, "small") : null;
-      items.push(restored(opened, small && (await deps.show(key, small).catch(() => null)), head));
+      const thumbUri = small && (await deps.show(key, small).catch(() => null));
+      if (!deps.whole) {
+        items.push(restored(opened, thumbUri, head));
+        continue;
+      }
+      const full = opened.full && (await found.batch.picture(key, "full"));
+      const uri = full && (await deps.whole(key, full).catch(() => null));
+      const item = restored(uri ? opened : { ...opened, full: null }, thumbUri, head);
+      items.push(uri && item.photo ? { ...item, photo: { ...item.photo, uri } } : item);
     }
     const batch: Batch = {
       id,
