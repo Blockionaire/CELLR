@@ -39,6 +39,7 @@ export const HOUSEHOLD_KINDS = [
   "catalog",
   "racks",
   "scanAccess",
+  "photoStorage",
   "storage",
   "members",
   "invites",
@@ -139,6 +140,9 @@ export const racksKey = (userId: string, householdId: string) =>
 /** `GET /scan-sessions/access`: whether this household may scan several bottles in a row. */
 export const scanAccessKey = (userId: string, householdId: string) =>
   ["scanAccess", userId, householdId] as const;
+/** `GET /images/storage`: how much of the household's label-photo storage is kept. */
+export const photoStorageKey = (userId: string, householdId: string) =>
+  ["photoStorage", userId, householdId] as const;
 /** `GET /storage`: the places as places (WP6). */
 export const storageKey = (userId: string, householdId: string) =>
   ["storage", userId, householdId] as const;
