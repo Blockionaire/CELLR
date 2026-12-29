@@ -62,6 +62,9 @@ language than the person's (`server/insights/service.ts`), they see, in this ord
 When it is not clear which language the main one is in, the household's own text in theirs is still looked for and shown. If
 there is none, the main one stays as it is and nothing is offered: it may well be theirs already.
 
+A wish's card in the app chooses in the same order among the profiles of the nearest year. It only reads: it says "Written in
+Dutch" where that is so, without the button.
+
 So nobody's text is taken away, and a wine is paid for at most once per language in a household. What a wine is worth, when it
 drinks well and its grapes in the lists come from the main profile, whoever looks. Merging two wines keeps every text, also a
 second one in the same language, which then has no language with it; of those, the one stored as the reader's language is

@@ -1,12 +1,14 @@
 import "server-only";
 import {
   DomainError,
+  languageOfProfile,
   nearestVintage,
   newestVintageFirst,
   profileLanguage,
   reusableInsight,
   type AddWish,
   type BottleArtRef,
+  type Locale,
   type ProfileLanguage,
   type UpdateWish,
   type WishCardView,
@@ -17,6 +19,7 @@ import type { createVintagePages } from "@/server/cellar/pages";
 import { toTastingView } from "@/server/cellar/service";
 import type { ActiveHousehold } from "@/server/cellar/types";
 import type { InsightPages } from "@/server/insights/pages";
+import { textIn } from "@/server/insights/texts";
 import type { WishlistRepository, WishRow } from "./types";
 
 /**
@@ -25,7 +28,7 @@ import type { WishlistRepository, WishRow } from "./types";
  */
 export interface WishCardReads {
   vintages: ReturnType<typeof createVintagePages>;
-  insights: Pick<InsightPages, "insights">;
+  insights: Pick<InsightPages, "insights" | "texts">;
   /** The profiles CELLR shares of this wine, in one language, as they are stored: checked again before use. */
   sharedProfiles: (
     wineId: string,
@@ -101,11 +104,14 @@ export function createWishlistService({
       const wine = await repo.wine(row.wineId);
       const years = new Map((wine?.vintages ?? []).map((v) => [v.id, v.year]));
       const ids = [...years.keys()];
-      const [pages, tastings, own, shared, art] = await Promise.all([
+      const mine = profileLanguage(await card.locale());
+      const [pages, tastings, own, texts, shared, art] = await Promise.all([
         ids.length > 0 ? card.vintages.vintages(householdId, ids) : null,
         ids.length > 0 ? card.vintages.tastings(householdId, ids) : null,
         ids.length > 0 ? card.insights.insights(householdId, ids) : null,
-        card.locale().then((locale) => card.sharedProfiles(row.wineId, profileLanguage(locale))),
+        // not there yet (0101), or not to be read just now: the card opens with what the household keeps, as a wine's page
+        ids.length > 0 ? card.insights.texts(householdId, ids).catch(() => null) : null,
+        card.sharedProfiles(row.wineId, mine),
         card.bottleArt([row.wineId]).catch(() => new Map<string, BottleArtRef>()),
       ]);
 
@@ -119,17 +125,34 @@ export function createWishlistService({
         .sort(newestVintageFirst);
       const inCellar = vintages.reduce((sum, v) => sum + v.count, 0);
       const pictured = [...(pages?.values() ?? [])].filter((v) => v.image !== null);
-      // the household's own profile goes before a shared one of the same year (`nearestVintage` keeps their order)
+      // As on a wine's own page (docs/LANGUAGE.md): the household's own profile in the person's language, or in one that is
+      // not clear; then the shared one in theirs; then the household's own in another. `nearestVintage` keeps this order
+      // within a year.
+      const owned = [...(own ?? [])].flatMap(([vintageId, { output, generatedAt }]) => {
+        if (!output || !generatedAt) return [];
+        const year = years.get(vintageId) ?? null;
+        const language = languageOfProfile(output);
+        const text = language === mine ? null : textIn(texts?.get(vintageId) ?? [], mine);
+        return text
+          ? [
+              {
+                year,
+                output: { ...text.output, value: output.value },
+                generatedAt: text.generatedAt,
+                language: mine,
+              },
+            ]
+          : [{ year, output, generatedAt, language }];
+      });
+      const foreign = (p: { language: Locale | null }) =>
+        p.language !== null && p.language !== mine;
       const profiles = [
-        ...[...(own ?? [])].flatMap(([vintageId, { output, generatedAt }]) =>
-          output && generatedAt
-            ? [{ year: years.get(vintageId) ?? null, output, generatedAt }]
-            : [],
-        ),
+        ...owned.filter((p) => !foreign(p)),
         ...shared.flatMap(({ year, output: stored, generatedAt }) => {
           const output = reusableInsight(stored, { year, countryCode: wine?.countryCode ?? null });
-          return output ? [{ year, output, generatedAt }] : [];
+          return output ? [{ year, output, generatedAt, language: mine }] : [];
         }),
+        ...owned.filter(foreign),
       ];
       const [wish] = await toItems([row], new Map([[row.wineId, inCellar]]));
       return {

@@ -3399,7 +3399,8 @@ const edges: SystemEdge[] = [
     "svc-wishlist",
     "svc-insights",
     "request",
-    "for a wish's card: the household's stored profiles of the wine, read only; none is asked for",
+    "for a wish's card: the household's stored profiles of the wine, and which of its texts is in the person's language (0101), read only; none is asked for",
+    web("server/wishlist/service.ts", 'import { textIn } from "@/server/insights/texts"'),
     web(
       "server/wishlist/service.ts",
       'import type { InsightPages } from "@/server/insights/pages"',

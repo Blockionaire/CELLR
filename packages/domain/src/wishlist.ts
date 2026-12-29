@@ -3,6 +3,7 @@ import type { BottleArtRef } from "./bottle-library";
 import { MAX_PRICE_CENTS, VintageYearSchema, type WineType } from "./cellar";
 import type { ImageRef } from "./image";
 import type { InsightOutput } from "./insights";
+import type { Locale } from "./languages";
 import type { TastingView } from "./tasting";
 
 /**
@@ -87,9 +88,16 @@ export interface WishCardView {
   tastings: WishTasting[];
   /**
    * A profile that is already there: of the wished vintage, else of the one nearest to it, whose `year` the card then
-   * says. Null when none was ever made; it is not made from here.
+   * says. In the person's language when there is one of that vintage. Null when none was ever made; it is not made from
+   * here.
    */
-  profile: { year: number | null; output: InsightOutput; generatedAt: string } | null;
+  profile: {
+    year: number | null;
+    output: InsightOutput;
+    generatedAt: string;
+    /** The language its text is in, when that is clear. Absent from an older server. */
+    language?: Locale | null;
+  } | null;
 }
 
 /**

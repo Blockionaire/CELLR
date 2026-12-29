@@ -1329,6 +1329,7 @@
     { "from": "server/taste/", "to": "server/db/" },
     { "from": "server/wishlist/", "to": "server/cellar/" },
     { "from": "server/wishlist/", "to": "server/db/" },
+    { "from": "server/wishlist/", "to": "server/insights/" },
     { "from": "test/pressing.tsx", "to": "ui/button.tsx" },
     { "from": "test/pressing.tsx", "to": "ui/field.tsx" },
     { "from": "ui/app-shell/", "to": "ui/boot-splash.tsx" },

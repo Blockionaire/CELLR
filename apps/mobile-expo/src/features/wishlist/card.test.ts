@@ -13,6 +13,7 @@ import {
   cardFromList,
   firstWish,
   groupTitle,
+  profileInAnother,
   profileYear,
   sourcedCard,
   sourcedProfile,
@@ -142,6 +143,26 @@ describe("the full card", () => {
     expect(profileYear(card({ profile: about(2021) }))).toBeNull();
     expect(profileYear(card({ profile: about(2019) }))).toBe(2019);
     expect(profileYear(card({ wish: other, profile: about(2019) }))).toBe(2019);
+  });
+
+  it("says which language a profile is in when the person reads another, and nothing when that is not known", () => {
+    const about = (language?: "en" | "nl" | null) =>
+      card({
+        profile: {
+          ...{ year: 2021, output, generatedAt: "2026-12-01T00:00:00Z" },
+          ...(language === undefined ? {} : { language }),
+        },
+      });
+    expect(profileInAnother(about("nl"), "en-GB")).toBe("nl");
+    expect(profileInAnother(about("en"), "nl")).toBe("en");
+    expect(profileInAnother(about("nl"), "nl-NL")).toBeNull();
+    expect(profileInAnother(about(null), "en")).toBeNull();
+    // an older server does not say it
+    expect(profileInAnother(about(), "en")).toBeNull();
+    expect(profileInAnother(card(), "en")).toBeNull();
+    const source = readFileSync(join(__dirname, "wish-screen.tsx"), "utf8");
+    expect(source).toContain('t("insights.writtenIn"');
+    expect(source).not.toContain("insights.rewriteIn");
   });
 
   it("gives the sources a wine without a price or a window, and no profile when there is none", () => {
