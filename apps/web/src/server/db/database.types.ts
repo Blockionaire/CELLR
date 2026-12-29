@@ -4294,14 +4294,11 @@ export type Database = {
         Args: { p_household_id: string; p_kind: string; p_token: string; p_vintage_id: string };
         Returns: boolean;
       };
-<<<<<<< 504b0022f82884df33d032ad309c8b064276a330
       release_app_rate_limit: { Args: { p_event: number; p_user: string }; Returns: boolean };
-=======
       release_checked_wine_profile: {
         Args: { p_identity: Json; p_language: string; p_token: string };
         Returns: boolean;
       };
->>>>>>> de442401
       release_shared_profile_research: {
         Args: { p_language: string; p_token: string; p_vintage_id: string };
         Returns: boolean;

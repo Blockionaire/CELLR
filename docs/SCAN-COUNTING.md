@@ -5,8 +5,8 @@ the plan's allowance) **only once a label was read**, for ordinary use: a person
 per hour**; above that a failed scan simply counts. What the AI really charged is recorded for every call that was
 sent.
 
-Database: migration 0097 (`20270116000097_scan_reservations.sql`, runbook `MIGRATIONS.md` §2o). Not applied until the
-owner says so; the app works without it.
+Database: migration 0097 (`20270116000097_scan_reservations.sql`, runbook `MIGRATIONS.md` §2s), applied on staging and
+production; the app works without it too.
 
 Code: `limiter.ticket()` in `apps/web/src/server/ratelimit/service.ts`, `reserveAppRateLimit` and
 `releaseAppRateLimit` in `server/privileged/rate-limits.ts`, `scanRoom` in `server/services.ts`, and the `finally`

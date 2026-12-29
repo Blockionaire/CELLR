@@ -3118,7 +3118,7 @@ shared profiles stays off until the owner has decided.
 `canceling statement due to lock timeout` `bottle_images` or `vintage_insights` was busy: each gets
 nullable columns, and the check on them reads the table once. Rerun at a quieter moment, and do not raise the limit.
 
-## 2s. Release 0097 (a failed scan never counts): any order with the app, after 0094, 0095 and 0096
+## 2s. Release 0097 (a failed scan never counts): any order with the app, after 0094, 0095 and 0096 (§2o in the comment of the file)
 
 **Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes.
 
