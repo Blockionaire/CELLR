@@ -3,9 +3,21 @@
   "byHand": "Add it by hand",
   "wineGone": {
     "title": "This wine isn't at hand any more",
-    "body": "Your household may have changed. Nothing was added. Go back and open the wine again."
+    "body": "Your household may have changed. Nothing was added. Go back and open the wine again, or choose it here.",
+    "choose": "Choose a wine"
   },
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
+  "fillIn": "Fill in the wine myself",
+  "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
+  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. The wine you fill in stays in the scanner until you close the app; how many, the price and the place do not.",
+  "fillInBody": "Fill in the wine yourself, with your photo as a guide. The photo is not kept with the bottle.",
+  "wish": {
+    "action": "To wishlist",
+    "hint": "Saves this wine to your household's wishlist. No bottle is added to the cellar.",
+    "as": "Not buying it now? Saves {wine}, {vintage}, as a wish.",
+    "stillHere": "This scan stays here: you can still add the bottle to your cellar below.",
+    "undoHint": "Takes it off the wishlist and brings the scan back"
+  },
   "camera": {
     "denied": "{app} may not use the camera. Allow it in Settings, or choose a photo instead.",
     "settings": "Open Settings",
@@ -22,6 +34,11 @@
     "discardBody": "The bottle may already be saved: check the cellar. If you scan it again, {app} cannot tell that it is the same bottle.",
     "keep": "Keep it",
     "discardConfirm": "Discard"
+  },
+  "record": {
+    "differs": "{provider} says “{value}”. Check it.",
+    "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
+    "without": "Go on without {provider}"
   },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",

@@ -58,12 +58,18 @@ describe("moving from the wine's page", () => {
     for (const screen of [move, moveMany]) expect(screen).toContain("<PlacePicker");
   });
 
+  it("leaves word for the wine's page only when that page asked for the move", () => {
+    expect(move).toMatch(/if \(tell\)\s+movedNotes\.add\(/);
+    expect(move).toContain("movedNotes.movedAgain(");
+    expect(move).not.toMatch(/if \(tell\)\s+movedNotes\.movedAgain/);
+  });
+
   it("is told on the wine's page, with Undo, also when the person went back before the last one", () => {
     expect(moveMany).toMatch(
       /write\.run\(async \(\) => \{ const run = await moveEach\(.*?movedNotes\.add\(scope\.key, vintageId, \{ steps: run\.moved, place \}\);/,
     );
     expect(many).toContain(
-      "if (focused) return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes));",
+      "return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes), setOpenMoves);",
     );
     // Undo reads the places first
     expect(many).toContain("planBack(await fetchRacks(api), steps)");
@@ -114,11 +120,12 @@ describe("the review's points", () => {
     expect(many).toContain('tMany("held", { where: whereText(text, waits) })');
   });
 
+  // that the ticked ones wait for it and stay ticked: take-many.test.ts, by doing it
   it("counts a late answer as moved when the places say so, before the next tap can move that bottle again", () => {
     expect(moveMany).toMatch(
       /if \(open && view && arrived\(view, open\.step\)\) \{.*?setMoved\(\(all\) => new Set\(\[\.\.\.all, step\.bottleId\]\)\);/,
     );
-    expect(moveMany).toMatch(/if \(late\) movedNotes\.add\(scopeKey, late\.vintageId,/);
+    expect(moveMany).toContain("movedNotes.settled(scopeKey, late.vintageId, late.step, true);");
   });
 });
 
@@ -126,7 +133,7 @@ describe("several at once", () => {
   it("ticks whole rows, and the bar does it to the ticked ones only", () => {
     expect(many).toContain('accessibilityRole="checkbox"');
     expect(many).toContain("accessibilityState={{ checked: ticked }}");
-    expect(many).toContain("const chosen = bottles.filter((b) => ticked.has(b.id));");
+    expect(many).toContain("const chosen = chosenOf(choosing, bottles);");
     expect(many.match(/disabled=\{count === 0 \|\| off\}/g)).toHaveLength(2);
     expect(wine).toContain("{many.selecting ? ( many.bar ) : (");
   });

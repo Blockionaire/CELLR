@@ -12,6 +12,7 @@ import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { KeptQuestion } from "../features/add/kept-question";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
+import { BringList } from "../features/onboarding/bring-list";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
@@ -21,6 +22,7 @@ import { AppErrorBoundary } from "../ui/error-boundary";
 import { FlightLayer } from "../ui/flight";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
+import { SheetPage } from "../ui/sheet-page";
 import { navigationTheme, useTheme } from "../ui/theme";
 import { useCopyState } from "../ui/use-connection";
 import { useSession } from "../ui/use-session";
@@ -152,6 +154,12 @@ function Navigation({
       <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
       <View style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Stack
+          // a page opened over the scanner stands in a sheet: iOS gives it no back button (ui/sheet-page.tsx)
+          screenLayout={({ route, options, children }) => (
+            <SheetPage options={options} routeKey={route.key}>
+              {children}
+            </SheetPage>
+          )}
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
         >
           <Stack.Protected guard={signedIn && !needsHousehold}>
@@ -178,6 +186,10 @@ function Navigation({
             <Stack.Screen
               name="places/edit"
               options={{ ...overTabs, title: web("racks.manageTitle") }}
+            />
+            <Stack.Screen
+              name="places/zones"
+              options={{ ...overTabs, title: web("placement.zonesTitle") }}
             />
             <Stack.Screen
               name="places/move"
@@ -240,6 +252,8 @@ function Navigation({
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
         {inHousehold && !covered ? <KeptQuestion /> : null}
         {inHousehold && !covered ? <PinOfferSheet /> : null}
+        {/* the import, for someone who said in onboarding that there is a list to bring over; the PIN's offer waits for it */}
+        {inHousehold && !covered ? <BringList /> : null}
       </View>
     </ThemeProvider>
   );

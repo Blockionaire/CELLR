@@ -7,6 +7,7 @@ import {
   STAGE_ORDER,
   TASTE_SCALES,
   type JournalEntry,
+  type CellarItem,
   type StatsBottle,
   type TasteTasting,
 } from "@cellr/domain";
@@ -15,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
 import type { Locale } from "../../i18n/locale";
 import {
+  basisOfTotal,
   bottlesWord,
   countryLabel,
   decadeLabel,
@@ -249,6 +251,31 @@ describe("Insights' words", () => {
     expect(shortMonth("2026-10", "en")).toBe("Oct");
     expect(monthAndYear("2026-10", "en")).toBe("Oct 26");
     expect([percentOf(1, 3), percentOf(0, 0)]).toEqual(["33%", "0%"]);
+  });
+});
+
+describe("whose values Insights' total is made of", () => {
+  const item = (cents: number, counted: number, own = false) =>
+    ({
+      count: counted,
+      worth: { cents, counted, unknown: 0, otherCurrency: 0, ...(own ? { own } : {}) },
+    }) as unknown as CellarItem;
+  const cellar = [item(6000, 2, true), item(4000, 3)];
+
+  it("is said when the cellar's answer is about the very same bottles and worth", () => {
+    expect(basisOfTotal({ worthCents: 10000, valuedCount: 5 }, cellar)).toEqual({
+      own: 2,
+      estimated: 3,
+    });
+  });
+
+  it("is left out when the two answers are of different moments, or one is not there", () => {
+    // a bottle was added, or a value changed, between them
+    expect(basisOfTotal({ worthCents: 12000, valuedCount: 6 }, cellar)).toBeNull();
+    expect(basisOfTotal({ worthCents: 10500, valuedCount: 5 }, cellar)).toBeNull();
+    expect(basisOfTotal({ worthCents: 10000, valuedCount: 4 }, cellar)).toBeNull();
+    expect(basisOfTotal({ worthCents: 10000, valuedCount: 5 }, null)).toBeNull();
+    expect(basisOfTotal({ worthCents: null, valuedCount: 0 }, [])).toBeNull();
   });
 });
 

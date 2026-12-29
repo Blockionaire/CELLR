@@ -54,11 +54,5 @@ export const shapeFor = (type: WineType): BottleShape =>
       ? "bordeaux"
       : "burgundy";
 
-const HOUSE_PREFIX =
-  /^(ch[âa]teau|domaine|dom\.?|maison|bodegas?|weingut|tenuta|cantina|castello|clos|quinta|herdade|cave|the)\s+/i;
-
-/** The short producer mark typeset on a bottle: "Château Léoville-Barton" → "LÉOVILLE" (the web's labelMark). */
-export function labelMark(producer: string, wine: string): string {
-  const base = (producer || wine).trim().replace(HOUSE_PREFIX, "");
-  return (base.split(/[\s,–-]+/)[0] ?? "").toUpperCase().slice(0, 12);
-}
+/** Between two lines of the mark on the label, in the drawing's own units (the web's glyph has the same number). */
+export const MARK_LEADING = 7.6;

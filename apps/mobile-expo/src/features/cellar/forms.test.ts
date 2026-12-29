@@ -1,8 +1,11 @@
-import { MAX_NOTE_LENGTH } from "@cellr/domain";
+import { MAX_NOTE_LENGTH, RED_GRAPES, TOO_MANY_GRAPES } from "@cellr/domain";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { detail } from "./fixtures";
 import {
   correctedYear,
+  grapesToTell,
   scoreAtX,
   SentScore,
   slideEnd,
@@ -42,8 +45,58 @@ describe("Edit the wine", () => {
       ok: true,
       patch: { grapes: ["Syrah", "Grenache"] },
     });
-    expect(winePatch(syrah, { ...form, grapes: " " })).toEqual({ ok: true, patch: { grapes: [] } });
+    expect(winePatch(syrah, { ...form, grapes: " " })).toEqual({
+      ok: true,
+      patch: { grapes: [], grapesRemoved: ["Syrah"] },
+    });
+    // in the place of another, a grape we do not know takes nothing off the wine
+    expect(winePatch(syrah, { ...form, grapes: "Onbekend" })).toEqual({ ok: true, patch: null });
+    // an edit of something else says nothing about the grapes
+    expect(winePatch(syrah, { ...form, name: "Renamed" })).toEqual({
+      ok: true,
+      patch: { name: "Renamed" },
+    });
     expect(wineFormOf(wine).grapes).toBeNull();
+  });
+
+  it("one grape too many is refused in words; a wine that has more already is left alone", () => {
+    const twenty = RED_GRAPES.slice(0, 20);
+    const full = { ...wine, grapes: [...twenty] };
+    const typed = { ...wineFormOf(full), grapes: ["Zweigelt", ...twenty].join(", ") };
+    expect(winePatch(full, typed)).toEqual({ ok: false, message: TOO_MANY_GRAPES });
+    const over = { ...wine, grapes: [...twenty, "Zweigelt"] };
+    expect(winePatch(over, { ...wineFormOf(over), name: "Renamed" })).toEqual({
+      ok: true,
+      patch: { name: "Renamed" },
+    });
+  });
+
+  it("compares with the wine as the form opened: another member's grape is not taken off", () => {
+    const opened = { ...wine, grapes: ["Syrah"] };
+    const form = wineFormOf(opened);
+    // meanwhile somebody added Merlot; this person changes the region, or adds a grape
+    expect(winePatch(opened, { ...form, region: "Médoc" })).toEqual({
+      ok: true,
+      patch: { region: "Médoc" },
+    });
+    expect(winePatch(opened, { ...form, grapes: "Syrah, Malbec" })).toEqual({
+      ok: true,
+      patch: { grapes: ["Syrah", "Malbec"] },
+    });
+    const sheet = readFileSync(join(__dirname, "edit-sheet.tsx"), "utf8");
+    expect(sheet).toContain("const [wine] = useState<WineDetail>(detail.wine);");
+    expect(sheet).toContain("const checked = winePatch(wine, form);");
+  });
+
+  it("a grape that cannot be saved is told before the rest is, also while the field has the keyboard", () => {
+    const opened = { ...wine, grapes: ["Syrah", "Nieuwe Druif"] };
+    const form = wineFormOf(opened);
+    expect(grapesToTell(opened, form)).toBe(false);
+    expect(grapesToTell(opened, { ...form, grapes: "Onbekend" })).toBe(true);
+    expect(grapesToTell(wine, wineFormOf(wine))).toBe(false);
+    const sheet = readFileSync(join(__dirname, "edit-sheet.tsx"), "utf8");
+    expect(sheet).toMatch(/toldGrapes !== form\.grapes && grapesToTell\(wine, form\)/);
+    expect(sheet).toContain("told={toldGrapes === form.grapes}");
   });
 
   it("refuses what the domain's schema refuses, with its sentence", () => {

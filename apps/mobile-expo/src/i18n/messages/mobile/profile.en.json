@@ -36,6 +36,7 @@
     "privacy": "Privacy policy",
     "terms": "Terms of use",
     "support": "Support",
+    "sources": "Data sources",
     "hint": "Opens the page in a browser inside the app",
     "failed": "That page didn't open. Check your connection and try again."
   },

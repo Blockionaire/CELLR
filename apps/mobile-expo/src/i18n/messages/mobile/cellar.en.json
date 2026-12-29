@@ -11,10 +11,32 @@
   "stale": "This couldn't be refreshed, so it may be out of date.",
   "swipeHint": "Swipe a wine to the right to make it a favourite, or tap its heart.",
   "clearSearch": "Clear the search",
+  "addSearched": "Add “{query}” by hand",
   "filters": "Filter and sort",
   "favoriteMark": "Favourite",
   "photoAlt": "The label of {wine}",
   "worth": "Worth now",
+  "paid": "paid {price}",
+  "paidNote": "What you paid",
+  "trust": {
+    "fair": "Fairly sure: the prices of three or more websites are close together.",
+    "few": "An indication: the prices of two websites are close together.",
+    "wide": "An indication: the prices found are far apart.",
+    "one": "Not very sure: it rests on one website.",
+    "auction": "Not very sure: it rests on auctions only.",
+    "guess": "A rough guess: there is no page with a price behind it.",
+    "profileOf": "From the wine's AI profile, last written on {day}.",
+    "old": "This was looked up more than a year ago, so the price may have changed.",
+    "oldProfile": "This was written more than a year ago, so the price may have changed."
+  },
+  "basis": {
+    "own": "Your own values.",
+    "estimates": "These are estimates, not amounts someone offered for them.",
+    "both": "Your own value for {own, plural, one {# bottle} other {# bottles}}, an estimate for {estimated}.",
+    "where": "Each wine's page shows where its value comes from.",
+    "oneOwn": "{amount}, your own value",
+    "oneEstimate": "{amount}, estimate"
+  },
   "glanceGoes": "Goes to {part} further down.",
   "share": "Share {wine}",
   "again": {
@@ -136,11 +158,18 @@
     "elsewhere": "{count, plural, one {# bottle} other {# bottles}} had left your cellar already, so nothing was changed for {count, plural, one {it} other {them}}. History shows how.",
     "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still in your cellar. Try again to go on with {count, plural, one {it} other {them}}.",
     "uncertain": "One of them may have left already. Trying again first looks at what became of it.",
+    "first": "First the bottle whose answer was lost. {count, plural, one {The other one you selected stays} other {The # others you selected stay}} selected for after this.",
     "held": "The answer for one bottle ({where}) was lost: it may have left your cellar already.",
     "off": "{count, plural, one {# bottle} other {# bottles}} taken out of {count, plural, one {its place} other {their places}}.",
     "back": "{count, plural, one {The bottle is} other {# bottles are}} back where {count, plural, one {it was} other {they were}}.",
     "backSome": "{back, plural, one {# of {count} is back where it was} other {# of {count} are back where they were}}.",
     "since": "{count, plural, one {# bottle has} other {# bottles have}} been moved again or left since, so {count, plural, one {it was} other {they were}} left alone.",
-    "goBack": "{count, plural, one {# bottle is} other {# bottles are}} not back yet."
+    "goBack": "{count, plural, one {# bottle is} other {# bottles are}} not back yet.",
+    "leave": "Leave it in the cellar",
+    "stays": "The bottle is still in your cellar.",
+    "leftAfterAll": "The bottle whose answer was lost had left your cellar after all.",
+    "moveOpen": "We couldn't hear back about {count, plural, one {one bottle} other {# bottles}}: {count, plural, one {it} other {they}} may be in {count, plural, one {its} other {their}} new place already.",
+    "lookAgain": "Look again",
+    "notMoved": "{count, plural, one {The bottle has} other {# bottles have}} not moved."
   }
 }

@@ -579,6 +579,21 @@ describe("saying how many bottles of a scanned wine, where, and what they cost",
     expect(ctx.store.get()!.placed).toEqual(other);
   });
 
+  it("a place someone deleted meanwhile is no dead end either: another may be chosen, and the same key saves there", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save({
+      ...add,
+      place: { spot: { locationId: "rack-gone", row: 1, col: 1 }, label: "Old rack" },
+    });
+    expect(ctx.store.get()!.error).toMatchObject({ code: "NOT_FOUND" });
+    expect(ctx.home.bottles).toHaveLength(0);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save(add);
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+    expect(new Set(ctx.server.adds())).toEqual(new Set([ctx.store.get()!.key]));
+  });
+
   const other = { spot: { locationId: "rack-1", row: 2, col: 1 }, label: "Small rack" };
   const bottlesSent = (ctx: ReturnType<typeof setup>) =>
     ctx.server.requests
@@ -1367,6 +1382,32 @@ describe("the review after a scan: the web's rules", () => {
     expect(ctx.store.get()!.choice).toMatchObject({ kind: "new", wine: { type: "red" } });
   });
 
+  it("an external source's record used goes along with the new wine, until the person goes on without it", async () => {
+    const recordId = "11111111-1111-4111-8111-111111111111";
+    const used = { id: recordId, before: { region: "" } };
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({});
+    });
+    await ctx.flow.start("user-a", "camera");
+    const { fields } = ctx.store.get()!;
+    expect(ctx.store.get()!.record).toBeNull();
+    ctx.flow.editNew(fields, used);
+    // another field changed afterwards keeps it
+    ctx.flow.editNew({ ...fields, name: "Cuvée Corrigée" });
+    expect(ctx.store.get()!).toMatchObject({
+      record: used,
+      choice: { wine: { name: "Cuvée Corrigée", sourceRecordId: recordId } },
+    });
+    // the one it filled in, typed over: nothing of it is left to credit
+    ctx.flow.editNew({ ...fields, region: "Typed" });
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+    ctx.flow.editNew(fields, used);
+    ctx.flow.editNew(fields, null);
+    expect(ctx.store.get()!.record).toBeNull();
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+  });
+
   it("a found wine the label contradicts is not chosen without asking", async () => {
     const ctx = setup((h) => {
       h.scan = read({ producer: "Another House" }, [{ wine: WINE, score: 0.9 }]);
@@ -1420,5 +1461,125 @@ describe("a photo from the scanner's own viewfinder", () => {
     expect(photoFiles.pending()).toEqual([]);
     expect([...disk.files]).toEqual([]);
     expect(server.requests.some((r) => r.path === "/scans")).toBe(false);
+  });
+});
+
+describe("a photo that was not read is filled in by hand", () => {
+  const typed = {
+    producer: "Domaine Fictif",
+    name: "Vin Tapé",
+    type: "red" as const,
+    countryCode: "FR",
+    region: "",
+    appellation: "",
+    grapes: "",
+  };
+
+  it("after no connection: the review opens empty under the same photo, nothing is sent, and the add has no photo", async () => {
+    const ctx = setup();
+    ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await ctx.flow.start("user-a", "camera");
+    const { id, photo, key } = ctx.store.get()!;
+    const before = ctx.network.mock.calls.length;
+    // of an earlier reading: what is typed now is nobody else's
+    ctx.store.update(id, { record: { id: "a-record", before: { region: "" } } });
+    ctx.flow.byHand();
+    expect(ctx.store.get()).toMatchObject({
+      record: null,
+      id,
+      photo,
+      key,
+      result: { outcome: "unread", facts: null },
+      editingNew: true,
+      error: null,
+      readUncertain: false,
+    });
+    expect(ctx.network).toHaveBeenCalledTimes(before);
+
+    ctx.flow.editNew(typed);
+    ctx.flow.setYear(2020);
+    await ctx.flow.save();
+    expect(ctx.store.get()!.saved).not.toBeNull();
+    const sent = ctx.server.requests.find((r) => r.path === "/bottles")!.body;
+    expect(sent).toMatchObject({ year: 2020 });
+    expect((sent as { imageId?: string | null }).imageId ?? null).toBeNull();
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(0);
+  });
+
+  it("after a limit, and after an answer that may have arrived: no question first, as nothing is read again", async () => {
+    for (const answer of [
+      () => jsonResponse(429, { error: { code: "RATE_LIMITED", message: "busy" } }),
+      () => jsonResponse(500, { error: { code: "INTERNAL", message: "down" } }),
+    ]) {
+      const ctx = setup();
+      ctx.network.mockResolvedValueOnce(answer());
+      await ctx.flow.start("user-a", "camera");
+      expect(ctx.store.get()!.result).toBeNull();
+      ctx.flow.byHand();
+      expect(ctx.store.get()).toMatchObject({ readUncertain: false, editingNew: true });
+      expect(ctx.network).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  describe("leaving the scanner", () => {
+    const unread = async () => {
+      const ctx = setup();
+      ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+      await ctx.flow.start("user-a", "camera");
+      ctx.flow.byHand();
+      return ctx;
+    };
+
+    it("keeps what was filled in, by the button and by the swipe, until it is thrown away", async () => {
+      const ctx = await unread();
+      ctx.flow.editNew({ ...typed, type: null });
+      const before = ctx.store.get();
+      expect(await ctx.flow.leave()).toBe(true);
+      leaveWhenGone(ctx.flow)();
+      await settle();
+      expect(ctx.store.get()).toEqual(before);
+      expect(ctx.disk.files.size).toBeGreaterThan(0); // its photo too
+      await ctx.flow.discard();
+      expect(ctx.store.get()).toBeNull();
+      expect(ctx.disk.files.size).toBe(0);
+    });
+
+    it("keeps nothing where nothing was filled in, nor of a label that was read", async () => {
+      const ctx = await unread();
+      expect(await ctx.flow.leave()).toBe(false);
+      expect(ctx.store.get()).toBeNull();
+      const read = setup();
+      await read.flow.start("user-a", "camera");
+      read.flow.setYear(2019);
+      expect(await read.flow.leave()).toBe(false);
+    });
+
+    it("keeps nothing once it is on the wishlist, and again when it was taken off", async () => {
+      const ctx = await unread();
+      ctx.flow.editNew(typed);
+      ctx.flow.wished(true);
+      ctx.flow.wished(false);
+      expect(await ctx.flow.leave()).toBe(true);
+      ctx.flow.wished(true);
+      expect(await ctx.flow.leave()).toBe(false);
+      expect(ctx.store.get()).toBeNull();
+    });
+  });
+
+  it("does nothing to a label that was read, while it is being read, or without a scan", async () => {
+    const ctx = setup();
+    ctx.flow.byHand();
+    expect(ctx.store.get()).toBeNull();
+    const token = deferred<string>();
+    ctx.session.accessToken.mockReturnValueOnce(token.promise);
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    expect(ctx.store.get()!.busy).toBe("reading");
+    ctx.flow.byHand();
+    expect(ctx.store.get()!.result).toBeNull();
+    token.resolve("access-1");
+    await started;
+    ctx.flow.byHand();
+    expect(ctx.store.get()!.result!.outcome).toBe("found");
   });
 });

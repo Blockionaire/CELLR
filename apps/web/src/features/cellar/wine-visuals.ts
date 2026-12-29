@@ -18,14 +18,8 @@ export const STORAGE_KIND_ORDER: readonly StorageKind[] = [
   "other",
 ];
 
-const HOUSE_PREFIX =
-  /^(ch[âa]teau|domaine|dom\.?|maison|bodegas?|weingut|tenuta|cantina|castello|clos|quinta|herdade|cave|the)\s+/i;
-
-/** The short producer mark typeset on a bottle without a label photo: "Château Léoville-Barton" → "LÉOVILLE". */
-export function labelMark(producer: string, wine: string): string {
-  const base = (producer || wine).trim().replace(HOUSE_PREFIX, "");
-  return (base.split(/[\s,–-]+/)[0] ?? "").toUpperCase().slice(0, 12);
-}
+/** The house typeset on a bottle without a label photo, on one line or two: the same words as in the iPhone app. */
+export { labelMark } from "@cellr/domain";
 
 /** The stage behind a bottle: a pastel field on paper, a soft glow on noir. */
 export const STAGE: Record<WineTint, string> = {

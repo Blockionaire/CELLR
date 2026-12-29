@@ -1,4 +1,4 @@
-import { formatVintage, type WishlistItem } from "@cellr/domain";
+import type { WishlistItem } from "@cellr/domain";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -8,7 +8,6 @@ import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
-import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -18,6 +17,7 @@ import { useAddScope, useMounted, type AddScope } from "../add/hooks";
 import { useWhichWine, WhichWine, type WhichStep } from "../add/which-wine";
 import { useRefreshingWrite } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
+import { EarlierWish } from "./earlier-wish";
 import { WishFields } from "./wish-fields";
 import { checkWish, createWishAdd, EMPTY_WISH, type WishAdded, type WishText } from "./writes";
 
@@ -126,24 +126,7 @@ function AddWish({ scope }: { scope: AddScope }) {
               t={t}
             />
             {earlier ? (
-              <Notice
-                action={{
-                  label: t("wishlist.seeWishlist"),
-                  onPress: () => router.dismissTo("/wishlist"),
-                }}
-                message={t(
-                  earlier.exact ? "mobile.mine.wishlist.earlier" : "mobile.mine.wishlist.already",
-                  {
-                    wine: `${earlier.wish.producer} ${earlier.wish.wineName}`,
-                    vintage:
-                      earlier.wish.year === null
-                        ? t("wishlist.anyVintage")
-                        : formatVintage(earlier.wish.year),
-                  },
-                )}
-                note={t("mobile.mine.wishlist.earlierNote")}
-                tone="info"
-              />
+              <EarlierWish earlier={earlier} onSee={() => router.dismissTo("/wishlist")} t={t} />
             ) : null}
             <Button
               needsConnection

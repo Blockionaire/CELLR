@@ -53,6 +53,24 @@ describe("a call to /api/v1", () => {
     expect(Object.keys(sentHeaders(fetch))).not.toContain("cookie");
   });
 
+  it("names the version a change was made from, on the retry after a 401 too, and only when it is given", async () => {
+    const fetch = vi
+      .fn<Fetch>(async () => jsonResponse(200, {}))
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: "UNAUTHENTICATED", message: "" } }),
+      );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const ifMatch = "2026-12-28T10:00:00.123456+00:00";
+    await api.put("/smart-cellar/storage/p1/layout", {}, { ifMatch });
+    // the server takes the tag character for character (apps/web/src/server/smart-cellar/revision.ts)
+    expect([0, 1].map((n) => sentHeaders(fetch, n)["if-match"])).toEqual([
+      `"${ifMatch}"`,
+      `"${ifMatch}"`,
+    ]);
+    await api.put("/smart-cellar/storage/p1/layout", {});
+    expect(sentHeaders(fetch, 2)).not.toHaveProperty("if-match");
+  });
+
   it("sends a header the server's bearer parser accepts", async () => {
     const fetch = vi.fn(async () => jsonResponse(200, {}));
     await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");
@@ -100,6 +118,47 @@ describe("a call to /api/v1", () => {
         .catch(() => undefined);
       expect(onAnswer).toHaveBeenCalledTimes(times);
     }
+  });
+
+  it("tells of a change that failed or was refused, never of a read, a change that went well or one not sent", async () => {
+    const onWriteFailed = vi.fn();
+    const client = (fetch: () => Promise<Response>, mayWrite = true) =>
+      createApiClient({
+        baseUrl: BASE,
+        session: fakeSession(),
+        fetch,
+        onWriteFailed,
+        mayWrite: () => mayWrite,
+      });
+    const fails = async () => Promise.reject(new TypeError("Network request failed"));
+    await client(fails)
+      .get("/me")
+      .catch(() => undefined);
+    await client(async () => jsonResponse(200, {})).post("/bottles", {});
+    await client(fails, false)
+      .post("/bottles", {})
+      .catch(() => undefined);
+    expect(onWriteFailed).not.toHaveBeenCalled();
+    await client(fails)
+      .post("/bottles", {})
+      .catch(() => undefined);
+    await client(async () => platformAnswer(502))
+      .put("/me", {})
+      .catch(() => undefined);
+    expect(onWriteFailed).toHaveBeenCalledTimes(2);
+    // it fails after the session ended: not the next person's trouble
+    let epoch = 0;
+    const late = createApiClient({
+      baseUrl: BASE,
+      session: { ...fakeSession(), epoch: () => epoch },
+      fetch: async () => {
+        epoch = 1;
+        throw new TypeError("Network request failed");
+      },
+      onWriteFailed,
+    });
+    await late.post("/bottles", {}).catch(() => undefined);
+    expect(onWriteFailed).toHaveBeenCalledTimes(2);
   });
 
   describe("while the iPhone says there is no connection", () => {

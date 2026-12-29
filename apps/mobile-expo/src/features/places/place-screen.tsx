@@ -10,6 +10,7 @@ import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { saved, type Said } from "../../ui/said";
+import { UnderOfflineLine } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
@@ -61,7 +62,11 @@ export function PlaceScreen() {
   const scope = usePlacesScope();
   const { id } = useLocalSearchParams<{ id: string }>();
   if (!scope || typeof id !== "string") return null;
-  return <Place id={id} key={scope.key} scope={scope} />;
+  return (
+    <UnderOfflineLine>
+      <Place id={id} key={scope.key} scope={scope} />
+    </UnderOfflineLine>
+  );
 }
 
 function Place({ scope, id }: { scope: PlacesScope; id: string }) {
@@ -273,7 +278,8 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       }
     >
       <Stack.Screen options={{ title: unit.label }} />
-      {racks.error ? <StaleNote error={racks.error} t={t} /> : null}
+      {/* without a connection the line above the page says it */}
+      {racks.error && !offline ? <StaleNote error={racks.error} t={t} /> : null}
       <Summary t={t} unit={unit} />
       <ViewToggle onChange={setView} t={t} value={view} />
       {unit.used === 0 ? (

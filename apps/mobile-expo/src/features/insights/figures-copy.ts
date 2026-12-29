@@ -67,6 +67,8 @@ export interface StandOutRow {
   title: string;
   wine: string;
   amount: string;
+  /** What kind of price it is: one's own value, an estimate, or what was paid. Null: not known here. */
+  source: string | null;
   without: string[];
 }
 
@@ -76,10 +78,13 @@ export function standOutRows(
   { worthMost, costMost }: Pick<CellarFigures, "worthMost" | "costMost">,
   currency: string,
   locale: string,
+  /** Whether a wine's value is the household's own; undefined while the cellar is not at hand. */
+  ownValue: (vintageId: string) => boolean | undefined = () => undefined,
 ): StandOutRow[] {
   const row = (
     which: StandOutRow["key"],
     bottle: NonNullable<CellarFigures["costMost"] | CellarFigures["worthMost"]>,
+    source: string | null,
     without: string[],
   ): StandOutRow => ({
     key: which,
@@ -94,11 +99,14 @@ export function standOutRows(
       .filter((part) => part !== null && part !== "")
       .join(" · "),
     amount: wholeMoney(bottle.cents, currency, locale),
+    source,
     without,
   });
+  const own = worthMost ? ownValue(worthMost.vintageId) : undefined;
+  const worthFrom = own === undefined ? null : t(key(own ? "fromOwn" : "fromEstimate"));
   return [
-    ...(worthMost ? [row("worth", worthMost, leftOutWords(t, worthMost))] : []),
-    ...(costMost ? [row("cost", costMost, withoutWords(t, costMost))] : []),
+    ...(worthMost ? [row("worth", worthMost, worthFrom, leftOutWords(t, worthMost))] : []),
+    ...(costMost ? [row("cost", costMost, t(key("fromPaid")), withoutWords(t, costMost))] : []),
   ];
 }
 

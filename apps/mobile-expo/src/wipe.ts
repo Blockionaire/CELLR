@@ -7,7 +7,9 @@ import type { Hint } from "./features/cellar/once-hint";
 import type { Recommendings } from "./features/friends/recommend-store";
 import type { Entrances } from "./features/home/tonight-motion";
 import type { ImportMarks } from "./features/import/marks";
+import type { ListWish } from "./features/onboarding/list-wish";
 import type { PriceRoundsStore } from "./features/insights/price-rounds";
+import type { ReviewPrompt } from "./features/review/prompt";
 import type { movedNotes } from "./features/places/moved";
 import type { lastTaken } from "./features/places/rack3d/last-taken";
 import type { BatchStore } from "./scan/batch";
@@ -44,6 +46,10 @@ import type { ScanStore } from "./scan/store";
  * 14. the look-ups of missing prices, going on or stopped, and which wines nothing was found for: in memory and their
  *     file (features/insights/price-rounds.ts);
  * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts).
+ * 16. that whoever was in onboarding has a list to bring over, in memory (features/onboarding/list-wish.ts).
+ * 17. what counts towards asking for a rating: how often something went well, since when, and when something went wrong
+ *     (features/review). The date of the last ask stays, and is all that stays: Apple counts its prompts for the phone,
+ *     and it says nothing of whom.
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -76,6 +82,8 @@ export interface WipeParts {
   turnHint: Pick<Hint, "clear">;
   priceRounds: Pick<PriceRoundsStore, "clear">;
   keptBatch: Pick<BatchKeep, "clear">;
+  listWish: Pick<ListWish, "clear">;
+  review: Pick<ReviewPrompt, "forget">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -97,5 +105,7 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.turnHint.clear(),
     () => parts.priceRounds.clear(),
     () => parts.keptBatch.clear(),
+    () => parts.listWish.clear(),
+    () => parts.review.forget(),
   ];
 }

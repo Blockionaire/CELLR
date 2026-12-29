@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { contrast } from "../features/cellar/bottle-drawing";
+import { over } from "../ui/page-light-model";
+import { maison, MIN_TOUCH, noir, space, typeScale } from "../ui/tokens";
 
 /**
  * WITHOUT A CONNECTION NOTHING CAN BE CHANGED (docs/mobile/SAVED-CELLAR.md), read from the source: every button of the
@@ -89,6 +92,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "add/add-screen.tsx": [
     't("common.back")',
+    't("mobile.add.wineGone.choose")',
     't("addBottle.change")',
     't("addBottle.continue")',
     't("addBottle.back")',
@@ -98,12 +102,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.choose")',
     't("mobile.batch.end")',
     't("mobile.add.camera.settings")',
-    't("mobile.batch.actions.goOn")',
     'open ? t("mobile.batch.actions.closeEditor") : t("mobile.batch.actions.check")',
     't("mobile.batch.actions.countWith", { n: same.n })',
     't("mobile.batch.actions.separate")',
     't("mobile.batch.look")',
     't("mobile.batch.setAside.action")',
+    't("mobile.add.fillIn")',
     't("mobile.batch.actions.drop")',
     't("mobile.batch.actions.confirm")',
     't("mobile.batch.quick.noVintage")',
@@ -112,6 +116,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     'open ? t("mobile.batch.place.close") : t("mobile.batch.place.change")',
     't("mobile.batch.openCellar")',
     'open ? t("mobile.batch.summary.cancel") : t("mobile.batch.summary.choosePlace")',
+    // opens a part of a long list
+    "partTitle(t, part)",
   ],
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
@@ -131,17 +137,27 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.kept.notNow")',
   ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
+  // fill in, keep or take back the fields of this form, on the phone only; and open the licence's own page
+  "add/record-suggestions.tsx": [
+    "`${hit.producer} · ${hit.name}`",
+    't("mobile.add.record.without", { provider: provider.name })',
+    't("addBottle.placeCheck.use", { value: said })',
+    't("scan.records.licenseLink", { license: provider.license })',
+  ],
   "add/scan-review.tsx": [
     't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',
     'review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")',
     't("scan.searchMine")',
   ],
+  "add/scan-wish.tsx": ['t("scan.another")', 't("wishlist.seeWishlist")'],
   "add/scanner-screen.tsx": [
     't("mobile.batch.single")',
-    'bulk ? t("common.close") : leaveLabel(t, draft)',
+    'bulk ? t("common.close") : leaveLabel(t, draft, filledIn(draft))',
     't("mobile.batch.continue", { count: open.length })',
     't("mobile.batch.continue", { count: found.photos })',
     't("mobile.add.byHand")',
+    // fills in the photo's wine here, before anything is sent
+    't("mobile.add.fillIn")',
     't("mobile.add.camera.settings")',
     't("scan.tryAnother")',
     't("mobile.add.scan.discard")',
@@ -205,16 +221,25 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     'signingOut ? t("mobile.shell.signingOut") : t("mobile.shell.signOut")',
     't("mobile.profile.deleteAccount.row")',
     't("common.continue")',
+    // whether there is a list to bring over: remembered in memory, nothing is sent (list-wish.ts)
+    't("mobile.onboarding.list.yes")',
+    't("mobile.onboarding.list.no")',
   ],
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
-  "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
+  "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', 't("placement.zonesTitle")'],
   "places/move-many-screen.tsx": ['t("common.back")'],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
   // taking back a change to the form, and keeping a place already made as it is: on the phone only
+  "places/fridge-picker.tsx": [
+    't(fridge ? "mobile.places.fridge.another" : "mobile.places.fridge.choose")',
+    't("mobile.places.fridge.notListed")',
+  ],
   "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
   "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
   "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],
   "places/rack3d/rack-3d-view.tsx": ['t("smart3d.wineDetails")', 't("showcase.putBack")'],
+  "places/wont-fit.tsx": ["wineLine(bottle)"],
+  "places/zones-screen.tsx": ['t("common.back")', 't("builder.undo")'],
   "ratings/ratings-screen.tsx": [
     't("ratings.emptyAction")',
     't("ratings.toTaste")',
@@ -249,10 +274,21 @@ describe("the buttons", () => {
 
   it("are off with the reason in words, also for VoiceOver", () => {
     const button = read("ui", "button.tsx");
-    expect(button).toContain("useOffReason(true)");
+    expect(button).toMatch(/useConnected\(\{\s+needsConnection: true,/);
     for (const file of ["ui/list-row.tsx", "ui/floating.tsx", "features/cellar/wine-bar.tsx"])
-      expect(read(file), file).toContain("useOffReason(needsConnection");
-    expect(read("ui", "use-connection.ts")).toContain('t("needsConnection")');
+      expect(read(file), file).toMatch(/useConnected\(\{\s+needsConnection,/);
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('t("needsConnection")');
+    expect(hooks).toContain("const reason = useOffReason(needsConnection);");
+  });
+
+  it("keep their height when the reason comes, so nothing under a finger moves", () => {
+    for (const file of ["ui/button.tsx", "ui/list-row.tsx"])
+      expect(read(file), file).toContain("twoLines: { paddingVertical: space.xxs },");
+    // the label and the reason in the height of the label alone, at the usual text size
+    const lines = typeScale.body.lineHeight + typeScale.small.lineHeight + 2 * space.xxs;
+    expect(lines).toBeLessThanOrEqual(48);
+    expect(lines + space.xxs).toBeLessThanOrEqual(MIN_TOUCH + 8);
   });
 });
 
@@ -261,6 +297,7 @@ describe("what is not a plain button", () => {
     const of = (file: string) => read("features", file);
     expect(of("cellar/cellar-screen.tsx")).toContain("const offline = useOffline();");
     expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
+    expect(of("cellar/count-row.tsx").match(/needsConnection: true/g)).toHaveLength(2);
     expect(of("places/list-screen.tsx").match(/disabled=\{reason !== null\}/g)).toHaveLength(2);
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/move-many-screen.tsx")).toContain("disabled={write.busy || offline}");
@@ -312,10 +349,138 @@ describe("one answer to whether there is a connection", () => {
 
   it("says that it is a saved copy and from when, on the banner and on a wine's page", () => {
     expect(read("ui", "offline-banner.tsx")).toContain('tShell("savedCopy", { when: savedWhen(');
-    expect(read("ui", "states.tsx")).toContain('tShell("savedPage", { when: savedWhen(');
+    // on a wine's page the one line says that page's own time, not the list's as well
+    const banner = read("ui", "offline-banner.tsx");
+    expect(banner).toMatch(/page !== undefined\s+\? tShell\("savedPage"/);
+    expect(read("ui", "states.tsx")).not.toContain("savedPage");
+    expect(read("features", "cellar", "wine-bar.tsx")).toContain(
+      "<OfflineBanner page={savedAt} />",
+    );
+    expect(read("features", "cellar", "wine-screen.tsx")).toContain(
+      "<WineBar onHeight={setBarHeight} savedAt={savedAt}>",
+    );
     expect(read("features", "cellar", "wine-screen.tsx")).toContain(
       "savedAt={readOnly ? wine.dataUpdatedAt : undefined}",
     );
+  });
+});
+
+describe("a wine's page that is shown before the server answered", () => {
+  it("is read only with everything on it once it says so, and nothing else is", () => {
+    expect(read("features", "cellar", "wine-screen.tsx")).toMatch(
+      /const ahead = usePageAhead\(vintageId\);[\s\S]*?<PageAhead\.Provider value=\{ahead\}>\s+<Wine\s/,
+    );
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('return useContext(PageAhead) === "said" || all;');
+    expect(hooks).toContain(
+      'return said.includes(vintageId) ? "said" : ahead.includes(vintageId) ? "quiet" : "no";',
+    );
+    expect(read("offline", "connection.ts")).toContain(
+      'readOnly: () => state.phoneOffline || state.copy === "shown",',
+    );
+  });
+});
+
+describe("a press on a page that waits in silence", () => {
+  it("waits for the answer, on every button that changes something, and shows it", () => {
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('const held = needsConnection && stage === "quiet";');
+    expect(hooks).toContain("press: held ? () => heldPress.hold(by, what) : onPress");
+    for (const file of [
+      "ui/button.tsx",
+      "ui/list-row.tsx",
+      "ui/floating.tsx",
+      "features/cellar/wine-bar.tsx",
+      "features/cellar/count-row.tsx",
+    ]) {
+      expect(read(file), file).toMatch(/useConnected\(/);
+      expect(read(file), file).toContain("<ActivityIndicator");
+      expect(read(file), file).toMatch(/busy: (?:busy \|\| )?waits|\|\| waits;/);
+    }
+  });
+
+  it("a form filled from a part of the page waits until that part itself was fetched again", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(wine).toMatch(
+      /<UntilFetched\s+fetching=\{extras\.isFetching\}\s+part="extras"[\s\S]{0,200}?\{\(off\) => \(\s+<Button\s+needsConnection[\s\S]{0,400}?disabled=\{off\}[\s\S]{0,200}?setAbout\(bottle\)/,
+    );
+    expect(wine.match(/setAbout\(bottle\)/g)).toHaveLength(1);
+    expect(wine).toContain("fetching={insight.isFetching}");
+    expect(read("features", "cellar", "worth-section.tsx")).toMatch(
+      /<UntilFetched fetching=\{fetching\} part="insight" [\s\S]{0,120}?disabled=\{off\}[\s\S]{0,200}?setSheet\("own"\)/,
+    );
+  });
+
+  it("ends with the session and when the app leaves the front", () => {
+    const runtime = read("runtime.ts");
+    expect(runtime).toContain("watchPhone(connection, savedCopies, kept, batch, heldPress);");
+    expect(runtime).toContain("dropPress: () => heldPress.drop(),");
+  });
+
+  it("stops with another press, and when the page is left", () => {
+    expect(read("ui", "press.tsx")).toContain("heldPress.drop();");
+    expect(read("ui", "list-row.tsx")).toContain("heldPress.drop();");
+    expect(read("ui", "use-connection.ts")).toContain(
+      "useEffect(() => () => heldPress.drop(by), [by]);",
+    );
+    expect(read("features", "cellar", "wine-screen.tsx")).toContain(
+      "if (!inView) heldPress.drop();",
+    );
+  });
+});
+
+describe("the offline line", () => {
+  const banner = read("ui", "offline-banner.tsx");
+  it("has one voice, however many of it are on screen", () => {
+    expect(banner.match(/announceForAccessibility/g)).toHaveLength(1);
+    expect(banner).toContain("useEffect(() => voice.words(line, words), [line, words]);");
+  });
+
+  it("is solid and readable in light and dark, whatever scrolls under it", () => {
+    expect(banner).toContain("backgroundColor: over(colors.peakBg, colors.canvas),");
+    for (const colors of [maison, noir]) {
+      const under = over(colors.peakBg, colors.canvas);
+      expect(under).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(colors.peakInk, under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("stands once on a place, a new place and managing one, which lie over the tabs and their line", () => {
+    for (const [file, page] of [
+      ["place-screen", "Place"],
+      ["new-screen", "NewPlace"],
+      ["edit-screen", "EditPlace"],
+    ] as const) {
+      const source = read("features", "places", `${file}.tsx`);
+      expect(source, file).toMatch(new RegExp(`<UnderOfflineLine>\\s+<${page} `));
+      expect(source.match(/<UnderOfflineLine>/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/<OfflineBanner|lookOnly/);
+    }
+    // a refresh that failed is the same news a second time
+    expect(read("features", "places", "place-screen.tsx")).toContain(
+      "{racks.error && !offline ? <StaleNote",
+    );
+    // moving says it in the page itself, above its button, and has no second line
+    for (const file of ["move-screen.tsx", "move-many-screen.tsx"]) {
+      const source = read("features", "places", file);
+      expect(source.match(/mobile\.shell\.lookOnly/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/OfflineBanner|UnderOfflineLine/);
+    }
+  });
+
+  it("stands at the foot of a wine's page, over its buttons: coming or going it moves nothing on the page", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(read("ui", "floating.tsx")).not.toContain("<OfflineBanner");
+    // pinned to the foot: it grows upwards, its buttons below the line stay where they are
+    const bar = read("features", "cellar", "wine-bar.tsx");
+    expect(bar).toMatch(/<OfflineBanner page=\{savedAt\} \/>\s+<View style=\{styles\.row\}>/);
+    expect(bar).toMatch(/bar: \{\s+position: "absolute",\s+left: 0,\s+right: 0,\s+bottom: 0,/);
+    // the page's top knows nothing of it, and its end has room for all of the bar
+    expect(wine).toContain(
+      "{ paddingTop: insets.top + spacing.gutter, paddingBottom: space.xxl + barHeight }",
+    );
+    // still loading, or not on this phone: there is no such bar, so it stands at the foot by itself
+    expect(wine.match(/<OfflineFoot \/>\s+\{landing\}/g)).toHaveLength(2);
   });
 });
 
@@ -387,6 +552,8 @@ describe("the shell", () => {
   });
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
-    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept)");
+    expect(read("runtime.ts")).toContain(
+      "watchPhone(connection, savedCopies, kept, batch, heldPress)",
+    );
   });
 });

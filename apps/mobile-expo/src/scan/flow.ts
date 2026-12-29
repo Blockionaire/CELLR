@@ -7,11 +7,19 @@ import {
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
-import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
+import {
+  addBottle,
+  addBottles,
+  createWine,
+  moveBottle,
+  placeRefused,
+  type Spot,
+} from "../api/bottles";
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
-import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
+import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
+import { EMPTY_FIELDS, newWineOf, recordAfter, reviewOf, type UsedRecord } from "./review";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
 /**
@@ -81,10 +89,12 @@ export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
 
 /**
- * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409). That is
- * certain: the server undoes the whole add, its key included, and a retry of an add that did go through is answered
- * from its key before any spot is looked at. So nothing was added: the flow forgets what it sent (`sent`), and another
- * place may be chosen for the same key. Kept on the draft, not read from `error`, so that correcting the wine or the
+ * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409), or its place
+ * was deleted or made smaller (api/bottles.ts, `placeRefused`). That try added nothing: the flow forgets what it sent
+ * (`sent`), and another place may be chosen for the same key. An earlier try whose answer was lost may still have gone
+ * through: a taken spot rules that out (the server answers a known key before it looks at the spot), a place that is
+ * gone does not (it is looked up first). The key stays, so the next save is then answered with that first add
+ * (`replayed`, `replayedDifferent`) and adds nothing twice. Kept on the draft, not read from `error`, so that correcting the wine or the
  * vintage afterwards (which clears the error) does not lock the place again. (A plain one-bottle save never has
  * `sent`; the screens always save with a `ScanAdd`.)
  */
@@ -103,6 +113,22 @@ export const spotRefused = (draft: ScanDraft | null): boolean =>
  */
 export const placeOpen = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.busy === null && (draft.attempts === 0 || draft.sent === null));
+
+/**
+ * Something was filled in under a photo that was not read (`byHand`), and nothing was done with it yet. Without a
+ * connection it cannot be saved, so leaving the scanner keeps it, in memory only: "Try another photo" ends it.
+ */
+export const filledIn = (draft: ScanDraft | null): boolean =>
+  Boolean(
+    draft &&
+    isByHand(draft.result) &&
+    draft.saved === null &&
+    !draft.wished &&
+    (draft.choice !== null ||
+      draft.year !== null ||
+      draft.fields.producer.trim() !== "" ||
+      draft.fields.name.trim() !== ""),
+  );
 
 /** What `start` did. */
 export type StartResult =
@@ -198,12 +224,18 @@ export interface ScanFlow {
    * does nothing unless `again` says the person confirmed it (it may count as another scan).
    */
   read(options?: { again?: boolean }): Promise<void>;
+  /**
+   * The photo was not read (a failure, or no consent): the person fills the wine in under it (scan/by-hand.ts). Sends
+   * nothing. The draft, its photo on screen and its key stay.
+   */
+  byHand(): void;
   choose(choice: WineChoice): void;
   /**
    * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
-   * (none while one is missing). The key stays, as with `choose`.
+   * (none while one is missing). The key stays, as with `choose`. `record`: the external source's record used from now
+   * on, or null for none any more; left out, it stays, less the fields that changed.
    */
-  editNew(fields: DraftFields): void;
+  editNew(fields: DraftFields, record?: UsedRecord | null): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
   /**
@@ -214,9 +246,12 @@ export interface ScanFlow {
   save(add?: ScanAdd): Promise<void>;
   /** Puts the saved bottle on this spot. */
   place(spot: Spot, label: string): Promise<void>;
+  /** The scan went to the wishlist (true), or was taken off it again. */
+  wished(on: boolean): void;
   /**
    * Leaves the scan screen. A scan whose save may have gone through is KEPT, with its key, so that coming back and
-   * trying again cannot add a second bottle; any other scan is discarded. Answers whether it was kept.
+   * trying again cannot add a second bottle, and so is a wine filled in by hand (`filledIn`); any other scan is
+   * discarded. Answers whether it was kept.
    */
   leave(): Promise<boolean>;
   /** Ends the scan whatever its state: forgets the draft (and its key) and deletes its photo files. */
@@ -349,6 +384,7 @@ export function createScanFlow(deps: {
             result,
             choice: defaultChoice(result),
             fields: review.start,
+            record: null,
             editingNew: review.startsNew,
             year: yearOf(result.facts),
             readUncertain: false,
@@ -405,6 +441,7 @@ export function createScanFlow(deps: {
         consentNeeded: false,
         choice: null,
         fields: EMPTY_FIELDS,
+        record: null,
         editingNew: false,
         year: null,
         key: newKey(),
@@ -422,6 +459,25 @@ export function createScanFlow(deps: {
 
     read,
 
+    byHand() {
+      const draft = store.get();
+      if (!draft || draft.busy || draft.saved || draft.result) return;
+      store.update(draft.id, {
+        result: BY_HAND,
+        fields: EMPTY_FIELDS,
+        record: null,
+        editingNew: true,
+        readUncertain: false,
+        consentNeeded: false,
+        error: null,
+      });
+    },
+
+    wished(on) {
+      const draft = store.get();
+      if (draft) store.update(draft.id, { wished: on });
+    },
+
     choose(choice) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved) return;
@@ -435,12 +491,14 @@ export function createScanFlow(deps: {
       });
     },
 
-    editNew(fields) {
+    editNew(fields, given) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved || !draft.result) return;
-      const wine = newWineOf(fields);
+      const record = recordAfter(draft.record, draft.fields, fields, given);
+      const wine = newWineOf(fields, record);
       store.update(draft.id, {
         fields,
+        record,
         editingNew: true,
         choice: wine ? { kind: "new", wine } : null,
         wineId: null,
@@ -477,7 +535,7 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const imageId = draft.result?.image.id ?? null;
+          const imageId = photoIdOf(draft.result);
           const saved = sending
             ? await addBottles(
                 api,
@@ -496,9 +554,9 @@ export function createScanFlow(deps: {
                 },
                 current,
               ).catch((error: unknown) => {
-                // the spot was taken: certainly nothing added (spotRefused), so the next save sends what is chosen then
-                if (error instanceof ApiError && error.code === "CONFLICT")
-                  store.update(draft.id, { sent: null });
+                // the spot was taken, or its place is gone: this try added nothing (spotRefused), so the next save
+                // sends what is chosen then
+                if (placeRefused(error)) store.update(draft.id, { sent: null });
                 throw error;
               })
             : await addBottle(
@@ -525,7 +583,7 @@ export function createScanFlow(deps: {
       ),
 
     async leave() {
-      if (uncertain(store.get())) return true;
+      if (uncertain(store.get()) || filledIn(store.get())) return true;
       preparing += 1; // a photo still being taken or prepared is not used
       const draft = store.get();
       store.clear();

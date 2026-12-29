@@ -3,9 +3,21 @@
   "byHand": "Met de hand toevoegen",
   "wineGone": {
     "title": "Deze wijn is hier niet meer bij de hand",
-    "body": "Misschien is je huishouden gewisseld. Er is niets toegevoegd. Ga terug en open de wijn opnieuw."
+    "body": "Misschien is je huishouden gewisseld. Er is niets toegevoegd. Ga terug en open de wijn opnieuw, of kies hem hier.",
+    "choose": "Kies een wijn"
   },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "fillIn": "Wijn zelf invullen",
+  "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
+  "fillInOffline": "Je bent offline. Je kunt hem nu invullen; de fles toevoegen kan pas met een verbinding. De wijn die je invult blijft in de scanner tot je de app sluit; het aantal, de prijs en de plek niet.",
+  "fillInBody": "Vul de wijn zelf in, met je foto als hulp. De foto wordt niet bij de fles bewaard.",
+  "wish": {
+    "action": "Naar verlanglijst",
+    "hint": "Zet deze wijn op de verlanglijst van je huishouden. Er komt geen fles in de kelder.",
+    "as": "Nu niet kopen? Zet {wine}, {vintage}, op de verlanglijst.",
+    "stillHere": "Deze scan blijft hier: je kunt de fles hieronder nog aan je kelder toevoegen.",
+    "undoHint": "Haalt hem van de verlanglijst en brengt de scan terug"
+  },
   "camera": {
     "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",
     "settings": "Open Instellingen",
@@ -22,6 +34,11 @@
     "discardBody": "De fles is misschien al bewaard: kijk in de kelder. Scan je hem opnieuw, dan weet {app} niet dat het dezelfde fles is.",
     "keep": "Bewaren",
     "discardConfirm": "Weggooien"
+  },
+  "record": {
+    "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
+    "nothing": "Hier is niets ingevuld uit {provider}: het stond al op het etiket of je vulde het zelf in. Zegt {provider} iets anders, dan zie je dat bij het veld.",
+    "without": "Ga verder zonder {provider}"
   },
   "read": {
     "uncertain": "De foto is misschien al bij {app} aangekomen. Opnieuw lezen kan als extra scan tellen en de foto twee keer bewaren.",

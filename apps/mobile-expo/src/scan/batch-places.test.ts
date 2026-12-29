@@ -2,6 +2,8 @@ import type { RackUnit } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import {
   AUTO_PLACE,
+  hasSpot,
+  placesLeft,
   planPlaces,
   savePlaceOf,
   sendOrder,
@@ -154,6 +156,40 @@ describe("the person chooses", () => {
     expect(plan.get("k2")).toMatchObject({ kind: "placed" });
     expect(plan.get("k3")).toMatchObject({ kind: "clash", by: 2 });
     expect(savePlaceOf(plan.get("k3")!)).toBe("hold");
+  });
+
+  it("a spot outside the place (it was made smaller) is gone, not taken, and that photo is held", () => {
+    const spot = { kind: "spot", locationId: "a", label: "Place a", row: 2, col: 1 } as const;
+    const plan = planPlaces([photo(1, { place: spot })], [unit("a", 1, 3)]);
+    expect(plan.get("k1")).toEqual({
+      kind: "gone",
+      label: "Place a",
+      slot: { row: 2, col: 1 },
+    });
+    expect(savePlaceOf(plan.get("k1")!)).toBe("hold");
+  });
+
+  it("what the server said is gone stays gone over places read before that, and never longer", () => {
+    const lost = [
+      { locationId: "a", slot: null },
+      { locationId: "b", slot: { row: 2, col: 1 }, rows: 2, cols: 2 },
+    ];
+    const old = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost);
+    expect(old.map((u) => u.id)).toEqual(["b"]);
+    expect(hasSpot(old[0]!, { row: 1, col: 2 })).toBe(true);
+    expect(hasSpot(old[0]!, { row: 2, col: 1 })).toBe(false);
+    expect(hasSpot(old[0]!, { row: 2, col: 2 })).toBe(false);
+    // no bottle is planned there: two fit, a third does not
+    expect(planPlaces([photo(1, { quantity: 2 })], old).get("k1")).toMatchObject({
+      kind: "placed",
+      unplaced: 0,
+    });
+    expect(planPlaces([photo(1, { quantity: 3 })], old).get("k1")).toEqual({
+      kind: "none",
+      reason: "noRoom",
+    });
+    // read at another size: that is how it is now
+    expect(hasSpot(placesLeft([unit("b", 3, 2)], lost)[0]!, { row: 2, col: 1 })).toBe(true);
   });
 
   it("a place that is full leaves the bottles without a spot, and says how many", () => {

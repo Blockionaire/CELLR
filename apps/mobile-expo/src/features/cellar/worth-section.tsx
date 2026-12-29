@@ -28,9 +28,12 @@ import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { useText } from "../places/hooks";
+import { UntilFetched } from "../../ui/until-fetched";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
+import { trustWords } from "./value-trust";
 
 /**
  * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
@@ -43,6 +46,7 @@ export function WorthSection({
   vintageId,
   title,
   view,
+  fetching,
   averageCents,
   onSaid,
   headingRef,
@@ -52,6 +56,8 @@ export function WorthSection({
   /** The wine and its vintage, over the sheets. */
   title: string;
   view: VintageInsightView | undefined;
+  /** Whether that is being fetched. */
+  fetching: boolean;
   /** What the household paid per bottle on average. */
   averageCents: number | null;
   onSaid: (message: string) => void;
@@ -87,12 +93,17 @@ export function WorthSection({
         </Text>
       )}
       <AskOutcome ask={ask} context={context} />
-      <Button
-        needsConnection
-        kind="secondary"
-        label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
-        onPress={() => setSheet("own")}
-      />
+      <UntilFetched fetching={fetching} part="insight" vintageId={vintageId}>
+        {(off) => (
+          <Button
+            needsConnection
+            disabled={off}
+            kind="secondary"
+            label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
+            onPress={() => setSheet("own")}
+          />
+        )}
+      </UntilFetched>
       {sheet === "own" ? (
         <OwnValueSheet
           context={context}
@@ -118,9 +129,11 @@ export function WorthSection({
   );
 }
 
-/** The value, what it rests on, its pages, when it was looked up and how it went. Looks nothing up. */
+/** The value, what it rests on, how sure it is, its pages, when it was looked up and how it went. Looks nothing up. */
 function WorthFacts({ view }: { view: VintageInsightView }) {
   const styles = useStyles();
+  const tAny = useText();
+  const [now] = useState(() => Date.now());
   const t = useTranslations("insights");
   const locale = useLocale();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
@@ -133,6 +146,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const estimated = view.myValueCents === null;
   const looked = estimated ? view.valuation : null;
   const links = linksOf(looked?.sources ?? []);
+  const trust = trustWords(tAny, view, { locale, now });
   const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
   return (
     <>
@@ -150,6 +164,11 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
         </Text>
       ) : null}
       {valueSizeUnsure(view) ? <Text variant="small">{t("valueSizeUnsure")}</Text> : null}
+      {trust.length > 0 ? (
+        <Text tone="ink2" variant="small">
+          {trust.join(" ")}
+        </Text>
+      ) : null}
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>
@@ -417,5 +436,5 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   group: { gap: space.sm },
   worth: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.sm },
-  point: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
+  point: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: space.md },
 }));

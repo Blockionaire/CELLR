@@ -11,7 +11,9 @@ import { scanAccessKey } from "../../api/keys";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
+import { BATCH_LIMIT } from "../../scan/batch-item";
 import {
+  filledIn,
   leaveWhenGone,
   placeOpen,
   uncertain,
@@ -23,14 +25,18 @@ import type { ScanDraft } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Segmented } from "../../ui/choice";
+import { useLargeText } from "../../ui/large-text";
 import { Loading } from "../../ui/loading";
 import { Sheet } from "../../ui/sheet";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
+import { useNow } from "../home/hooks";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
+import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
+import { NewPlaceSheet } from "../places/new-place-sheet";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
 import { AddNotice, asksFirst, BatchAbout, BatchList, stopText } from "./batch-screen";
@@ -44,10 +50,12 @@ import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
+import { ToWishlist, useScanWish, WishedDone } from "./scan-wish";
 import { TrayPhoto } from "./tray-photo";
 import { dotOf } from "./tray";
 import { Viewfinder } from "./viewfinder";
 import { createFinder, createOnce, createWays } from "./viewfinder-model";
+import { mayWish, showsReview } from "./wish-of-scan";
 
 /** One label at a time, or Bulk Scan: a photo per wine, one after another (the web's two modes). */
 export type ScanMode = "single" | "bulk";
@@ -69,10 +77,12 @@ export function ScannerScreen({ mode = "single" }: { mode?: ScanMode }) {
 function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const t = useText();
   const styles = useStyles();
+  const large = useLargeText();
   const router = useRouter();
   const navigation = useNavigation();
   const mounted = useMounted();
   const locale = useLocale();
+  const now = useNow().getTime();
   const { runtime, userId, householdId } = scope;
   const readOnly = useOffline();
   const [finder] = useState(() => createFinder({ camera: runtime.camera }));
@@ -88,6 +98,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   }, [focused, ways]);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
+  /** A wish, or its Undo, is on its way: the way out is held. */
+  const [wishing, setWishing] = useState(false);
   const [added, setAdded] = useState<AddResult | null>(null);
   /** A single photo is on its way from the camera or the library to its draft. */
   const [preparing, setPreparing] = useState(false);
@@ -220,7 +232,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   };
 
   const bulk = mode === "bulk";
-  const limit = batch?.limit ?? access.data?.batchLimit ?? 0;
+  const limit = batch?.limit ?? BATCH_LIMIT;
   /** Photos on their way into it, in the camera or being copied. */
   const coming = batch?.preparing ?? 0;
   const full = bulk && limit > 0 && open.length + coming >= limit;
@@ -273,16 +285,17 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const listed = bulk && !instead && batch !== null && (list || (asks && !shooting));
   const capturing = !listed && !(draft && !bulk);
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, large ? styles.headerUnder : null]}>
       <Text accessibilityRole="header" style={styles.title} variant="title" weight="semibold">
         {listed ? t("mobile.batch.title") : t("scan.title")}
       </Text>
       <Button
         busy={waiting === "close"}
-        disabled={waiting !== null}
+        // held while a wish is on its way: left now, nobody would know whether it is on the list
+        disabled={waiting !== null || wishing}
         kind="quiet"
         // Closing the screen, or the app, keeps the batch: "End batch" on its list ends it.
-        label={bulk ? t("common.close") : leaveLabel(t, draft)}
+        label={bulk ? t("common.close") : leaveLabel(t, draft, filledIn(draft))}
         onPress={() => void done()}
       />
     </View>
@@ -290,8 +303,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      {/* Swiped away, the screen takes the camera with it: not while a photo is inside. */}
-      <Stack.Screen options={{ gestureEnabled: !shooting }} />
+      {/* Swiped away, the screen takes the camera with it: not while a photo is inside, or a wish is on its way. */}
+      <Stack.Screen options={{ gestureEnabled: !shooting && !wishing }} />
       {header}
       <ScrollView
         contentContainerStyle={capturing ? styles.capture : styles.content}
@@ -330,6 +343,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             onAnother={another}
             onCellar={() => void toCellar()}
             onClose={() => void done()}
+            onWishing={setWishing}
             scope={scope}
             t={t}
           />
@@ -427,7 +441,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                 : landedFull
                   ? t("mobile.batch.full", { limit })
                   : bulk && batch?.stop
-                    ? stopText(t, batch.stop, locale)
+                    ? stopText(t, batch, locale, now, readOnly)
                     : t("scan.privacy")}
             </Text>
             {bulk ? <NotKept batch={batch} t={t} /> : null}
@@ -513,6 +527,7 @@ function Draft(props: {
   onAnother: () => void;
   onCellar: () => void;
   onClose: () => void;
+  onWishing: (busy: boolean) => void;
 }) {
   const styles = useStyles();
   const router = useRouter();
@@ -526,6 +541,18 @@ function Draft(props: {
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** undefined: not chosen yet; null: not placed yet. */
   const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
+  // A new place made on the way, as in add by hand: a page over the scanner would be a second sheet, and end on the
+  // new place instead of on this scan. The next tap is a spot in it.
+  const [madeId, setMadeId] = useState<string | null>(null);
+  const newPlace = useNewPlace(
+    scope,
+    ({ id }) => {
+      setMadeId(id);
+      setPlace(undefined);
+    },
+    { again: true },
+  );
+  const wish = useScanWish(scope, { onWished: flow.wished, onBusy: props.onWishing });
   const errorOf = (error: unknown) => addErrorText(t, error, { offline, locale });
 
   const save = () => {
@@ -556,7 +583,7 @@ function Draft(props: {
 
   if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;
 
-  return (
+  const review = (
     <View style={styles.section}>
       <Image
         accessibilityLabel={t("scan.photoAlt")}
@@ -598,16 +625,32 @@ function Draft(props: {
           ) : (
             <Button needsConnection label={t("scan.tryAgain")} onPress={() => void flow.read()} />
           )}
+          {/* never a dead end: the same review, empty, under the photo that could not be read */}
+          {offline ? (
+            <Text tone="ink2" variant="small">
+              {t("mobile.add.fillInOffline")}
+            </Text>
+          ) : null}
+          <Button
+            accessibilityHint={t("mobile.add.fillInHint")}
+            kind="secondary"
+            label={t("mobile.add.fillIn")}
+            onPress={() => flow.byHand()}
+          />
           <Button kind="quiet" label={t("scan.tryAnother")} onPress={props.onAnother} />
         </Card>
       ) : null}
 
       {result && !draft.saved ? (
         <ScanReview
-          draft={draft}
+          // nothing of the wine changes under a wish on its way
+          draft={wish.busy ? { ...draft, busy: "wishing" } : draft}
           flow={flow}
           footer={(vintageReady) => (
             <View style={styles.section}>
+              {mayWish(draft) ? (
+                <ToWishlist draft={draft} t={t} vintageReady={vintageReady} wish={wish} />
+              ) : null}
               <Text accessibilityRole="header" variant="title">
                 {t("addBottle.detailsTitle")}
               </Text>
@@ -624,6 +667,8 @@ function Draft(props: {
               />
               <SpotChoice
                 draft={draft}
+                madeId={madeId}
+                newPlace={newPlace}
                 onPlace={setPlace}
                 place={place}
                 quantity={details.quantity}
@@ -634,7 +679,11 @@ function Draft(props: {
                 needsConnection
                 busy={draft.busy === "saving"}
                 disabled={
-                  !draft.choice || !vintageReady || draft.busy !== null || place === undefined
+                  !draft.choice ||
+                  !vintageReady ||
+                  draft.busy !== null ||
+                  wish.busy ||
+                  place === undefined
                 }
                 label={
                   draft.attempts > 0
@@ -679,16 +728,27 @@ function Draft(props: {
       ) : null}
     </View>
   );
+  // The review stays behind the wish, out of sight and out of VoiceOver's: Undo shows it as it was left.
+  return (
+    <>
+      {wish.stand.wished ? (
+        <WishedDone item={wish.stand.wished.wish} onAnother={props.onAnother} t={t} wish={wish} />
+      ) : null}
+      <View style={showsReview(wish.stand) ? null : styles.hidden}>{review}</View>
+    </>
+  );
 }
 
 /**
  * Before the save: where the bottles go, on the real PlacePicker (the first on the spot tapped, the others on the
- * place's next free spots), or "Not placed yet". A spot taken meanwhile (409) is certain: nothing was added; the
- * places are reloaded and the spot let go, so another is picked.
+ * place's next free spots), or "Not placed yet", with "New place" under it. A spot taken meanwhile (409), or a place that
+ * is gone: this try added nothing; the places are reloaded and the spot let go, so another is picked.
  */
 function SpotChoice({
   draft,
   scope,
+  newPlace,
+  madeId,
   place,
   onPlace,
   quantity,
@@ -696,14 +756,24 @@ function SpotChoice({
 }: {
   draft: ScanDraft;
   scope: AddScope;
+  newPlace: NewPlaceForm;
+  /** The place that was just made from here: the picker turns to it. */
+  madeId: string | null;
   place: { spot: Spot; label: string } | null | undefined;
   onPlace: (place: { spot: Spot; label: string } | null | undefined) => void;
   quantity: number;
   t: Translate;
 }) {
   const styles = useStyles();
-  const router = useRouter();
   const racks = useRacks(scope);
+  /** A new place is made in a sheet over the review: what was read and filled in stays. */
+  const [making, setMaking] = useState(false);
+  const [seenMade, setSeenMade] = useState(madeId);
+  if (madeId !== seenMade) {
+    // Adjusted while rendering (React's pattern for state that follows a change).
+    setSeenMade(madeId);
+    setMaking(false);
+  }
   const taken = draft.error !== null && draft.busy === null && spotTaken(draft.error);
   const [seenTaken, setSeenTaken] = useState<unknown>(null);
   if (taken && draft.error !== seenTaken) {
@@ -729,24 +799,13 @@ function SpotChoice({
         ) : (
           <Loading label={t("mobile.add.where.loading")} shape="lines" />
         )
-      ) : units.length === 0 ? (
-        <Card>
-          <Text tone="ink2">{t("moveBottle.noPlaces")}</Text>
-          <Button
-            needsConnection
-            kind="secondary"
-            label={t("moveBottle.createPlace")}
-            onPress={() => router.push("/places/new")}
-          />
-        </Card>
       ) : (
         <Text tone="ink2" variant="small">
-          {t("addBottle.spotPickBody")}
+          {units.length === 0 ? t("moveBottle.noPlaces") : t("addBottle.spotPickBody")}
         </Text>
       )}
       <PlacePicker
-        // locked once a save may have gone through (it is sent again as it was); a spot taken (409) is certain:
-        // nothing was added, so another place may be chosen
+        // locked once a save may have gone through (it is sent again as it was), not after one refused for its place
         disabled={!placeOpen(draft)}
         notPlaced={{
           onPick: () => onPlace(null),
@@ -754,8 +813,20 @@ function SpotChoice({
           selected: place === null,
         }}
         onPick={(spot, label) => onPlace({ spot, label })}
+        turnTo={madeId}
         units={units}
       />
+      {racks.data !== undefined ? (
+        <Button
+          needsConnection
+          disabled={!placeOpen(draft)}
+          icon="plus"
+          kind={units.length === 0 ? "secondary" : "quiet"}
+          label={t("racks.newPlace")}
+          onPress={() => setMaking(true)}
+        />
+      ) : null}
+      <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
       {place !== undefined ? (
         <View style={styles.saved}>
           <Text accessibilityLiveRegion="polite" weight="medium">
@@ -820,6 +891,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.hairline,
   },
+  // large text: a long "keep" or "close" goes under the title instead of pushing it off the screen
+  headerUnder: { flexWrap: "wrap" },
   title: { flexShrink: 1 },
   content: { padding: spacing.gutter, gap: space.lg, flexGrow: 1 },
   // the viewfinder fills what is left of one screen; with very large type the page scrolls instead
@@ -828,6 +901,7 @@ const useStyles = makeStyles(({ colors }) => ({
   under: { textAlign: "center", paddingHorizontal: space.sm },
   section: { gap: space.md },
   saved: { gap: space.xs },
+  hidden: { display: "none" },
   photo: { width: "100%", height: 240, borderRadius: radii.tile, backgroundColor: colors.surface },
   debug: {
     flexDirection: "row",

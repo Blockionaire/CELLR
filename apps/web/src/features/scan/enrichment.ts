@@ -135,8 +135,8 @@ export interface EnrichmentDeps {
   exclusive?: (body: () => Promise<void>) => Promise<"ran" | "busy">;
   /** After a run in which at least one profile was written or reused (to refresh what shows them). */
   onSettled?: () => void;
-  /** See `AUTO_ENRICH_MAX`. */
-  autoMax?: number;
+  /** See `AUTO_ENRICH_MAX`; asked at every run when a function (0 while the server writes profiles itself). */
+  autoMax?: number | (() => number);
   pauseMs?: number;
 }
 
@@ -476,7 +476,10 @@ export class BatchEnrichment {
     const missing = this.entries.filter((e) => e.state === "pending" && e.checked);
     if (missing.length === 0 || this.halt !== null) return;
     const byItself = !this.consent;
-    const autoMax = this.deps.autoMax ?? AUTO_ENRICH_MAX;
+    const autoMax =
+      typeof this.deps.autoMax === "function"
+        ? this.deps.autoMax()
+        : (this.deps.autoMax ?? AUTO_ENRICH_MAX);
     if (byItself && (this.declined || this.autoPaid + missing.length > autoMax)) return;
 
     this.phase = "writing";

@@ -2,6 +2,7 @@ import { formatMoney, type VintageDetail } from "@cellr/domain";
 import { Pressable, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
@@ -32,8 +33,10 @@ export function BottlePicker({
   onChoose: (bottleId: string) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const t = useTranslations("openBottle");
   const tVintage = useTranslations("vintage");
+  const tCellar = useTranslations("mobile.cellar");
   const locale = useLocale();
 
   const where = (bottle: Bottle) => {
@@ -61,7 +64,12 @@ export function BottlePicker({
         const price =
           bottle.priceCents === null
             ? null
-            : formatMoney(bottle.priceCents, bottle.currency, locale);
+            : tCellar("paid", { price: formatMoney(bottle.priceCents, bottle.currency, locale) });
+        const paid = price ? (
+          <Text tone="ink2" variant="small">
+            {price}
+          </Text>
+        ) : null;
         return (
           <Pressable
             accessibilityHint={locked && !isSelected ? lockedHint : undefined}
@@ -82,12 +90,9 @@ export function BottlePicker({
                   {t("easiest")}
                 </Text>
               ) : null}
+              {large ? paid : null}
             </View>
-            {price ? (
-              <Text tone="ink2" variant="small">
-                {price}
-              </Text>
-            ) : null}
+            {large ? null : paid}
             {isSelected ? <Icon name="checkmark.circle.fill" size={20} /> : null}
           </Pressable>
         );
