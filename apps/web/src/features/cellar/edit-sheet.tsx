@@ -106,8 +106,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     const nextYear = nonVintage ? null : Number(year.trim());
     const yearOk =
       nextYear === null ||
-      (/^\d{4}$/.test(year.trim()) &&
-        BottleYearSchema.safeParse(nextYear).success);
+      (/^\d{4}$/.test(year.trim()) && BottleYearSchema.safeParse(nextYear).success);
     if (!yearOk) return setError(t("yearError"));
     const yearChange = which !== "" && nextYear !== detail.year ? nextYear : undefined;
 

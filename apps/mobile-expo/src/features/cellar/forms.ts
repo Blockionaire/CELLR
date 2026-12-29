@@ -70,10 +70,7 @@ export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
  * The year typed for a bottle, by the web's rule (its edit-sheet.tsx): four digits, and one the domain takes: not
  * before 1800 and not still to come. Null: non-vintage. Undefined: not a year.
  */
-export function correctedYear(
-  text: string,
-  nonVintage: boolean,
-): number | null | undefined {
+export function correctedYear(text: string, nonVintage: boolean): number | null | undefined {
   if (nonVintage) return null;
   const trimmed = text.trim();
   if (!/^\d{4}$/.test(trimmed)) return undefined;
