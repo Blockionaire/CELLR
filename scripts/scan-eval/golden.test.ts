@@ -96,7 +96,7 @@ describe("the resolver's golden set: readings of a label", () => {
     let exact = 0;
     let wrong = 0;
     let ambiguous = 0;
-    let notFound = 0;
+    const notFound: string[] = [];
     let unread = 0;
     for (const c of golden.vision) {
       const out = resolve(c);
@@ -109,7 +109,7 @@ describe("the resolver's golden set: readings of a label", () => {
         if (c.expect.status !== "exact_candidate" || out.candidates[0]!.wine.id !== c.expect.wine)
           wrong++;
       } else if (out.status === "ambiguous") ambiguous++;
-      else notFound++;
+      else notFound.push(c.id);
     }
     const expectedExact = golden.vision.filter((c) => c.expect.status === "exact_candidate").length;
     expect(wrong).toBe(0);
@@ -118,8 +118,11 @@ describe("the resolver's golden set: readings of a label", () => {
     expect({ cases: golden.vision.length, exact, ambiguous, notFound, unread, wrong }).toEqual({
       cases: 36,
       exact: 20,
-      ambiguous: 13,
-      notFound: 2,
+      ambiguous: 9,
+      // By name, for nothing is offered here: a wine is suggested only when its producer and its own name match
+      // (same-wine.ts). Another bottling (V08), only a style word (V20), nobody's wine (V28), no name of a wine (V29),
+      // no producer (V30, V33).
+      notFound: ["V08", "V20", "V28", "V29", "V30", "V33"],
       unread: 1,
       wrong: 0,
     });

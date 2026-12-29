@@ -2,6 +2,7 @@ import {
   existingWineOrigins,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
+  saysWhichWine,
   type RateLimitInfo,
   type ScanResult,
 } from "@cellr/domain";
@@ -234,6 +235,8 @@ export function needsAttention(item: QueueItem): boolean {
   const r = item.result;
   if (r.outcome === "unread" || r.outcome === "choose") return true;
   if (r.facts && Object.values(r.facts.confidence).includes("low")) return true;
+  // A new wine, but its producer or its name was not read: not simply "new".
+  if (r.outcome === "new" && r.facts && !saysWhichWine(r.facts)) return true;
   // The wine found is not the one the label names: the review will not choose it either.
   return labelContradicts(r);
 }

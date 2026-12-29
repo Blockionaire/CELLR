@@ -290,15 +290,17 @@ describe("scanning a label", () => {
 
   it("offers choices when it is not sure, and 'new' when there is nothing like it", async () => {
     const some = [
-      wine("w1", "Château Margaux", "Pavillon Rouge"),
-      wine("w2", "Château Margaux", "Pavillon Blanc", { type: "white" }),
+      wine("w1", "Château Margaux", "Pavillon"),
+      wine("w2", "Château Margaux", "Pavillon", { type: "white" }),
+      wine("w3", "Domaine Lointain", "Pavillon"),
     ];
     const choose = await setup({
-      answer: raw({ wine_name: null, appellation: null, region: null, wine_type: null }),
+      answer: raw({ wine_name: "Pavillon", appellation: null, region: null, wine_type: null }),
       wines: some,
     }).service.scan({ photo });
     expect(choose.outcome).toBe("choose");
-    expect(choose.matches.length).toBeGreaterThan(1);
+    // the red and the white: the colour was not read. Another producer's wine of that name is not among them
+    expect(choose.matches.map((m) => m.wine.id).sort()).toEqual(["w1", "w2"]);
     const fresh = await setup({
       answer: raw({ producer: "Bodegas Muga", wine_name: "Reserva", country_code: "ES" }),
       wines: some,

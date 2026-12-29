@@ -76,7 +76,7 @@ interface ScanBody {
   reason: string | null;
   image: { id: string; blurColor: string | null; width: number };
   facts: Record<string, unknown> | null;
-  matches: Array<{ wine: { id: string; name: string }; score: number }>;
+  matches: Array<{ wine: { id: string; name: string; type: string }; score: number }>;
 }
 
 test.describe("reading a label", () => {
@@ -160,9 +160,11 @@ test.describe("reading a label", () => {
   }) => {
     const { email } = await arrive(page, "scanchoose");
     const { call, token } = await apiClient(request, email);
+    // one name in two colours, and another wine of that producer
     for (const [name, type] of [
-      ["Pavillon Rouge", "red"],
-      ["Pavillon Blanc", "white"],
+      ["Pavillon", "red"],
+      ["Pavillon", "white"],
+      ["Grand Jardin", "red"],
     ] as const) {
       await call(
         "post",
@@ -171,16 +173,25 @@ test.describe("reading a label", () => {
         201,
       );
     }
+    const unsure = { appellation: null, region: null, wine_type: null };
     const a = await uniqueSize();
-    await program(a, {
-      content: label({ wine_name: null, appellation: null, region: null, wine_type: null }),
-    });
+    await program(a, { content: label({ wine_name: "Pavillon", ...unsure }) });
     const choose = (await (await scan(request, token, await makeJpeg(page, a))).json()) as ScanBody;
     expect(choose.outcome).toBe("choose");
-    expect(choose.matches.map((m) => m.wine.name).sort()).toEqual([
-      "Pavillon Blanc",
-      "Pavillon Rouge",
+    expect(choose.matches.map((m) => `${m.wine.name} ${m.wine.type}`).sort()).toEqual([
+      "Pavillon red",
+      "Pavillon white",
     ]);
+
+    // only the producer was read: its wines are not offered, and that no name was read is not hidden
+    const c = await uniqueSize();
+    await program(c, { content: label({ wine_name: null, ...unsure }) });
+    const bare = (await (await scan(request, token, await makeJpeg(page, c))).json()) as ScanBody;
+    expect(bare).toMatchObject({
+      outcome: "new",
+      matches: [],
+      facts: { producer: "Château Margaux", name: null },
+    });
 
     const b = await uniqueSize();
     await program(b, {

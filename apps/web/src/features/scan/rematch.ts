@@ -1,10 +1,4 @@
-import {
-  MATCH,
-  matchLabelSafely,
-  scoreWine,
-  type ScanResult,
-  type WineSummary,
-} from "@cellr/domain";
+import { matchLabelSafely, mayBeThisWine, type ScanResult, type WineSummary } from "@cellr/domain";
 
 /**
  * A photo read a while ago, matched again against the wines as they are now (`list`: the household's wines from the
@@ -38,7 +32,7 @@ export function rematchScan(
       : result.facts;
     const own = list.filter((w) => !w.catalog);
     const known = new Set(result.matches.map((m) => m.wine.id));
-    if (own.every((w) => known.has(w.id) || scoreWine(facts, w) < MATCH.maybe)) return result;
+    if (own.every((w) => known.has(w.id) || !mayBeThisWine(facts, w))) return result;
     const again = matchLabelSafely(facts, [
       ...result.matches.map((m) => m.wine),
       ...own.filter((w) => !known.has(w.id)),

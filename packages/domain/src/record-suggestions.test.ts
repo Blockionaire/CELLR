@@ -59,20 +59,22 @@ describe("suggestRecordsForReading", () => {
     const out = suggestRecordsForReading(facts, [wine(), rec("Bodegas Muga", "Reserva")]);
     expect(out.map((s) => s.hit.kind)).toEqual(["record"]);
   });
-  it("the same name first, then a variant, then another bottling (whatever the search's order)", () => {
+  it("the same name first, then a variant, then a slipped letter; another bottling not at all", () => {
     const out = suggestRecordsForReading(
       facts,
       [
         rec("Bodegas Muga", "Gran Reserva Prado Enea"),
+        rec("Bodegas Muga", "Selección Especial"),
+        rec("Bodegas Mugga", "Reserva"),
         rec("Muga", "Reserva"),
         rec("Bodegas Muga", "Reserva"),
       ],
-      4,
+      5,
     );
     expect(out.map((s) => [s.hit.producer, s.hit.name, s.reasons[0]])).toEqual([
       ["Bodegas Muga", "Reserva", "same_name"],
       ["Muga", "Reserva", "name_variant"],
-      ["Bodegas Muga", "Gran Reserva Prado Enea", "other_bottling"],
+      ["Bodegas Mugga", "Reserva", "similar_name"],
     ]);
   });
   it("a record whose colour or country contradicts the label is never offered", () => {
@@ -101,29 +103,30 @@ describe("suggestRecordsForReading", () => {
     expect(out[0]!.reasons).toContain("vintage_listed");
     expect(out[1]!.reasons).toContain("vintage_not_listed");
   });
-  it("without a wine name on the label, the producer's records are offered as producer only", () => {
-    const out = suggestRecordsForReading({ ...facts, name: null }, [
-      rec("Bodegas Muga", "Reserva"),
-    ]);
-    expect(out[0]!.reasons[0]).toBe("producer_only");
-  });
-  it("without a wine name, another producer's record is still never offered (review of 004B)", () => {
-    const banfi = { ...facts, producer: "Castello Banfi", name: null, countryCode: "IT" };
+  it("without a wine name on the label, only the wine called by its appellation or after its producer", () => {
+    const banfi = {
+      ...facts,
+      producer: "Castello Banfi",
+      name: null,
+      appellation: "Brunello di Montalcino DOCG",
+      countryCode: "IT",
+    };
     const out = suggestRecordsForReading(banfi, [
-      rec("Via al Castello", "Barolo", { countryCode: "IT" }),
-      rec("Castello di Selvole", "Barullo", { countryCode: "IT" }),
-      rec("Gaja", "Barolo", { countryCode: "IT" }),
+      rec("Via al Castello", "Brunello di Montalcino", { countryCode: "IT" }),
+      rec("Castello di Selvole", "Brunello di Montalcino", { countryCode: "IT" }),
+      rec("Gaja", "Brunello di Montalcino", { countryCode: "IT" }),
+      rec("Castello Banfi", "Rosso di Montalcino", { countryCode: "IT" }),
       rec("Castello Banfi", "Brunello di Montalcino", { countryCode: "IT" }),
     ]);
-    expect(out.map((s) => s.hit.producer)).toEqual(["Castello Banfi"]);
-  });
-  it("without a wine name, a producer one letter off is not 'only the producer matches' (Sprint 004C)", () => {
-    const out = suggestRecordsForReading({ ...facts, producer: "Bodegas Montecillo", name: null }, [
-      rec("Bodegas Montecilla", "Reserva"),
-      rec("BODEGAS MONTECILLO", "Gran Reserva"),
+    expect(out.map((s) => `${s.hit.producer} ${s.hit.name}`)).toEqual([
+      "Castello Banfi Brunello di Montalcino",
     ]);
-    expect(out.map((s) => s.hit.producer)).toEqual(["BODEGAS MONTECILLO"]);
-    // with the wine name read, the same slip is still offered, as a similar name for the person to weigh
+    // neither a name nor an appellation: a wine of the producer with a name of its own is not this wine
+    expect(
+      suggestRecordsForReading({ ...facts, name: null }, [rec("Bodegas Muga", "Reserva")]),
+    ).toEqual([]);
+  });
+  it("a slipped letter in the producer is offered as a similar name, to weigh", () => {
     const named = suggestRecordsForReading(
       { ...facts, producer: "Bodegas Montecillo", name: "Reserva" },
       [rec("Bodegas Montecilla", "Reserva")],

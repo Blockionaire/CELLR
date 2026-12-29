@@ -8,7 +8,8 @@ import {
   type WineSummary,
 } from "./cellar";
 import type { AiSharePeriod } from "./ai-share";
-import { MATCH, nameSimilarity, scoreWine, type Confidence, type LabelFacts } from "./scan";
+import { mayBeThisWine, sameMaker } from "./same-wine";
+import type { Confidence, LabelFacts } from "./scan";
 import { toSommelierBottle, type SommelierBottle } from "./sommelier";
 import type { PurchaseKnowledge } from "./wine-knowledge";
 import {
@@ -213,20 +214,16 @@ export function isSameWine(
   return names.includes(norm(wine.name));
 }
 
-/** A name close enough to ask "is it this one?", but not confirmed. */
+/**
+ * A name close enough to ask "is it this one?", but not confirmed: the rule of every suggestion (same-wine.ts), of which
+ * the answer "ask" is a question here as well. Without a wine name on the label, only the wine that is called by its
+ * appellation or after its producer.
+ */
 function looksLikeSameWine(wine: PurchaseWine, item: CellarItem): boolean {
   if (conflict(wine.type, item.type) || conflict(wine.countryCode, item.countryCode)) return false;
-  const summary: WineSummary = {
-    id: item.wineId,
-    producer: item.producer,
-    name: item.wineName,
-    type: item.type,
-    countryCode: item.countryCode,
-    region: item.region,
-  };
-  if (wine.name) return scoreWine(purchaseFacts(wine), summary) >= MATCH.strong;
-  // No wine name on the label: the same estate, of the same colour, may or may not be this wine.
-  return wine.type !== null && nameSimilarity(wine.producer, item.producer) >= 0.9;
+  if (!wine.name && wine.type === null) return false;
+  const { producer, wineName: name, type } = item;
+  return mayBeThisWine(purchaseFacts(wine), { producer, name, type }) !== null;
 }
 
 const byBottles = (a: CellarItem, b: CellarItem) =>
@@ -331,7 +328,7 @@ export function similarity(
   // A different kind of wine (or one not known) is never "similar": the colour has to be established first.
   if (!wine.type || wine.type !== item.type) return null;
   const reasons: SimilarWine["reasons"] = [];
-  if (nameSimilarity(wine.producer, item.producer) >= 0.9)
+  if (sameMaker(wine.producer, item.producer))
     reasons.push({ code: "same_producer", value: item.producer });
   const appellation = traits?.appellation ?? null;
   if (wine.appellation && appellation && norm(wine.appellation) === norm(appellation))
@@ -473,7 +470,7 @@ export function tasteOf(
   judge(
     "producer",
     wine.producer,
-    sameKind.filter((p) => nameSimilarity(p.ref.producer, wine.producer) >= 0.9),
+    sameKind.filter((p) => sameMaker(p.ref.producer, wine.producer)),
     MIN_PRODUCER_WINES,
     "strong",
   );

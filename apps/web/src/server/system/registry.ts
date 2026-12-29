@@ -793,10 +793,10 @@ const components = [
     status: "gated",
     summary: "Bounded match of a reading against own wines + catalogue",
     responsibility:
-      "Matches a vision reading against a bounded candidate set (own wines, label text hits, catalogue search), all read as the person.",
+      "Matches a vision reading against a bounded candidate set (own wines, label text hits, catalogue search), all read as the person. A wine is a candidate only when both its producer and its name are the label's, apart from case, accents, words for a kind of house and one slipped letter (same-wine.ts, the gate of external records and of the app's and website's own comparisons too); an appellation, region or grape is never a producer. Without a producer nothing is looked up.",
     inputs: ["Vision reading"],
     outputs: ["Ranked candidates"],
-    sources: [W + "server/catalog/resolver.ts", D + "wine-resolver.ts"],
+    sources: [W + "server/catalog/resolver.ts", D + "wine-resolver.ts", D + "same-wine.ts"],
     gates: [
       {
         name: "scan_resolver",
@@ -4568,7 +4568,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.188.0",
+  version: "1.189.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

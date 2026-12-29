@@ -177,11 +177,12 @@ test.describe("the wine resolver behind a scan", () => {
     expect(reserve.body.outcome).toBe("found");
     expect(reserve.body.matches.map((x) => x.wine.id)).toEqual([cat.reserve]);
 
-    // ---- a name that is exactly neither: a choice, never an assertion ----
-    const near = await read({ wine_name: `Alpha Reserve Speciale ${m}` });
-    expect(near.body.outcome).not.toBe("found");
-    for (const id of Object.keys(near.body.resolution?.reasons ?? {}))
-      expect(near.body.resolution!.reasons[id]).not.toContain("catalog_identity");
+    // ---- a name that is neither, and the same name of another producer: a new wine, nothing is suggested ----
+    for (const other of [
+      { wine_name: `Alpha Reserve Speciale ${m}` },
+      { producer: `Maison Autre ${m}`, wine_name: `Cuvée Alpha ${m}` },
+    ])
+      expect((await read(other)).body).toMatchObject({ outcome: "new", matches: [] });
 
     // ---- red and white of one name: the colour read decides; without a colour nobody decides ----
     const white = await read({ wine_name: `Cuvée Beta ${m}`, wine_type: "white" });

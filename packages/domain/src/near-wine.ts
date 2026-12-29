@@ -1,7 +1,7 @@
 import { normalizeText, type WineSummary } from "./cellar";
 import type { DraftFields } from "./scan-provenance";
 import { ESTATE_WORDS, MATCH } from "./scan";
-import { resolveWine, type ResolveReason } from "./wine-resolver";
+import { isAsked, resolveWine, type ResolveReason } from "./wine-resolver";
 
 /**
  * A wine's names as they are compared, made once per wine: a cellar of some thousands of wines is looked through at
@@ -89,7 +89,8 @@ export function nearlyOwn(
       region: null, // says nothing here: a name is there
       year: null,
       nonVintage: false,
-      appellation: null,
+      // "Francia" of the appellation Barolo is their "Barolo Francia"
+      appellation: fields.appellation?.trim() || null,
       grapes: [],
       abv: null,
       volumeMl: null,
@@ -97,7 +98,10 @@ export function nearlyOwn(
     },
     mayBeStrong({ producer, name }, own).filter((w) => !known.has(w.id)),
   );
-  return candidates
-    .filter((c) => c.score >= MATCH.strong)
-    .map(({ wine, reasons }) => ({ wine, reasons }));
+  return (
+    candidates
+      // not certain by the score, but it may be their wine under a producer written otherwise: asked all the same
+      .filter((c) => c.score >= MATCH.strong || isAsked(c.reasons))
+      .map(({ wine, reasons }) => ({ wine, reasons }))
+  );
 }
