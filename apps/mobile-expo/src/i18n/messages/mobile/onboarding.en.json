@@ -11,6 +11,14 @@
     "notKept": "{app} doesn't keep this answer yet, so you may be asked again later.",
     "under": "Under 18? Then {app} isn't for you yet. You can sign out below."
   },
+  "list": {
+    "title": "Do you already have a list of your wines?",
+    "body": "If you kept your cellar in the Wijnkelder app, you can bring it over: your bottles, spots, ratings and notes.",
+    "yes": "Yes, in the Wijnkelder app",
+    "no": "No, or not now",
+    "later": "You can always do this later, under Profile.",
+    "next": "First your household. After that, bringing your cellar over opens by itself."
+  },
   "household": {
     "existingTitle": "Your households",
     "existingBody": "You already belong to these. Open one, or start or join another below.",
