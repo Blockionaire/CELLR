@@ -7,6 +7,7 @@ import { createInsightAsks } from "../features/cellar/insight-asks";
 import { createHint, type HintMarker } from "../features/cellar/once-hint";
 import { createRecommendings } from "../features/friends/recommend-store";
 import { Entrances } from "../features/home/tonight-motion";
+import { ListWish } from "../features/onboarding/list-wish";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
 import { createBatchStore } from "../scan/batch";
@@ -155,6 +156,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   const savedCopy = { forgotten: 0, forget: async () => void (savedCopy.forgotten += 1) };
   const unsureWithdrawals = createUnsureWithdrawals();
+  const review = { forgotten: 0, forget: () => void (review.forgotten += 1) };
   const parts: WipeParts = {
     queryClient,
     scans: createScanStore(),
@@ -173,6 +175,8 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
+    listWish: new ListWish(),
+    review,
   };
-  return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
+  return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy, review };
 }
