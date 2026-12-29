@@ -200,7 +200,10 @@ export function createSavedCopies(deps: {
   connection: Connection;
   /** The pictures of a household that is not theirs any more (device/image-cache.ts). */
   clearPictures: () => Promise<void>;
-  /** The label pictures of the bottles, for without internet (device/label-pictures.ts). Left out: none are fetched. */
+  /**
+   * The label pictures of the wines and their bottle pictures of the shared library, for without internet
+   * (device/label-pictures.ts). Left out: none are fetched.
+   */
   labelPictures?: LabelPictures;
   /** The person waits for an answer or is using the camera: nothing is fetched for the copy then. */
   busy?: Busy;

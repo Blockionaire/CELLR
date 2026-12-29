@@ -45,6 +45,11 @@ describe("a batch the phone keeps", () => {
     expect(screen).toContain("if (runtime.scanStart.mayOpen(userId, keptScan.answer))");
     // before the camera runs, a kept one is looked for: a new photo would take its place
     expect(screen).toMatch(/!bulk \? \(\s*keptScan\.answer === null \? \(\s*<Loading/);
+    // that a hard label was looked at is this screen's alone: a scan that is opened again asks again
+    expect(read("scan-review.tsx")).toContain(
+      'useState(() => vintageSource(result) !== "labelCheck")',
+    );
+    expect(read("scan-review.tsx")).toContain("const [labelSeen, setLabelSeen] = useState(false);");
     // what is chosen is the scan's own, so that it is kept with it
     expect(screen).toContain("const { place } = draft;");
     expect(screen).toContain("onPlace={flow.setPlace}");

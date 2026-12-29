@@ -80,10 +80,15 @@ import { createStatsService } from "@/server/stats/service";
 import { createInsightPages } from "@/server/insights/pages";
 import { createInsightsRepository, windowOf } from "@/server/insights/repository";
 import { createInsightsService, toInsightView } from "@/server/insights/service";
-import { profileAfterAdd } from "@/server/insights/auto-profile";
+import {
+  planAutoProfile,
+  runAutoProfile,
+  type AutoProfileDeps,
+  type AutoProfilePlan,
+} from "@/server/insights/auto-profile";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
-  getAutoProfile,
+  autoProfileCanRun,
   getFeatures,
   getScanBeta,
   getRatingWeights,
@@ -124,6 +129,18 @@ import { createWishlistService } from "@/server/wishlist/service";
 export const ACCOUNT_CONTENT_BUDGET_MS = 10_000;
 
 /**
+ * Keeps `work` alive after the response through the platform's `after`, so the function is not frozen before it is
+ * done. Outside a request (where `after` is not available) it simply runs on.
+ */
+function keepAfterResponse(work: Promise<void>): void {
+  try {
+    after(() => work);
+  } catch {
+    void work;
+  }
+}
+
+/**
  * Composition root. Routes and Server Components get services from here, never repositories.
  * Reads use the session. Named server writes take their identity from this verified context.
  */
@@ -131,7 +148,8 @@ export function servicesFor(ctx: RequestContext) {
   const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
   // The one AI provider of this request, bound to its verified person: no call is made for them without a current
   // consent for its purpose, checked fresh before every attempt (server/ai/consent.ts, migration 0082).
-  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId);
+  // A late budget hold is given back after the response, kept alive by the platform (server/ai/budget.ts).
+  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId, keepAfterResponse);
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);
@@ -309,6 +327,20 @@ export function servicesFor(ctx: RequestContext) {
       recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
   });
   const arrivals = createArrivalsRepository(ctx.db, ctx.userId);
+  const autoProfileDeps = (): AutoProfileDeps => ({
+    enabled: autoProfileCanRun(),
+    householdOf: arrivals.householdOf,
+    isActive: async (householdId) => (await household()).id === householdId,
+    bottlesOf: arrivals.bottlesOf,
+    // the same check a tap makes before anything is claimed or spent (insights/service.ts)
+    consented: async () => (llm?.mayUse ? await llm.mayUse("wine_insight") : false),
+    firstsSince: arrivals.firstsSince,
+    reuse: async (vintageId, householdId) =>
+      (await insights.reuse(vintageId, { householdId })).insight !== null,
+    generate: async (vintageId, householdId, deadline) => {
+      await insights.generate(vintageId, { automatic: true, householdId, deadline });
+    },
+  });
   return {
     avatars,
     library,
@@ -318,23 +350,12 @@ export function servicesFor(ctx: RequestContext) {
      * consent, claim and limit as a tap and a budget hold that must succeed. Called after the add answered; never
      * throws.
      */
-    profileAfterAdd: (added: Parameters<typeof profileAfterAdd>[1], startedAt: number) =>
-      profileAfterAdd(
-        {
-          enabled: getAutoProfile(),
-          householdOf: arrivals.householdOf,
-          isActive: async (householdId) => (await household()).id === householdId,
-          bottlesOf: arrivals.bottlesOf,
-          firstsSince: arrivals.firstsSince,
-          reuse: async (vintageId, householdId) =>
-            (await insights.reuse(vintageId, { householdId })).insight !== null,
-          generate: async (vintageId, householdId, deadline) => {
-            await insights.generate(vintageId, { automatic: true, householdId, deadline });
-          },
-        },
-        added,
-        startedAt,
-      ),
+    planAutoProfile: (added: Parameters<typeof planAutoProfile>[1], startedAt: number) =>
+      planAutoProfile(autoProfileDeps(), added, startedAt),
+    runAutoProfile: (
+      added: Parameters<typeof runAutoProfile>[1],
+      plan: Extract<AutoProfilePlan, { start: true }>,
+    ) => runAutoProfile(autoProfileDeps(), added, plan),
     /** Home's one bottle-photo invitation, in the household Home shows; none when anything is missing. */
     bottlePhotoInvite: async () => {
       try {

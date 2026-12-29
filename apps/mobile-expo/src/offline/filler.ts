@@ -44,22 +44,46 @@ export const NOT_AGAIN_MS = 60 * MINUTE_MS;
 /** A page is about this large while there is none to measure. */
 const PAGE_BYTES = 5_000;
 
-/** Label pictures: small ones, on Wi-Fi only, after the pages (device/label-pictures.ts). */
+/**
+ * Pictures of the wines, on Wi-Fi only, after the pages (device/label-pictures.ts): first the small label pictures, then
+ * the bottle pictures of the shared library. This is the most of both together.
+ */
 export const PICTURES_MAX_BYTES = 60 * 1024 * 1024;
 /** iOS's picture cache drops one a week after it was put there: then it is put there again, from the phone itself. */
 export const PICTURE_RENEW_MS = 4 * DAY_MS;
 export const PICTURE_PAUSE_MS = 150;
 
+/**
+ * A label photo of the household (its small one), or the finished bottle picture CELLR's shared library has of the wine.
+ * A bottle picture that is only the household's own is never one: the server asks for that not to be stored.
+ */
+export interface PictureRef {
+  kind: "label" | "bottle";
+  id: string;
+}
+
 export interface LabelPictures {
   /** The one on this phone, or null. */
-  find(imageId: string): Promise<{ bytes: number; at: number } | null>;
+  find(picture: PictureRef): Promise<{ bytes: number; at: number } | null>;
   /** Fetches it to a file of its own; nothing is in the picture cache yet. */
-  download(imageId: string, signal: AbortSignal): Promise<void>;
+  download(picture: PictureRef, signal: AbortSignal): Promise<void>;
   /** Puts what was downloaded in the picture cache, and says how large it is. */
-  store(imageId: string): Promise<number>;
+  store(picture: PictureRef): Promise<number>;
   /** Puts the one that is there in again, so that it counts as new. */
-  renew(imageId: string): Promise<void>;
+  renew(picture: PictureRef): Promise<void>;
 }
+
+const nameOf = ({ kind, id }: PictureRef) => `${kind}:${id}`;
+/** The pictures of a list, each once: every label first, they are small. */
+const picturesOf = (items: readonly CellarItem[]): PictureRef[] => {
+  const labels = items.flatMap(({ image }) =>
+    image ? [{ kind: "label" as const, id: image.id }] : [],
+  );
+  const bottles = items.flatMap(({ art }) =>
+    art?.shared === true ? [{ kind: "bottle" as const, id: art.id }] : [],
+  );
+  return [...new Map([...labels, ...bottles].map((one) => [nameOf(one), one])).values()];
+};
 
 /** What is there and what is known, of one session in one household. */
 export interface FillView {
@@ -166,7 +190,7 @@ export function createFiller(deps: {
   let visit: object | null = null;
   /** By wine: when it was last asked for. */
   const asked = new Map<string, number>();
-  /** The label pictures looked at in this session, and how large they are together. */
+  /** The pictures looked at in this session (`nameOf`), and how large they are together. */
   const looked = new Set<string>();
   let pictureBytes = 0;
 
@@ -254,40 +278,39 @@ export function createFiller(deps: {
       if (slow) restUntil = now() + MINUTE_MS;
     });
 
-  /** The label pictures that were not looked at yet; none when they take as much as they may. */
-  const picturesLeft = (view: FillView): string[] =>
+  /** The pictures that were not looked at yet; none when they take as much as they may. */
+  const picturesLeft = (view: FillView): PictureRef[] =>
     !pictures || !wifi() || pictureBytes >= PICTURES_MAX_BYTES
       ? []
-      : view.list.cellar.data.items.flatMap(({ image }: CellarItem) =>
-          image !== null && !looked.has(image.id) ? [image.id] : [],
-        );
+      : picturesOf(view.list.cellar.data.items).filter((one) => !looked.has(nameOf(one)));
   /** Until one had to be fetched or put there again: those that are there cost nothing. */
-  const nextPicture = (view: FillView, ids: string[], of: LabelPictures) =>
+  const nextPicture = (view: FillView, left: PictureRef[], of: LabelPictures) =>
     giveWay(async (signal) => {
-      let id: string | undefined;
+      let next: PictureRef | undefined;
       let there: Awaited<ReturnType<LabelPictures["find"]>> = null;
-      for (const one of ids) {
+      for (const one of left) {
         there = await of.find(one);
         if (signal.aborted) return;
-        id = one;
+        next = one;
         if (!there || now() - there.at > PICTURE_RENEW_MS) break;
-        looked.add(one);
+        looked.add(nameOf(one));
         pictureBytes += there.bytes;
-        id = undefined;
+        next = undefined;
         if (pictureBytes >= PICTURES_MAX_BYTES) break;
       }
-      if (id === undefined) return;
+      if (next === undefined) return;
+      const picture = next;
       let bytes = there?.bytes ?? 0;
       if (!there) {
-        await of.download(id, signal).catch((error: unknown) => {
+        await of.download(picture, signal).catch((error: unknown) => {
           // this one cannot be had now: the next start asks again, and the others are not kept waiting for it
-          looked.add(id!);
+          looked.add(nameOf(picture));
           throw error;
         });
         if (signal.aborted) return;
-        bytes = (await write(view, () => of.store(id!))) ?? 0;
-      } else await write(view, () => of.renew(id!));
-      looked.add(id);
+        bytes = (await write(view, () => of.store(picture))) ?? 0;
+      } else await write(view, () => of.renew(picture));
+      looked.add(nameOf(picture));
       pictureBytes += bytes;
       failures = 0;
     });
@@ -301,16 +324,16 @@ export function createFiller(deps: {
       visit = view.visit;
     }
     const { ids } = unknown ? { ids: [] } : choose(view, { wifi: wifi(), now: now(), asked });
-    const labels = ids.length > 0 ? [] : picturesLeft(view);
-    if (ids.length === 0 && labels.length === 0) return;
+    const left = ids.length > 0 ? [] : picturesLeft(view);
+    if (ids.length === 0 && left.length === 0) return;
     const rest = Math.max(restUntil, toldUntil) - now();
     if (rest > 0) return plan(rest);
     // no timer: a batch of labels can stay open for an hour
     held = busy.now();
     if (held) return;
-    if (labels.length > 0 && pictures) await nextPicture(view, labels, pictures);
+    if (left.length > 0 && pictures) await nextPicture(view, left, pictures);
     else await pages(view, ids.slice(0, wifi() ? WINES_AT_ONCE.wifi : WINES_AT_ONCE.mobile));
-    if (!timer) plan(labels.length > 0 ? PICTURE_PAUSE_MS : PAUSE_MS);
+    if (!timer) plan(left.length > 0 ? PICTURE_PAUSE_MS : PAUSE_MS);
   };
 
   busy.subscribe(() => {

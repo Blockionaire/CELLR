@@ -48,7 +48,7 @@ import { reviewDevice } from "./device/review-device";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { awakeWhileBusy } from "./scan/batch-awake";
-import { createBatchKeep, keptBatchKey, keptScanKey } from "./scan/batch-keep";
+import { createBatchKeep, keptBatchKey, keptScanKey, replacedScanKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
 import { createBatchStart, type BatchStart } from "./scan/batch-start";
 import {
@@ -165,6 +165,7 @@ export function createRuntime(config: AppConfig): Runtime {
       files: batchFiles(config.environment, ONE_SCAN_FOLDER),
       cipher: copyCipher,
     }),
+    { storage: keychainStorage, key: replacedScanKey(config.environment) },
   );
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
   const swipeHint = createHint(swipeHintMarkerFile);

@@ -167,6 +167,7 @@
     "clashPhoto": "{where} is planned for photo {n}. Choose another spot.",
     "gone": "{place} no longer exists. Choose another place, or no place.",
     "spotGone": "{where} no longer exists. Choose another spot, or no place.",
+    "lost": "No longer exists",
     "change": "Change place",
     "changeHint": "Choose another place or spot for this bottle, or no place",
     "close": "Close",

@@ -79,7 +79,19 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
 
 describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
   it("is off unless the switch says exactly on, and `all` never turns it on", async () => {
-    for (const value of [undefined, "", "off", "true", "1", "ON", "yes"]) {
+    for (const value of [
+      undefined,
+      "",
+      "off",
+      "true",
+      "1",
+      "ON",
+      "yes",
+      " on",
+      "on ",
+      " on ",
+      "on\n",
+    ]) {
       vi.stubEnv("CELLR_AUTO_PROFILE", value);
       const { getAutoProfile } = await load();
       expect(getAutoProfile(), String(value)).toBe(false);
@@ -87,8 +99,55 @@ describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
     vi.stubEnv("CELLR_AUTO_PROFILE", undefined);
     vi.stubEnv("CELLR_FEATURES", "all");
     expect((await load()).getAutoProfile()).toBe(false);
-    vi.stubEnv("CELLR_AUTO_PROFILE", " on ");
+    vi.stubEnv("CELLR_AUTO_PROFILE", "on");
     expect((await load()).getAutoProfile()).toBe(true);
+  });
+});
+
+describe("autoProfileCanRun: the switch, the AI key and both budgets", () => {
+  const all = {
+    CELLR_AUTO_PROFILE: "on",
+    OPENAI_API_KEY: "test-key",
+    AI_BUDGET_PERSON_DAILY_USD: "1",
+    AI_BUDGET_DAILY_USD: "10",
+  };
+  const set = (over: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries({ ...all, ...over })) vi.stubEnv(name, value);
+  };
+
+  it("runs only with all of them; monthly amounts count as well", async () => {
+    set({});
+    expect((await load()).autoProfileCanRun()).toBe(true);
+    set({
+      AI_BUDGET_PERSON_DAILY_USD: undefined,
+      AI_BUDGET_PERSON_MONTHLY_USD: "20",
+      AI_BUDGET_DAILY_USD: undefined,
+      AI_BUDGET_MONTHLY_USD: "100",
+    });
+    expect((await load()).autoProfileCanRun()).toBe(true);
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it("any one missing: it does not run, and says once which names (never a value)", async () => {
+    for (const over of [
+      { CELLR_AUTO_PROFILE: " on " },
+      { OPENAI_API_KEY: undefined },
+      { AI_BUDGET_PERSON_DAILY_USD: undefined },
+      { AI_BUDGET_DAILY_USD: undefined },
+    ]) {
+      logWarn.mockReset();
+      set(over);
+      const env = await load();
+      expect(env.autoProfileCanRun(), JSON.stringify(over)).toBe(false);
+      env.autoProfileCanRun();
+      const said = logWarn.mock.calls;
+      if (over.CELLR_AUTO_PROFILE !== undefined) expect(said).toEqual([]);
+      else {
+        expect(said).toHaveLength(1);
+        expect(said[0]![0]).toBe("auto_profile_cannot_run");
+        expect(JSON.stringify(said[0])).not.toContain("test-key");
+      }
+    }
   });
 });
 

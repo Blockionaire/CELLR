@@ -46,7 +46,8 @@
     "goneTitle": "Your unfinished scan",
     "gone": {
       "old": "The scan you did not finish was too old and has been deleted from this iPhone. If you had already tapped Add, check your cellar.",
-      "unreadable": "There was an unfinished scan on this iPhone that can't be opened any more, so it has been deleted. If you had already tapped Add, check your cellar."
+      "unreadable": "There was an unfinished scan on this iPhone that can't be opened any more, so it has been deleted. If you had already tapped Add, check your cellar.",
+      "replaced": "The scan you did not finish in this household made room for a new one in another household. You had already tapped Add for it, so the bottle may be in your cellar: look there before you add it again."
     },
     "interrupted": "{app} was closed before the label was read. Your photo is still here.",
     "asking": "Checking whether the bottle was already added…"

@@ -143,6 +143,8 @@ export interface BatchKeep {
    * or cleared first, and its person is told first (`told`) of one that is not. Neither is ever written over.
    */
   begin(owner: CopyOwner, startedAt: number, head: KeptHead): Promise<KeptBatch | null>;
+  /** The household of what is kept for this person; null when nothing is, or it cannot be told. Changes nothing. */
+  householdOf(userId: string): Promise<string | null>;
   /** This person has been told that their batch is gone: the note of it goes. */
   told(userId: string): Promise<void>;
   /** The key, or the note, then every file. Rejects when anything may still be there. */
@@ -153,6 +155,9 @@ export interface BatchKeep {
 export const keptBatchKey = (environment: string): string => `cellr.batch.${environment}`;
 /** The one scan that is not saved (scan/kept-scan.ts). */
 export const keptScanKey = (environment: string): string => `cellr.scan.${environment}`;
+/** That one made room for a newer scan although it may have been saved (scan/kept-scan.ts). */
+export const replacedScanKey = (environment: string): string =>
+  `cellr.scan.${environment}.replaced`;
 
 const HEAD = "batch";
 const RECORD = ".photo";
@@ -428,6 +433,13 @@ export function createBatchKeep(deps: {
         return { status: "kept", startedAt: found.item.startedAt, head: found.head };
       }),
 
+    householdOf: (userId) =>
+      inOrder(async () => {
+        const label = labelOf(await storage.getItem(name));
+        return label?.userId === userId && typeof label.householdId === "string"
+          ? label.householdId
+          : null;
+      }),
     open(owner) {
       const asked = clears;
       return inOrder(async () => {

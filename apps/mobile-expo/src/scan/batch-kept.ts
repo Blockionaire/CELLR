@@ -55,7 +55,8 @@ export const isKept = (uri: string): boolean => uri.startsWith(KEPT);
 export type KeptAnswer =
   | { status: "none" }
   | { status: "newer" }
-  | { status: "gone"; why: Gone }
+  /** `replaced`: only of one scan (scan/kept-scan.ts). */
+  | { status: "gone"; why: Gone | "replaced" }
   /** Of another household than the active one. Null: a newer app made it. */
   | { status: "household"; photos: number | null; bottles: number | null }
   /** `startedAt`: when it was begun, which tells it from any other. */
@@ -370,6 +371,7 @@ export function createKeptBatches(deps: {
       read: lost ? "lost" : waits && !photo ? "failed" : unsent ? "waiting" : item.read,
       // the request may have left a moment before the app was closed: the second look is counted from now
       lostAt: lost ? running() : null,
+      ...(item.mayHaveSaved && { addLostAt: running() }), // the same for an add
     };
   };
   const stopOf = (head: KeptHead, items: readonly BatchItem[]): BatchStop | null => {

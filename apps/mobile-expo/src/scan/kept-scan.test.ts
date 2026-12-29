@@ -7,10 +7,11 @@ import { fakeCellr, type FakeHousehold } from "../test/fake-cellr";
 import { nodeCipher } from "../test/fake-copy";
 import { contentOf, deferred, fakeFiles, settle } from "../test/fakes";
 import { wholeFiles } from "./batch-disk";
-import { createBatchKeep, KEEP_MS, keptScanKey } from "./batch-keep";
+import { createBatchKeep, KEEP_MS, keptScanKey, replacedScanKey } from "./batch-keep";
 import { createScanFlow, type ScanAdd } from "./flow";
 import { createKeptScans, oneScanKeep } from "./kept-scan";
 import { createPhotoFileRegistry } from "./photo-files";
+import { reviewOf, vintageSource } from "./review";
 import { createScanStore } from "./store";
 
 /**
@@ -20,6 +21,7 @@ import { createScanStore } from "./store";
  */
 
 const KEY = keptScanKey("staging");
+const REPLACED = replacedScanKey("staging");
 const T = 1_800_000_000_000;
 const WINE: WineSummary = {
   id: "wine-fictif",
@@ -104,6 +106,14 @@ function world() {
         cipher: nodeCipher,
         now: () => clock.now,
       }),
+      {
+        key: REPLACED,
+        storage: {
+          getItem: guard(storage.getItem),
+          setItem: guard(storage.setItem),
+          deleteItem: guard(storage.deleteItem),
+        },
+      },
     );
     // the working files of the app before are swept at its start
     const disk = fakeFiles();
@@ -350,6 +360,40 @@ describe("closed after the reading", () => {
     expect(app.store.get()?.key).toBe("00000000-0000-4000-8000-000000000002");
   });
 
+  it("a producer that was no maker is still asked for, and a label that was hard to read asks again", async () => {
+    const w = world();
+    const read = w.home.scan("image");
+    w.home.scan = () => ({
+      ...read,
+      outcome: "new",
+      matches: [],
+      facts: {
+        ...read.facts!,
+        producer: "Riesling",
+        confidence: { producer: "low", name: "high", year: "low" },
+      },
+    });
+    const first = w.start();
+    await first.flow.start("user-a", "camera");
+    const was = first.store.get()!;
+    expect(was.fields.producer).toBe("");
+    expect(was.choice).toBeNull();
+    await first.close();
+
+    const app = w.start();
+    await app.flow.open();
+    const draft = app.store.get()!;
+    expect(draft).toMatchObject({ fields: was.fields, choice: null, editingNew: true });
+    // what the check list goes by is worked out from the reading, so all of it asks again
+    expect(reviewOf(draft.result!)).toMatchObject({
+      hardToRead: true,
+      producerDoubt: { value: "Riesling", what: "grape" },
+    });
+    expect(vintageSource(draft.result!)).toBe("labelCheck");
+    await app.flow.save(ADD); // nothing to save yet
+    expect(w.posts("/bottles")).toHaveLength(0);
+  });
+
   it("two taps on Go on open it once", async () => {
     const w = world();
     await filledInAndClosed(w);
@@ -540,6 +584,66 @@ describe("whose it is", () => {
     expect((await next.flow.kept()).status).toBe("kept");
     w.at.household = w.home;
     expect((await next.flow.kept()).status).toBe("household");
+  });
+
+  /** A save in A whose answer was lost, and then a scan in the other household. */
+  async function replacedWhileUnsure(w: World) {
+    const first = w.start(answerLost(w, "/bottles"));
+    await first.flow.start("user-a", "camera");
+    void first.flow.save(ADD);
+    await vi.waitFor(() => expect(w.posts("/bottles")).toHaveLength(1));
+    first.kill();
+    w.at.household = w.other;
+    w.server.member("user-a", w.other, "access-user-a");
+    const app = w.start();
+    await app.flow.start("user-a", "camera");
+    await app.kept.written();
+    return app;
+  }
+
+  it("one that may have been saved makes room only with a note, said once in its own household", async () => {
+    const w = world();
+    const app = await replacedWhileUnsure(w);
+    await app.flow.discard();
+    // not said where it does not belong
+    expect(await app.flow.kept()).toEqual({ status: "none" });
+    w.at.household = w.home;
+    const next = w.start();
+    expect(await next.flow.kept()).toEqual({ status: "gone", why: "replaced" });
+    // until it was read: also at the next start
+    expect(await w.start().flow.kept()).toEqual({ status: "gone", why: "replaced" });
+    await next.flow.told();
+    expect(await next.flow.kept()).toEqual({ status: "none" });
+    expect(w.phone.empty).toBe(true);
+  });
+
+  it("the new one is kept all the same, and both are said, one after the other", async () => {
+    const w = world();
+    const app = await replacedWhileUnsure(w);
+    await app.close();
+    const next = w.start();
+    expect((await next.flow.kept()).status).toBe("kept");
+    w.at.household = w.home;
+    expect(await next.flow.kept()).toEqual({ status: "gone", why: "replaced" });
+    await next.flow.told();
+    expect((await next.flow.kept()).status).toBe("household");
+  });
+
+  it("the note goes with everything else: a wipe, another person, a household that was left", async () => {
+    for (const how of ["wipe", "person", "left"] as const) {
+      const w = world();
+      const app = await replacedWhileUnsure(w);
+      await app.flow.discard();
+      expect(w.phone.items.has(REPLACED)).toBe(true);
+      if (how === "wipe") await app.keep.wipe();
+      if (how === "left") await app.flow.householdGone(w.home.id);
+      if (how === "person") {
+        w.at.user = "user-b";
+        w.at.household = w.theirs;
+        expect(await app.flow.kept()).toEqual({ status: "none" });
+      }
+      expect(w.phone.items.has(REPLACED), how).toBe(false);
+    }
   });
 
   it("goes when that household was left or deleted, and only then", async () => {

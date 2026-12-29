@@ -175,7 +175,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
-    keptScan: { clear: async () => undefined },
+    keptScan: { wipe: async () => undefined },
     listWish: new ListWish(),
     review,
   };

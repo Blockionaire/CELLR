@@ -200,8 +200,13 @@ The differences:
 - **It goes** when it is saved, put on the wishlist, or thrown away; closing the scanner throws it away as it always did,
   unless a save may have gone through or the wine was filled in by hand.
 - **Another household is active:** nothing is said of it there. It waits, and is offered again in its own household. A new
-  scan in the other one takes its place. Leaving or deleting its household in the app deletes it, without a warning of its
+  scan in the other one takes its place. When a save of it had been tried, so that its bottle may be in the cellar, that is
+  noted first (a Keychain item of its own: the person's id and the household's) and said once, back in its own household.
+  When the note cannot be written, the scan stays and the new one is not kept yet. Leaving or deleting its household in the app deletes it, without a warning of its
   own: it is one bottle that was not in the cellar.
+- **What the review checks is asked again.** That a label or a vintage that was hard to read was looked at is not kept: the
+  check list is worked out from the reading and the form, so after a restart those lines ask again. A producer that was left
+  empty, because what was read is a grape, is still empty, and the wine cannot be saved without one.
 - **It is never in the way.** Without room on the phone, or with a newer version's scan there, the new scan works and is
   only not kept; no line says so.
 - Its working files stay in the temporary folder while it is open, as the photo is on the screen.

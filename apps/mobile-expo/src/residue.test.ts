@@ -112,7 +112,7 @@ import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createConnection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
-import { createBatchKeep, keptBatchKey, keptScanKey } from "./scan/batch-keep";
+import { createBatchKeep, keptBatchKey, keptScanKey, replacedScanKey } from "./scan/batch-keep";
 import { createKeptScans, oneScanKeep } from "./scan/kept-scan";
 import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
@@ -224,6 +224,7 @@ function launch(
       files: disk.scan.batchFiles,
       cipher: nodeCipher,
     }),
+    { storage: keychain, key: replacedScanKey("local") },
   );
   const session = createSessionManager({
     store,
@@ -741,6 +742,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     app.scans.start({ ...app.scans.get()!, householdId: "household-a", saved: null });
     await ofA.written();
     expect(keychain.items.has(keptScanKey("local"))).toBe(true);
+    keychain.items.set(replacedScanKey("local"), '{"userId":"user-a","households":["other"]}');
     expect(app.disk.scan.files.size).toBeGreaterThan(1);
     await app.signOut();
     await ofA.written();

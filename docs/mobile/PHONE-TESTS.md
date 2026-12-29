@@ -65,6 +65,9 @@ the link in Notes and tap it. In Expo Go it is
 | The same, but sign out and sign in as someone else                | They are asked nothing                                                                                 |
 | Close the app halfway, and tap **Throw away** at the next start   | It asks once more; after that nothing comes back, also not at the start after                          |
 
+With two households: tap **Add** without a connection, close the app, switch household on the website and scan a label there.
+Back in the first household the app says once that the bottle may be in the cellar already.
+
 ## 6. Several bottles in a row
 
 | Do                                                     | Should happen                                      |

@@ -10,6 +10,7 @@ import {
   extrasInputOf,
   formatVintage,
   hasExtrasDraft,
+  latestVintage,
   MAX_BOTTLES_PER_ADD,
   parseMoneyToCents,
   placeLine,
@@ -227,7 +228,7 @@ export function BottleDetails({
   const recentYears = Array.from({ length: 6 }, (_, i) => thisYear - 1 - i);
   const year: number | null | undefined = nv
     ? null
-    : /^\d{4}$/.test(yearText) && Number(yearText) >= 1800 && Number(yearText) <= 2100
+    : /^\d{4}$/.test(yearText) && Number(yearText) >= 1800 && Number(yearText) <= latestVintage()
       ? Number(yearText)
       : undefined;
   // the caller passes a stable setter (a state's): it hears each change of the vintage once

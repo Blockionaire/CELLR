@@ -266,7 +266,7 @@ messages); what only the app says is in `mobile/places.*.json`.
   gets smaller or goes leaves its shelves, with the bottles on them, to the other zone; nothing is moved, and each zone says
   how many bottles it has. Fewer shelves or a smaller fridge names the bottles in the way and turns saving off. Zones split
   the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
-  for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
+  for a fridge with zones, also for zones this version cannot read, which points to the website (`shelvesHeldBy`). Another type or size is asked about first. Changed by somebody else meanwhile (409,
   `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
   the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said; and for zones in a shape
   this version cannot read (`zonesUnread`): they are never shown, or saved, as none. A smaller number of shelves and back again
@@ -328,7 +328,8 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Not used**: Shared Racks, the website's Rack Builder screens and every other Smart Cellar write
   (`/smart-cellar/*`), gated server features. Used where it is open (`src/api/smart-places.ts`):
   - `GET /smart-cellar/storage`, so that a wine cooler built on the website (single, dual-zone, undercounter) is
-    drawn as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its
+    drawn as one in Racks and 3D, with its zones; in 3D the display in the head and in the bar between two zones says
+    what the zone below it is set to (`displayText`), never a reading, and stays dark when that is not known; a 404 or 403 there means "not known", and the place is drawn as its
     kind;
   - `GET /smart-cellar` and `PUT /smart-cellar/storage/:id/layout`, when a new place is made as the builder's classic
     rack or one of its three coolers (`features/places/place-design.ts`): the place (`POST /storage`), then its
@@ -399,7 +400,7 @@ messages); what only the app says is in `mobile/places.*.json`.
   again after it was closed; so is a merge whose answer was lost (`useMerging`). When it was the last bottle and none was opened, the
   page has nothing left to show, so closing the sheet goes back to the cellar.
 - **One bottle's vintage** (`vintage-sheet.tsx`, `PATCH /bottles/:id` with `setYear`) is a sheet of its own too: that
-  bottle moves to that year of the same wine, whose page comes in this one's place. The year may be next year's at
+  bottle moves to that year of the same wine, whose page comes in this one's place. The year may be this year's at
   most, as on the web. Sent again it is the same year, and the server names the vintage each time, so a try after a
   lost answer ends on the right page; the choice of bottle is held until then.
 - **Purchase is a sheet of its own**, not a part of Edit as on the web: a catalogue wine has no Edit in the app, but
@@ -595,6 +596,16 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   (`suggestedType` in `packages/domain/src/wine-type-hint.ts`: "Chardonnay" is white) starts as that kind, marked
   "suggested from the grape". The owner's test bottle came back without "white" and could not be added; now it starts
   as white.
+- **What was checked, and what to look at** (`features/add/check-list.tsx`, over `check-list.ts` and `field-checks.ts` in
+  `packages/domain`: one rule set, for a scan, by hand and in a batch). Above the wine stands a short list: label read,
+  producer, kind, country and region, grapes, vintage, already in your cellar. A tick stands only for a check that was
+  done with what is in the form and fitted; what we do not know says so and is not ticked. It is worked out on the
+  phone, so nothing is waited for and it works offline. A line that asks for a look leads to its field, where one tap
+  puts it right (a producer that is a grape, a place or a kind of wine; a kind the appellation or the grape does not go
+  with; a slip in a grape's name; a country and region that do not belong together). All of it may be left as it is:
+  only a vintage that is still to come cannot be saved, and the server refuses it too. A vintage that was hard to read
+  asks "Is it 2019?" until it is confirmed or changed. A grape or a kind of wine that was read as the producer is not
+  filled in: the form asks who made the wine, and "It is the producer's name" puts it back.
 - **Suggestions of an external source, after a scan** (`features/add/record-suggestions.tsx`, the web's
   `RecordSuggestions`; rules in `packages/domain/src/record-fill.ts` and `scan/review.ts`). Under a new wine only, in the
   single scan and in a batch: the server's `resolution.records`, at most three, as buttons, with the source credited. A
@@ -723,8 +734,9 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The same wine twice.** A later photo of the same wine and vintage offers **Count with photo N**; the batch never
   counts by itself. A counted photo follows the other's wine and year (a correction there applies to both) and can be
   counted separately again; leaving the first out gives it back as its own row.
-- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card always
-  says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
+- **Confirming.** A photo read with confidence is **Ready**, unless something in it asks for a look (`checksOf`, the
+  same field checks as above: the card says what); any other is **Needs checking**. What was worked out (kind, grape,
+  region, country) and a grape that will not be saved stand on every card. A card that needs checking always says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
   among the household's wines only when the label does not contradict it ("1 other wine could also be it"; a label
   without a name of its own is named by its appellation, as the server's match names it); else the
   label as read, as a new wine, with **Is it one of these?** as the second choice when the household has wines like
@@ -756,10 +768,15 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   doesn't exist in this place.") is not "taken": nothing more is sent there (`placeGone`, `placesLeft`), also when the
   places cannot be read again. The card says the place, or that spot of it, no longer exists, and the photo waits,
   with everything read and filled in, until another place or no place is chosen; a photo the app itself had proposed
-  that place for shows its new proposal first and goes with the next press. The server can say this of a key that did
-  add its bottles (the place was emptied and deleted since), so for a photo that may have been added it is asked about
-  the key (`POST /bottles/lookup`): it shows as added, or its place can be changed. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
-  server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
+  that place for shows its new proposal first and goes with the next press. That holds for every photo: one that would
+  go to another place than the screen showed at the press (the places read again after an add say so) waits for the
+  next. A spot that is gone is remembered for the read of the places that still showed it, a deleted place for good;
+  neither is offered in a picker. The server looks the key up first, and checks the place before it answers the repeat
+  of an add: so it can say this of a key that did add its bottles (the place was emptied and deleted since). A photo
+  that may have been added is therefore asked about by its key (`POST /bottles/lookup`): it shows as added, or its place
+  can be changed, but not before the try whose answer was lost can no longer be running (`ADDING_AT_MOST_MS`). Every
+  other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the server looks the key
+  up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
   its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
   ready for **Try again** with the same body and key. A refusal a retry would only meet again (another 404 or 422, a 409 but
   "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
@@ -997,7 +1014,7 @@ My ratings; the taste profile leads to the ratings and back.
 - **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
   is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
   through the months. A finger that slides over it, or taps it, reads a month: its amount stands above the line and
-  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing. Columns become rows at large
+  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing, and breaks the line: no zero and no line across, a dot for a month alone between two such months, and a line of text that says what the gap is. Columns become rows at large
   text sizes. Nothing else animates.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
@@ -1729,7 +1746,7 @@ Not run yet.
 3. **The value over time** (Insights, with values known in at least two months): slide over the line. The month and
    the amount above it follow, the digits rolling, one light tick for each month, a line under the finger. Let go: the
    month stays. Tap another place: that month. A month in which no
-   bottle had a known value says "No value known", not "€ 0". Start on the chart and go up or down: the page scrolls.
+   bottle had a known value says "No value known", not "€ 0", and the line stops there and goes on after it. Start on the chart and go up or down: the page scrolls.
 4. **Reduce Motion:** the bottle stands still and the amount changes at once. **VoiceOver:** the bottle does nothing;
    the chart is one element, swipe up or down for the next month.
 

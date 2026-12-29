@@ -46,7 +46,8 @@
     "goneTitle": "Je scan die niet af was",
     "gone": {
       "old": "De scan die je niet afmaakte was te oud en is van deze iPhone verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
-      "unreadable": "Er stond een scan op deze iPhone die niet af was en niet meer te openen is. Hij is verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder."
+      "unreadable": "Er stond een scan op deze iPhone die niet af was en niet meer te openen is. Hij is verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
+      "replaced": "De scan die je in dit huishouden niet afmaakte, maakte plaats voor een nieuwe in een ander huishouden. Je had al op Toevoegen getikt, dus de fles kan in je kelder staan: kijk daar voordat je hem opnieuw toevoegt."
     },
     "interrupted": "{app} werd gesloten voordat het etiket was gelezen. Je foto is er nog.",
     "asking": "Kijken of de fles al was toegevoegd…"

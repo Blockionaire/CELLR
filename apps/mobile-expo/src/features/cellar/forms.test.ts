@@ -1,4 +1,4 @@
-import { MAX_NOTE_LENGTH, RED_GRAPES, TOO_MANY_GRAPES } from "@cellr/domain";
+import { latestVintage, MAX_NOTE_LENGTH, RED_GRAPES, TOO_MANY_GRAPES } from "@cellr/domain";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -106,12 +106,19 @@ describe("Edit the wine", () => {
 });
 
 describe("The vintage of one bottle", () => {
-  it("is a year up to next year, or non-vintage", () => {
-    expect(correctedYear("2019", false, 2026)).toBe(2019);
-    expect(correctedYear("2027", false, 2026)).toBe(2027);
-    expect(correctedYear("", true, 2026)).toBeNull();
-    for (const text of ["", "19", "2028", "1799", "20199", "2O19"])
-      expect(correctedYear(text, false, 2026), text).toBeUndefined();
+  it("is a year that is there already, or non-vintage", () => {
+    const last = latestVintage();
+    expect(correctedYear("2019", false)).toBe(2019);
+    expect(correctedYear(String(last), false)).toBe(last);
+    expect(correctedYear("", true)).toBeNull();
+    for (const text of ["", "19", String(last + 1), "1799", "20199", "2O19"])
+      expect(correctedYear(text, false), text).toBeUndefined();
+  });
+
+  it("does not judge the year a bottle has already", () => {
+    const next = latestVintage() + 1;
+    expect(correctedYear(String(next), false, next)).toBe(next);
+    expect(correctedYear(String(next + 1), false, next)).toBeUndefined();
   });
 });
 

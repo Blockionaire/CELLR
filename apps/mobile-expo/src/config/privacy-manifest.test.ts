@@ -257,6 +257,7 @@ const SENDS: Record<string, string[]> = {
   safety: ["CustomerSupport"],
   scan: ["PhotosorVideos", "ProductInteraction"],
   "scan-sessions": ["OtherUserContent"],
+  "server-profiles": [], // talks to no server: remembers in memory which adds the server profiles itself
   "smart-places": ["OtherUserContent"], // a new place's design: its shelves, zones and set temperatures
   stats: [],
   taste: ["OtherUserContent"],

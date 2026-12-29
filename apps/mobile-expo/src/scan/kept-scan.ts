@@ -1,6 +1,7 @@
+import type { SecureStorage } from "../auth/token-store";
 import { newItem, type Batch, type BatchItem } from "./batch-item";
 import type { BatchKeep, Gone } from "./batch-keep";
-import { createKeptBatches, type Someone } from "./batch-kept";
+import { createKeptBatches, type KeptAnswer, type Someone } from "./batch-kept";
 import type { ScanDraft, ScanStore } from "./store";
 
 /**
@@ -16,11 +17,13 @@ import type { ScanDraft, ScanStore } from "./store";
  *   filling the wine in costs nothing.
  * - NO SECOND ADD: a save that was tried keeps its key and what it sent. It is asked about by its key first
  *   (scan/flow.ts, `unasked`).
- * - ANOTHER HOUSEHOLD active: never shown there. It waits for its own household; a new scan takes its place.
+ * - ANOTHER HOUSEHOLD active: never shown there. It waits for its own household; a new scan takes its place. When it may
+ *   have been saved, that is noted first, and said once when its own household is active again (`replaced`).
  */
 
 /** When it has to go before it was finished, as the app says it. Null: there is nothing to say. */
-export const goneText = (why: Gone): "old" | "unreadable" => (why === "old" ? "old" : "unreadable");
+export const goneText = (why: Gone | "replaced"): "old" | "unreadable" | "replaced" =>
+  why === "old" || why === "replaced" ? why : "unreadable";
 
 /** The draft as the batch store has it. Null: there is nothing left to do in it. */
 function itemOf(draft: ScanDraft): BatchItem | null {
@@ -134,10 +137,48 @@ function draftOf(item: BatchItem, { userId, householdId }: Batch): Omit<ScanDraf
  * The store for one scan: a new scan takes the place of what is left of one that had to go, or that waits for another
  * household. A newer app's stays, and then the new one is not kept.
  */
-export function oneScanKeep(keep: BatchKeep): BatchKeep {
+export function oneScanKeep(
+  keep: BatchKeep,
+  { storage, key }: { storage: SecureStorage; key: string },
+): OneScanKeep {
   let clears = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = queue.then(work, work);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  /** The households of this person in which one made room. Anyone else's note goes. */
+  const noted = async (userId: string): Promise<string[]> => {
+    const raw = await storage.getItem(key);
+    if (raw === null) return [];
+    try {
+      const note = JSON.parse(raw) as { userId?: unknown; households?: unknown } | null;
+      if (note?.userId === userId && Array.isArray(note.households))
+        return note.households.filter((id): id is string => typeof id === "string");
+    } catch {
+      // nothing that can be read
+    }
+    await storage.deleteItem(key);
+    return [];
+  };
+  const mayHaveBeenSaved = async (userId: string, householdId: string) => {
+    const opened = await keep.open({ userId, household: { id: householdId } });
+    if (opened.status !== "open") return false;
+    return opened.damaged > 0 || opened.items.some(({ item }) => item.mayHaveSaved);
+  };
   return {
     ...keep,
+    replaced: (userId, householdId) =>
+      inOrder(async () => (await noted(userId)).includes(householdId)),
+    toldReplaced: (userId, householdId) =>
+      inOrder(async () => {
+        const all = await noted(userId);
+        const households = all.filter((id) => id !== householdId);
+        if (households.length === all.length) return;
+        if (households.length === 0) await storage.deleteItem(key);
+        else await storage.setItem(key, JSON.stringify({ userId, households }));
+      }),
     async begin(owner, startedAt, head) {
       const asked = clears;
       const found = await keep.look({
@@ -146,21 +187,50 @@ export function oneScanKeep(keep: BatchKeep): BatchKeep {
       });
       if (clears !== asked) return null; // wiped meanwhile
       if (found.status === "gone") await keep.told(owner.userId);
-      if (found.status === "household" && found.photos !== null) await keep.clear();
+      if (found.status === "household" && found.photos !== null) {
+        const { userId } = owner;
+        const household = await keep.householdOf(userId);
+        // noted before it goes: when that cannot be, it stays, and this is tried again
+        if (household && (await mayHaveBeenSaved(userId, household)))
+          await inOrder(async () => {
+            const households = new Set([...(await noted(userId)), household]);
+            if (clears !== asked) return;
+            await storage.setItem(key, JSON.stringify({ userId, households: [...households] }));
+          });
+        if (clears !== asked) return null;
+        await keep.clear();
+      }
       return clears === asked ? keep.begin(owner, startedAt, head) : null;
     },
     clear() {
       clears += 1;
       return keep.clear();
     },
+    async wipe() {
+      clears += 1;
+      const done = await Promise.allSettled([
+        keep.clear(),
+        inOrder(() => storage.deleteItem(key)), // after a note that is being written
+      ]);
+      for (const one of done) if (one.status === "rejected") throw one.reason;
+    },
   };
+}
+
+export interface OneScanKeep extends BatchKeep {
+  /** Whether a scan of this household that may have been saved made room for a newer one, and that was not read yet. */
+  replaced(userId: string, householdId: string): Promise<boolean>;
+  /** They read it. */
+  toldReplaced(userId: string, householdId: string): Promise<void>;
+  /** Everything, the note too: at sign-out, say. `clear` is only for the scan. */
+  wipe(): Promise<void>;
 }
 
 export type KeptScans = ReturnType<typeof createKeptScans>;
 
 export function createKeptScans(deps: {
   /** Made by `oneScanKeep`: the same one a wipe clears. */
-  keep: BatchKeep;
+  keep: OneScanKeep;
   store: ScanStore;
   readFile: (uri: string) => Promise<Uint8Array>;
   /** Puts a picture where the screen can show it and the upload can read it, and answers where. */
@@ -218,10 +288,30 @@ export function createKeptScans(deps: {
     ...(deps.running ? { running: deps.running } : {}),
     ...(deps.later ? { later: deps.later } : {}),
   });
+  /** Who is active in which household, as far as that is sure. */
+  const here = () => {
+    const who = deps.who();
+    if (!who || who.unsure || who.household === "unknown" || who.household.id === null) return null;
+    return { userId: who.userId, householdId: who.household.id };
+  };
+  let saidReplaced = false;
+  const look = async (): Promise<KeptAnswer> => {
+    const found = await kept.look();
+    saidReplaced = false;
+    const at = here();
+    if (!at || (found.status !== "none" && found.status !== "household")) return found;
+    // the Keychain not answering says nothing, and deletes nothing: the next look says it
+    saidReplaced = await deps.keep.replaced(at.userId, at.householdId).catch(() => false);
+    return saidReplaced ? { status: "gone", why: "replaced" } : found;
+  };
   return {
-    look: kept.look,
-    told: kept.told,
-    tidy: kept.tidy,
+    look,
+    async told(): Promise<void> {
+      const at = here();
+      if (!saidReplaced) return kept.told();
+      if (at) await deps.keep.toldReplaced(at.userId, at.householdId);
+    },
+    tidy: async () => void (await look().catch(() => undefined)),
     leave: kept.leave,
     discard: kept.discard,
     written: kept.written,
@@ -238,6 +328,8 @@ export function createKeptScans(deps: {
     },
     /** Deletes the one of this household, which this person left or deleted. */
     async forget(householdId: string): Promise<void> {
+      const userId = deps.who()?.userId;
+      if (userId) await deps.keep.toldReplaced(userId, householdId).catch(() => undefined);
       const left = await kept.left(householdId);
       if (left) await kept.abandon(householdId, left.startedAt);
     },
