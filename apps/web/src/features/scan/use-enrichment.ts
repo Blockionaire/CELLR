@@ -12,7 +12,6 @@ import {
 } from "@/features/insights/hooks";
 import { ApiError } from "@/lib/api";
 import {
-  AUTO_ENRICH_MAX,
   BatchEnrichment,
   type AddedWine,
   type EnrichmentDeps,
