@@ -46,6 +46,9 @@
     "free": "({count} free)",
     "full": "(full)",
     "hint": "Puts the bottle here",
+    "chosen": "Shelf {row}, spot {col}: your bottle goes here",
+    "chosenOne": "Shelf {row}, spot {col}: bottle {n} of {count} goes here",
+    "notSelected": "Not selected",
     "choose": "Which place",
     "notPlaced": "Not placed yet"
   },

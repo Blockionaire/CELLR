@@ -1,8 +1,15 @@
-import { nextFreeSlots, type RackUnit, type RackView, type Slot } from "@cellr/domain";
+import {
+  nextFreeSlots,
+  type RackUnit,
+  type RackView,
+  type Slot,
+  type WineType,
+} from "@cellr/domain";
 import type { Spot } from "../../api/bottles";
 import type { ApiClient } from "../../api/client";
 import { moveBottleTo, NO_PLACE, placeUnplaced, type NoPlace } from "../../api/places";
 import { sessionGone } from "../../api/write-runner";
+import type { Chosen } from "./chosen";
 import { outcomeOf } from "./fill-spot";
 import { findBottle } from "./model";
 import { moveFailure } from "./writes";
@@ -56,6 +63,22 @@ export function planInto(
       to: { locationId: unit.id, row: slot.row, col: slot.col },
     })),
     left: here.length - slots.length,
+  };
+}
+
+/**
+ * Where a run of moves goes, for the picker to show; null when the bottles only come off their spots. `of`: how many it
+ * was asked for, with the ones there is no room for.
+ */
+export function chosenOf(steps: readonly Step[], type: WineType, of: number): Chosen | null {
+  const slots = steps.flatMap(({ to }) => (to.locationId === null ? [] : [to]));
+  const [first] = slots;
+  if (!first) return null;
+  return {
+    locationId: first.locationId,
+    type,
+    slots: slots.map(({ row, col }) => ({ row, col })),
+    of,
   };
 }
 

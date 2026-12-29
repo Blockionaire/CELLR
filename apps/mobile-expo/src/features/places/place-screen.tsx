@@ -78,7 +78,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
   const [view, setView] = usePlaceView();
   const write = usePlaceWrite(scope);
   // on the map a bottle that comes in is felt already as it settles (spot-map.tsx)
-  const { fill, sheet } = useFillSpot(scope, { quiet: view === "map" });
+  const { fill, sheet, asking } = useFillSpot(scope, { quiet: view === "map" });
   const offline = useOffline();
   const reduced = useReducedMotion();
   const screenReader = useScreenReader();
@@ -306,6 +306,8 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         <View style={styles.map}>
           <SpotMap
             canTap={(cell) => cell.bottle !== null || fill !== undefined}
+            // the spot whose sheet is open is ringed; which wine comes there is what the sheet asks
+            asking={asking?.unitId === unit.id ? asking : null}
             drag={drag}
             freeHint={t("mobile.places.fill.hint")}
             hint={t("mobile.places.list.takenHint")}

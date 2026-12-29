@@ -24,6 +24,18 @@ export function spotLabel(t: Translate, cell: Cell, currentBottleId?: string | n
   return t("placement.spot.taken", { ...at, wine: wineLine(cell.bottle) });
 }
 
+/** A spot chosen for what is being placed: "Shelf 2, spot 5: your bottle goes here", or "…: bottle 2 of 3 goes here". */
+export function chosenLabel(
+  t: Translate,
+  { row, col }: Pick<Cell, "row" | "col">,
+  n: number,
+  of: number,
+): string {
+  return of > 1
+    ? t("mobile.places.picker.chosenOne", { row, col, n, count: of })
+    : t("mobile.places.picker.chosen", { row, col });
+}
+
 /** "Rack · shelf 2 · spot 5", or "no place". */
 export function whereLabel(
   t: Translate,
