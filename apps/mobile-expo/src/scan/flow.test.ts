@@ -579,6 +579,21 @@ describe("saying how many bottles of a scanned wine, where, and what they cost",
     expect(ctx.store.get()!.placed).toEqual(other);
   });
 
+  it("a place someone deleted meanwhile is no dead end either: another may be chosen, and the same key saves there", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save({
+      ...add,
+      place: { spot: { locationId: "rack-gone", row: 1, col: 1 }, label: "Old rack" },
+    });
+    expect(ctx.store.get()!.error).toMatchObject({ code: "NOT_FOUND" });
+    expect(ctx.home.bottles).toHaveLength(0);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save(add);
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+    expect(new Set(ctx.server.adds())).toEqual(new Set([ctx.store.get()!.key]));
+  });
+
   const other = { spot: { locationId: "rack-1", row: 2, col: 1 }, label: "Small rack" };
   const bottlesSent = (ctx: ReturnType<typeof setup>) =>
     ctx.server.requests

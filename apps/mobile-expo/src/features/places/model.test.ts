@@ -8,6 +8,7 @@ import {
   fillShare,
   firstPlace,
   followPlace,
+  withoutShelves,
   findBottle,
   holdsBottles,
   placeNamed,
@@ -232,6 +233,17 @@ describe("managing a place", () => {
     // Once they are moved, the same size goes through.
     const moved = { ...kitchen, bottles: [bottle("first", 1, 1)] };
     expect(check({ rows: 2, cols: 3 }, moved)).toEqual({ ok: true, patch: { rows: 2, cols: 3 } });
+  });
+
+  it("drops a number of shelves entered before the fridge turned out to have zones, unless it may be saved", () => {
+    const edit = { base, form: { ...form, label: "Bar", rows: 5 } };
+    const kept = withoutShelves(edit, new Set());
+    expect(checkPlaceEdit(kept, { unit: kitchen, units })).toEqual({
+      ok: true,
+      patch: { label: "Bar" },
+    });
+    expect(withoutShelves(kept, new Set())).toBe(kept); // nothing left to drop
+    expect(withoutShelves(edit, new Set(["rows"] as const))).toBe(edit);
   });
 
   it("does not put back what someone else changed while the form was open", () => {

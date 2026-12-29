@@ -73,6 +73,9 @@ describe("an answer of a shape this version does not know", () => {
     const [b] = readSmartPlaces([place({ zones: "none", appearance: { v: 9 } })])!;
     expect(b?.zones).toEqual([]);
     expect(b?.appearance).toBeNull();
+    // drawn without, but known to have some: they are never saved as none
+    for (const unread of [a, b]) expect(unread?.zonesUnread).toBe(true);
+    expect(readSmartPlaces([place({ zones: [] })])![0]).not.toHaveProperty("zonesUnread");
   });
 });
 

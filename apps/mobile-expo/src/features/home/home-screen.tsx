@@ -13,6 +13,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  useWindowDimensions,
   View,
   type ScrollViewInstance,
 } from "react-native";
@@ -20,6 +21,8 @@ import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
+import { shelfWidth } from "../../ui/large-text-model";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
@@ -243,6 +246,9 @@ function HomeBody({
   const locale = useLocale();
   const go = useLinks();
   const styles = useStyles();
+  const { width: screen, fontScale } = useWindowDimensions();
+  const standing = shelfWidth(STANDING.width, fontScale, screen);
+  const card = shelfWidth(CARD.width, fontScale, screen);
   const { toRate, reminders, unplaced } = model.attention;
   return (
     <>
@@ -269,7 +275,7 @@ function HomeBody({
             decelerationRate="fast"
             horizontal
             showsHorizontalScrollIndicator={false}
-            snapToOffsets={shelfStops(model.toOpen.length, STANDING.width, STANDING.gap)}
+            snapToOffsets={shelfStops(model.toOpen.length, standing, STANDING.gap)}
             style={styles.bleed}
           >
             {model.toOpen.map((item, i) => (
@@ -279,6 +285,7 @@ function HomeBody({
                   onPress={() => go.wine(item.vintageId)}
                   pictures={pictures}
                   t={t}
+                  width={standing}
                 />
               </Reveal>
             ))}
@@ -355,7 +362,7 @@ function HomeBody({
             decelerationRate="fast"
             horizontal
             showsHorizontalScrollIndicator={false}
-            snapToOffsets={shelfStops(model.recentlyAdded.length, CARD.width, CARD.gap)}
+            snapToOffsets={shelfStops(model.recentlyAdded.length, card, CARD.gap)}
             style={styles.bleed}
           >
             {model.recentlyAdded.map((item, i) => (
@@ -365,6 +372,7 @@ function HomeBody({
                   onPress={() => go.wine(item.vintageId)}
                   pictures={pictures}
                   t={t}
+                  width={card}
                 />
               </Reveal>
             ))}
@@ -445,6 +453,23 @@ function RateNudge({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
+  const rate = (
+    <Pressable
+      accessibilityHint={t("mobile.home.rateHint")}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.smallButton,
+        large ? styles.under : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <Text tone="onAccent" variant="small" weight="semibold">
+        {t("home.rateIt")}
+      </Text>
+    </Pressable>
+  );
   return (
     <View style={styles.nudge}>
       <WinePicture
@@ -455,25 +480,19 @@ function RateNudge({
         style={styles.nudgePicture}
         wine={{ ...entry, image: null }}
       />
-      <View accessible style={styles.flex}>
-        <Eyebrow>{t("home.nudgeWhen", { when })}</Eyebrow>
-        <Text serif variant="title">
-          {t("home.nudge", { wine: entry.wineName })}
-        </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
-          {wineLine(entry)}
-        </Text>
+      <View style={styles.flex}>
+        <View accessible>
+          <Eyebrow>{t("home.nudgeWhen", { when })}</Eyebrow>
+          <Text serif variant="title">
+            {t("home.nudge", { wine: entry.wineName })}
+          </Text>
+          <Text numberOfLines={large ? 0 : 1} tone="ink2" variant="small">
+            {wineLine(entry)}
+          </Text>
+        </View>
+        {large ? rate : null}
       </View>
-      <Pressable
-        accessibilityHint={t("mobile.home.rateHint")}
-        accessibilityRole="button"
-        onPress={onPress}
-        style={({ pressed }) => [styles.smallButton, pressed ? styles.pressed : null]}
-      >
-        <Text tone="onAccent" variant="small" weight="semibold">
-          {t("home.rateIt")}
-        </Text>
-      </Pressable>
+      {large ? null : rate}
     </View>
   );
 }
@@ -486,14 +505,17 @@ function StandingBottle({
   item,
   onPress,
   pictures,
+  width,
   t,
 }: {
   item: CellarItem;
   onPress: () => void;
   pictures: Pictures;
+  width: number;
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { colors } = useTheme();
   const phase = phaseWord(t, item.drink);
   const label = [item.wineName, wineLine(item), phase].filter(Boolean).join(", ");
@@ -521,12 +543,12 @@ function StandingBottle({
         launch(picture);
         onPress();
       }}
-      style={styles.standing}
+      style={[styles.standing, { width }]}
     >
       <View collapsable={false} ref={flightRef} style={inFlight}>
         {picture}
       </View>
-      <Text numberOfLines={2} serif style={styles.standingName}>
+      <Text numberOfLines={large ? 0 : 2} serif style={styles.standingName}>
         {item.wineName}
       </Text>
       <Text tone="ink2" variant="caption">
@@ -535,7 +557,7 @@ function StandingBottle({
       {phase ? (
         <View style={styles.phase}>
           <View style={[styles.dot, { backgroundColor: colors[phaseColour(item.drink.phase)] }]} />
-          <Text numberOfLines={1} tone="ink2" variant="caption">
+          <Text numberOfLines={large ? 0 : 1} style={styles.shrink} tone="ink2" variant="caption">
             {phase}
           </Text>
         </View>
@@ -549,14 +571,17 @@ function ShelfCard({
   item,
   onPress,
   pictures,
+  width,
   t,
 }: {
   item: CellarItem;
   onPress: () => void;
   pictures: Pictures;
+  width: number;
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const {
     ref: flightRef,
     style: inFlight,
@@ -582,15 +607,15 @@ function ShelfCard({
         launch(picture);
         onPress();
       }}
-      style={styles.card}
+      style={[styles.card, { width }]}
     >
       <View collapsable={false} ref={flightRef} style={[styles.cardShadow, inFlight]}>
         {picture}
       </View>
-      <Eyebrow numberOfLines={1} style={styles.cardProducer}>
+      <Eyebrow numberOfLines={large ? 0 : 1} style={styles.cardProducer}>
         {item.producer}
       </Eyebrow>
-      <Text numberOfLines={2} serif variant="title">
+      <Text numberOfLines={large ? 0 : 2} serif variant="title">
         {item.wineName}
       </Text>
       <Text tone="ink2" variant="small">
@@ -611,9 +636,15 @@ function ReminderRow({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const when = reminderText(t, reminder);
   const overdue = reminderWhen(reminder.daysUntil) === "overdue";
   const line = `${reminder.wineName} · ${formatVintage(reminder.year)}`;
+  const due = (
+    <Text tone={overdue ? "danger" : "accent"} variant="small" weight="medium">
+      {when}
+    </Text>
+  );
   return (
     <Pressable
       accessibilityHint={t("mobile.home.reminderHint")}
@@ -629,10 +660,9 @@ function ReminderRow({
         <Text tone="ink2" variant="small">
           {line}
         </Text>
+        {large ? due : null}
       </View>
-      <Text tone={overdue ? "danger" : "accent"} variant="small" weight="medium">
-        {when}
-      </Text>
+      {large ? null : due}
     </Pressable>
   );
 }
@@ -652,9 +682,24 @@ function OpenedRow({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const stars =
     entry.myScore === null ? null : t("home.ratedStars", { stars: scoreNumber(t, entry.myScore) });
   const rate = entry.myScore === null && !entry.rated ? t("home.rateIt") : null;
+  const end = (
+    <View style={large ? styles.openedUnder : styles.openedEnd}>
+      <Text tone="ink2" variant="small">
+        {when}
+      </Text>
+      {entry.myScore !== null ? (
+        <Stars score={entry.myScore} size={14} withNumber />
+      ) : rate ? (
+        <Text tone="accent" variant="small" weight="medium">
+          {rate}
+        </Text>
+      ) : null}
+    </View>
+  );
   return (
     <Pressable
       accessibilityHint={t("mobile.home.wineHint")}
@@ -674,25 +719,15 @@ function OpenedRow({
         wine={{ ...entry, image: null }}
       />
       <View style={styles.flex}>
-        <Text numberOfLines={2} serif variant="title">
+        <Text numberOfLines={large ? 0 : 2} serif variant="title">
           {entry.wineName}
         </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
+        <Text numberOfLines={large ? 0 : 1} tone="ink2" variant="small">
           {wineLine(entry)}
         </Text>
+        {large ? end : null}
       </View>
-      <View style={styles.openedEnd}>
-        <Text tone="ink2" variant="small">
-          {when}
-        </Text>
-        {entry.myScore !== null ? (
-          <Stars score={entry.myScore} size={14} withNumber />
-        ) : rate ? (
-          <Text tone="accent" variant="small" weight="medium">
-            {rate}
-          </Text>
-        ) : null}
-      </View>
+      {large ? null : end}
     </Pressable>
   );
 }
@@ -741,7 +776,7 @@ const useStyles = makeStyles(({ colors }) => ({
   },
 
   // a standing bottle
-  standing: { width: STANDING.width, alignItems: "center", gap: 2, paddingTop: space.xs },
+  standing: { alignItems: "center", gap: 2, paddingTop: space.xs },
   standingName: {
     marginTop: space.md,
     fontSize: 17,
@@ -752,8 +787,10 @@ const useStyles = makeStyles(({ colors }) => ({
   dot: { width: 8, height: 8, borderRadius: 4 },
 
   // a card on the shelf
-  card: { width: CARD.width, gap: 2 },
+  card: { gap: 2 },
   cardShadow: {
+    // the picture's own width, also where large text makes the card wider
+    alignSelf: "flex-start",
     borderRadius: 18,
     shadowColor: "rgb(60, 30, 30)",
     shadowOpacity: 0.18,
@@ -780,4 +817,7 @@ const useStyles = makeStyles(({ colors }) => ({
   pressedRow: { backgroundColor: colors.raised, borderRadius: radii.tile },
   rowPicture: { width: 44, height: 56, borderRadius: 10 },
   openedEnd: { alignItems: "flex-end", gap: space.xs },
+  openedUnder: { alignItems: "flex-start", gap: space.xs, marginTop: space.xs },
+  under: { alignSelf: "flex-start", marginTop: space.sm },
+  shrink: { flexShrink: 1 },
 }));
