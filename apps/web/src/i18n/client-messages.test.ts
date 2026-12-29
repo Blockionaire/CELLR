@@ -22,8 +22,8 @@ import { mergeMessages } from "./merge-messages";
  *  - a page's client code is what its server components reach across a "use client" line;
  *  - the frame is every layout, template, loading, error and not-found file of `app/`;
  *  - `useTranslations("ns")` needs the namespace, or only the paths it reads when every use is `t("literal")`;
- *  - `useTranslations()` needs the namespaces its literal keys start with, and "errors" when it feeds
- *    `errorMessage`, `checkMessage` or `limitMessage`.
+ *  - `useTranslations()` needs the paths of its literal keys, the namespace of a key that is put together, and
+ *    "errors" when it feeds `errorMessage`, `checkMessage` or `limitMessage`.
  *
  * What it cannot read it does not guess: such a call fails the test until the call is written plainly.
  */
@@ -133,11 +133,14 @@ function usage(file: string): { needs: Set<string>; unreadable: string[] } {
     ...text.matchAll(/(?:const|let)\s+(\w+)\s*=\s*useTranslations\(\s*(?:["']([\w.]+)["'])?\s*\)/g),
   ];
   read += declared.length;
-  const timesDeclared = (name: string) => declared.filter((d) => d[1] === name).length;
+  /** Every translator of this name in the module (one per component, say) reads the same namespace. */
+  const alwaysOf = (name: string, namespace: string) =>
+    declared.every((d) => d[1] !== name || d[2] === namespace);
 
   for (const [, name, namespace] of declared) {
     const uses = [
-      ...text.matchAll(new RegExp(`(?<![\\w.$])${escape(name!)}(?![\\w$])(?!\\s*=[^=>])`, "g")),
+      // (a hyphen beside it makes it a part of a class name: "border-t")
+      ...text.matchAll(new RegExp(`(?<![\\w.$-])${escape(name!)}(?![\\w$-])(?!\\s*=[^=>])`, "g")),
     ];
     // every use that is a call with a literal key: t("key"), t.rich("key", …), t.has("key")
     const literal = [
@@ -149,15 +152,19 @@ function usage(file: string): { needs: Set<string>; unreadable: string[] } {
       ),
     ];
     if (namespace) {
-      // one translator of this name in the module, and nothing but literal keys: only those paths are needed
-      if (timesDeclared(name!) === 1 && literal.length === uses.length)
+      // nothing but literal keys under this name, all of this namespace: only those paths are needed
+      if (alwaysOf(name!, namespace) && literal.length === uses.length)
         for (const key of literal) needs.add(`${namespace}.${key[1]}`);
       else needs.add(namespace);
       continue;
     }
     // the root translator: its keys carry their namespace
     const id = `(?<![\\w.$])${escape(name!)}(?![\\w$])`;
-    for (const key of literal) needs.add(key[1]!.split(".")[0]!);
+    for (const key of literal) {
+      // the whole path when the key stands there complete; its namespace when more is put behind it
+      const complete = /^\s*[,)]/.test(text.slice(key.index + key[0].length));
+      needs.add(complete ? key[1]! : key[1]!.split(".")[0]!);
+    }
     const template = [...text.matchAll(new RegExp(`${id}\\(\\s*\`(\\w+)\\.`, "g"))];
     for (const key of template) needs.add(key[1]!);
     // …or it is handed to the two functions that turn an error into a sentence of "errors"
@@ -317,6 +324,17 @@ describe("the translations that go to the browser", () => {
       expect(twice, "a layer above already hands this over").toEqual([]);
       expect(new Set(listed).size, "an entry named twice").toBe(listed.length);
       expect(wasteful(listed, above, needs), "name the paths instead").toEqual([]);
+      // and the same with what the browser really holds: the layers merged as AddMessages merges them
+      for (const catalogue of [en, nl]) {
+        const held = mergeMessages(
+          mergeMessages(
+            pickMessages(catalogue, FRAME_MESSAGES),
+            pickMessages(catalogue, inApp(page) ? SHARED_MESSAGES : []),
+          ),
+          pickMessages(catalogue, listed),
+        );
+        expect([...needs].filter((n) => !has(held, n))).toEqual([]);
+      }
     },
   );
 
@@ -349,6 +367,50 @@ describe("the translations that go to the browser", () => {
       )
       .map(([file]) => rel(file));
     expect(elsewhere).toEqual([]);
+  });
+});
+
+describe("how the calls are read", () => {
+  /** What a module with this text needs. */
+  function read(text: string) {
+    const file = path.join(SRC, "read-in-a-test.tsx");
+    files.set(file, text);
+    try {
+      const { needs, unreadable } = usage(file);
+      return { needs: [...needs].sort(), unreadable: unreadable.length };
+    } finally {
+      files.delete(file);
+    }
+  }
+
+  it("two components with a translator of one namespace need the keys of both", () => {
+    const text = `
+      function A() { const t = useTranslations("friends"); return <p className="border-t">{t("add")}</p>; }
+      function B() { const t = useTranslations("friends"); return <p>{t("view")}</p>; }`;
+    expect(read(text)).toEqual({ needs: ["friends.add", "friends.view"], unreadable: 0 });
+  });
+
+  it("a key that is put together, or a second namespace under one name, needs them whole", () => {
+    const one = 'const t = useTranslations("friends"); t("add");';
+    for (const other of ["t(`share.${x}`);", 't(x ? "add" : "view");', "t(key);", "use(t);"])
+      expect(read(`${one} ${other}`).needs).toEqual(["friends"]);
+    expect(read(`${one} { const t = useTranslations("photo"); t("add"); }`).needs).toEqual([
+      "friends",
+      "photo",
+    ]);
+  });
+
+  it("the root translator needs the path it names, and the namespace when more is put behind it", () => {
+    const root = "const te = useTranslations();";
+    expect(read(`${root} te("addBottle.inCellar"); te("photo.alt", { n });`).needs).toEqual([
+      "addBottle.inCellar",
+      "photo.alt",
+    ]);
+    expect(read(`${root} te("addBottle." + x); te(\`photo.\${x}\`);`).needs).toEqual([
+      "addBottle",
+      "photo",
+    ]);
+    expect(read(`${root} te(x ? "photo.alt" : "photo.add");`).unreadable).toBe(1);
   });
 });
 

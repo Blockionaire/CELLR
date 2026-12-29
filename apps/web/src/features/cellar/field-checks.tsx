@@ -22,13 +22,13 @@ const MAKER = { grape: "makerGrape", place: "makerPlace", type: "makerType" } as
 
 /** The sentences of the checks, and what the one tap of each is called. */
 export function useCheckText() {
-  const t = useTranslations("addBottle");
+  const t = useTranslations("addBottle.fieldCheck");
+  const tPlace = useTranslations("addBottle.placeCheck");
   const tTypes = useTranslations("wineTypes");
   const locale = useLocale();
 
   /** "“Riesling” is a grape. Who made the wine?" */
-  const maker = (value: string, what: NotAMaker): string =>
-    t(`fieldCheck.${MAKER[what]}`, { name: value });
+  const maker = (value: string, what: NotAMaker): string => t(MAKER[what], { name: value });
 
   const check = (of: FieldCheck, fields: Pick<DraftFields, "type"> | null): string => {
     switch (of.kind) {
@@ -38,7 +38,7 @@ export function useCheckText() {
         const names = of.issue.options.map((o) =>
           of.issue.field === "countryCode" ? (countryName(o, locale) ?? o) : o,
         );
-        return t(`placeCheck.${placeSentence(of.issue)}`, {
+        return tPlace(placeSentence(of.issue), {
           name: of.issue.because,
           place: namesToChoose(names, locale),
           count: names.length,
@@ -46,18 +46,18 @@ export function useCheckText() {
       }
       case "type":
         return of.from === "appellation"
-          ? t("fieldCheck.typePlace", {
+          ? t("typePlace", {
               name: of.because,
               type: tTypes(fields?.type ?? of.use).toLocaleLowerCase(locale),
             })
-          : t("fieldCheck.typeGrape", {
+          : t("typeGrape", {
               name: of.because,
               count: of.because.split(", ").length,
             });
       case "slip":
-        return t("fieldCheck.slip", { written: of.written, name: of.use });
+        return t("slip", { written: of.written, name: of.use });
       default:
-        return t(`fieldCheck.${of.kind === "future" ? "yearFuture" : "yearOld"}`, {
+        return t(of.kind === "future" ? "yearFuture" : "yearOld", {
           year: String(of.year),
         });
     }
@@ -68,13 +68,11 @@ export function useCheckText() {
     if (!of.fix) return null;
     switch (of.kind) {
       case "notAMaker":
-        return t(
-          `fieldCheck.${"grapes" in of.fix ? "toGrapes" : "region" in of.fix ? "toRegion" : "takeOut"}`,
-        );
+        return t("grapes" in of.fix ? "toGrapes" : "region" in of.fix ? "toRegion" : "takeOut");
       case "type":
-        return t("placeCheck.use", { value: tTypes(of.use) });
+        return tPlace("use", { value: tTypes(of.use) });
       case "slip":
-        return t("placeCheck.use", { value: of.use });
+        return tPlace("use", { value: of.use });
       default:
         return null;
     }
