@@ -664,7 +664,7 @@ export const PRICE_MISS_REASONS = [
 export type PriceMissReason = (typeof PRICE_MISS_REASONS)[number];
 
 /** A page address without tracking bits, or null when it is not a plain https page. */
-export function cleanUrl(value: string): URL | null {
+function cleanUrl(value: string): URL | null {
   try {
     const url = new URL(value.trim());
     if (url.protocol !== "https:") return null;

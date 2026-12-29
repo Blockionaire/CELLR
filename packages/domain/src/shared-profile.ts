@@ -20,7 +20,6 @@ import {
   type GrapeName,
 } from "./grapes";
 import {
-  cleanUrl,
   FLAVOR_GROUPS,
   InsightOutputSchema,
   PAIRING_KINDS,
@@ -747,14 +746,15 @@ function judgeAbv(
 function publicSources(sources: InsightOutput["sources"]): InsightOutput["sources"] {
   const seen = new Set<string>();
   return sources.flatMap((s) => {
-    const url = cleanUrl(s.url);
-    if (!url || url.username || url.password || url.port || url.href.length > 500) return [];
-    if (url.href.includes("@")) return [];
+    const url = URL.canParse(s.url.trim()) ? new URL(s.url.trim()) : null;
+    if (url?.protocol !== "https:" || url.username || url.password || url.port) return [];
+    // what stands behind the "?" may say who looked, or from where
+    url.search = "";
+    url.hash = "";
+    if (url.href.length > 500 || url.href.includes("@")) return [];
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
     // a public site: no address in numbers, no name without a dot
     if (!/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(host) || host.length > 80) return [];
-    // what stands behind the "?" may say who looked, or from where
-    url.search = "";
     if (seen.has(url.href)) return [];
     seen.add(url.href);
     return [{ name: host, url: url.href }];
