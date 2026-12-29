@@ -2620,7 +2620,7 @@ too long is refused as `invalid_identity` or `invalid_reading`, before any table
 - It calls these functions with a statement timeout. `55P03`, `40P01` and a timeout mean "try again with the same token", never
   "drop the paid profile".
 - It holds its `ai_spend_claims` row (0087) until after the publication. A merge (0096) refuses while that claim runs, so
-  the two cannot deadlock.
+  the two cannot deadlock as long as the claim has not expired; after that, the rule above covers it.
 - A second language for the same bottle takes a new scan: a publication empties the reading, and without one the claim answers
   `private` (or `ready`, when that language is there already).
 - And those of `RECOGNITION-ROADMAP.md` (B), such as a measured label reader or a second scan.
@@ -2628,8 +2628,9 @@ too long is refused as `invalid_identity` or `invalid_reading`, before any table
 **When the identity rules get a new version.**
 
 - A household keeps reading a profile made under the older version, through the link it has. When the new version ships because
-  the old one took two wines for one, raise the profile rules with it, or delete the old rows. A later migration can also give
-  the read a lowest version.
+  the old one took two wines for one, raise the profile rules with it, or delete the old rows that are not withdrawn
+  (`withdrawn_at is null`). Never delete the withdrawn ones: they are the withdrawal, and without them the wine can be shared
+  again. A later migration can also give the read a lowest version.
 - A version that changes the normalised words themselves gives the wine another `wine_key`. Withdrawals do not follow by
   themselves: that version needs a migration that carries them along.
 
