@@ -63,6 +63,7 @@ export default async function AddBottlePage({ searchParams }: Props) {
   return (
     <ClientMessages
       namespaces={[
+        "addBottle",
         "profile.catalog.addNote",
         "profile.catalog.scanNote",
         "profile.catalog.unknownNote",
