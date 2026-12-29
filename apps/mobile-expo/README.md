@@ -188,7 +188,8 @@ server-only engines, anything from `apps/web` and `console` are refused.
   and a running request goes on: coming back shows it, "Try saving again" can only answer the first add, and a new scan
   is refused until it is finished or discarded. "Discard this scan" drops the key only after a confirmation that says
   the bottle may already be saved. A step whose scan was discarded (or wiped) meanwhile sends nothing more: no
-  `POST /bottles` after a `POST /wines`.
+  `POST /bottles` after a `POST /wines`. A wine filled in by hand under a photo that was not read is kept the same way
+  (`filledIn`, scan/flow.ts), in memory only, as without a connection it cannot be saved yet; "Try another photo" ends it.
 - **What was saved** is shown from the server's answer: after a replay that asked for something else
   (`replayedDifferent`), the first add's wine and year, not the last choice.
 - **A success that cannot be read** (a body cut off on the way) is a retryable network failure, not a success: the
@@ -227,7 +228,7 @@ server-only engines, anything from `apps/web` and `console` are refused.
 ### Places (WP6)
 
 The Places tab (`src/app/(tabs)/places/`, the list) and the screens over it (`src/app/places/`: a place, a new one, managing one and
-moving a bottle; thin route files, the screens and their logic in `src/features/places/`). Those four lie over the tabs, as a wine's page
+moving a bottle; thin route files, the screens and their logic in `src/features/places/`). Those, and a wine fridge's zones, lie over the tabs, as a wine's page
 does: a tab's own screen opened from a page over the tabs comes with a second set of tabs, and "back" then ends on Home.
 `src/test/navigation.test.ts` walks every way in through the router's own rules and refuses such a link.
 Everything is read from one answer, `GET /api/v1/racks` (key `racksKey`), so the list, a place's map and the picker
@@ -241,6 +242,7 @@ messages); what only the app says is in `mobile/places.*.json`.
 | `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. On the map a bottle is also held and dragged to another spot (below). |
 | `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                                                                                           |
 | `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                                                       |
+| `places/zones?id=`    | A wine fridge's type, shelves, temperature zones and what they are set to, as the website's Rack Builder changes them (`PUT /smart-cellar/storage/:id/layout` with `If-Match`). Reached from `places/edit`.                                                                                                                                                          |
 | `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot. With `?bottles=` several of one wine at once, chosen on its page.                                                                                                                                                                                   |
 
 - **Writes** (`features/places/writes.ts`, over the app's one write runner, `src/api/write-runner.ts`): one at a time (a second tap sends nothing), never resent by the app, and
@@ -255,6 +257,14 @@ messages); what only the app says is in `mobile/places.*.json`.
   the places are read again. Only the fields the person changed are sent, so a form left open puts nothing back, and
   a field they left alone follows the place when it is fetched again (`followPlace`); a field that an attempt without an answer may have saved is sent again. A place with a template keeps its kind and
   the sizes its template allows, in the server's words.
+- **A wine fridge's zones** (`zones-edit.ts`, after the website's `builder/draft.ts`): zones always split all shelves from top to
+  bottom, as many as the type allows, half degrees between the domain's limits, a setting and never a reading. A zone that
+  gets smaller or goes leaves its shelves, with the bottles on them, to the other zone; nothing is moved, and each zone says
+  how many bottles it has. Fewer shelves or a smaller fridge names the bottles in the way and turns saving off. Zones split
+  the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
+  for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
+  `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
+  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said.
 - **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
   it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
@@ -1490,6 +1500,11 @@ in), once in light and once in dark mode.
    move it, and save. On a place with bottles the
    delete button is off and says "There are still bottles in it…". On an empty place, **Delete this place**, confirm:
    back on the list, gone.
+   **Zones.** On a wine fridge, **Manage place**, **Temperature zones**: change the split, a purpose and a temperature; the
+   picture follows and each zone says how many bottles it has. Save: back, and Racks shows it; no bottle moved. Take a
+   zone away, **Undo**, and save. Give it fewer shelves than hold bottles: they are named and saving is off. Change the
+   zones on the web while the page is open with a change of your own, then save: "Someone changed this place"; keep your
+   changes, check and save. In **Manage place** its shelves are off, with where to change them. In airplane mode saving is off.
 9. **Not the owner.** Sign in as C (the member), try to delete an empty place: "Only the household's owner can delete
    a place." and the place stays.
 10. **VoiceOver.** With VoiceOver on, open a place: it opens as the list. Each spot reads like "Shelf 2, spot 5:
@@ -1645,6 +1660,11 @@ with at least three wines, one with two bottles in a place, and one wine from th
 21. **Everyone.** 17 to 20 with VoiceOver (each box says its spot and whether it is ticked; the drawings are one button
     each), with Reduce Motion (the rings are there at once), at the largest text on the smallest iPhone, light and
     dark, in Dutch.
+22. **Where a price comes from.** On a wine with a looked-up value: the tile at the top says what kind of value it is and from
+    which day; under **Worth today** a sentence says how sure it is (three or more websites close together, two, far
+    apart, one shop, auctions only, or a guess without a page). With your own value it says only that. Each bottle's price
+    says "paid". Above the list the value says it is estimates, your own values, or how many of each; sorted by worth, each
+    wine says which. Airplane mode: the same words, without the links.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
 
@@ -1813,6 +1833,16 @@ dark mode.
     read out. At the largest text size nothing is cut off.
 15. **Nothing left behind.** With a scan at its review, sign out and sign in as B: the scanner starts empty and
     nothing of A's appears in the search or the places.
+16. **To the wishlist, in a shop.** Scan a wine you do not have. Above the number of bottles: **To wishlist**. One tap: "On
+    your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
+    Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
+    wishlist already; **See your wishlist** there opens it over the scan, and back is the scan; another vintage takes the
+    message away. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
+17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
+    myself**: the fields open with your photo above them; leave the scanner and open it again: what you filled in is
+    still there; back online, add it: the bottle is there without a label photo.
+    In the cellar's list search for a wine you do not have: **Add "…" by hand** opens the add with those words
+    searched. Do the same from an empty spot of a rack. Deny the camera: **Add it by hand** is under the view.
 
 Write down per step: worked or not, and anything unexpected.
 
@@ -1940,6 +1970,8 @@ and account B in another household. Once in English and once in Dutch, once in l
 9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
    through the months. At the largest text size nothing is cut off.
 10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
+11. **Where a price comes from.** On Insights the value says whether it is your own values, estimates, or how many of each,
+    and the day it was worked out; "Worth most now" and "Cost most" say what kind of price they are.
 
 ### Device test: Bringing the old app's cellar over
 
@@ -2071,6 +2103,9 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
     spot from the web. **Add**: "That spot was just taken", the place picker and the count stay open; pick another spot
     and **Add** again: both bottles are there once, the first on the new spot. The done screen names a spot only for
     one bottle, and says how many got no place when the place was full.
+11. **Fill in a photo that was not read.** Take three in airplane mode. The first says it failed or was lost: **Fill in the wine
+    myself** opens its fields under the small photo. Fill it in, go online, **Go on**: the others are read, this one is not, and
+    **Add all** adds each once.
 
 ### Device test: The cellar without internet
 

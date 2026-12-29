@@ -25,8 +25,9 @@ function watched(state: NetworkState) {
   const copies = { askAgain: vi.fn(), leaving: vi.fn(async () => undefined) };
   const kept = { written: vi.fn(async () => undefined) };
   const batch = { away: vi.fn(), back: vi.fn() };
-  watchPhone(connection, copies, kept, batch);
-  return { connection, copies, kept, batch };
+  const press = { drop: vi.fn() };
+  watchPhone(connection, copies, kept, batch, press);
+  return { connection, copies, kept, batch, press };
 }
 
 beforeEach(() => void (phone.state = {}));
@@ -91,5 +92,16 @@ describe("what the iPhone says about its connection", () => {
     expect(batch.away).toHaveBeenCalledOnce();
     expect(copies.leaving).toHaveBeenCalledOnce();
     expect(kept.written).toHaveBeenCalledOnce();
+  });
+
+  it("ends a press that waits as soon as the app is not in front, not when it comes back", async () => {
+    const { press } = watched({});
+    phone.app("active");
+    expect(press.drop).not.toHaveBeenCalled();
+    phone.app("inactive"); // the iPhone is being locked
+    expect(press.drop).toHaveBeenCalledOnce();
+    phone.app("background");
+    phone.app("active");
+    expect(press.drop).toHaveBeenCalledTimes(2);
   });
 });

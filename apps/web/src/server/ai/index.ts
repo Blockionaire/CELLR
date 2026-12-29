@@ -23,7 +23,14 @@ export function getLlmProvider(consent: ConsentCheck, userId: string): LlmProvid
     withBudget(
       createOpenAiProvider({ ...env, apiKey: env.apiKey }, fetch, gate),
       (request) => planCall(env, request),
-      (task, estimate) => holdAiBudgetFor(userId, task, estimate, budgetModeOf(task) === "closed"),
+      (task, estimate, need) =>
+        holdAiBudgetFor(
+          userId,
+          task,
+          estimate,
+          budgetModeOf(task) === "closed" || need?.person === true,
+          need?.person === true,
+        ),
     ),
     gate,
   );

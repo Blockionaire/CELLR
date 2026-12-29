@@ -1,6 +1,6 @@
 import {
-  readGrapes,
-  sameGrapes,
+  grapeNotes,
+  grapesEdit,
   SaveTastingSchema,
   scoreOfStars,
   starsOf,
@@ -37,11 +37,16 @@ export const wineFormOf = (wine: WineDetail): WineForm => ({
   grapes: wine.grapes?.join(", ") ?? null,
 });
 
+/** Whether the form holds a grape that cannot be saved: said once, before the rest of it is saved. */
+export const grapesToTell = (wine: WineDetail, form: WineForm): boolean =>
+  form.grapes !== null && grapeNotes(form.grapes, false, wine.grapes).unknown.length > 0;
+
 export type WinePatch =
   { ok: true; patch: UpdateWine | null } | { ok: false; message: string | undefined };
 
 /**
- * Only what changed goes in the patch (null when nothing did: nothing to send). The domain's schema decides what is
+ * `wine`: as the form opened with it, never as it is by now: another member's change is not undone by a field nobody
+ * touched. Only what changed goes in the patch (null when nothing did: nothing to send). The domain's schema decides what is
  * valid, and its first message is what the screen shows (errors.ts `checkText`).
  */
 export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
@@ -51,10 +56,7 @@ export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
   if (form.countryCode !== (wine.countryCode ?? ""))
     patch.countryCode = form.countryCode === "" ? null : form.countryCode;
   if (form.appellation.trim() !== (wine.appellation ?? "")) patch.appellation = form.appellation;
-  if (form.grapes !== null) {
-    const { names } = readGrapes(form.grapes);
-    if (!sameGrapes(names, wine.grapes ?? [])) patch.grapes = names;
-  }
+  if (form.grapes !== null) Object.assign(patch, grapesEdit(wine.grapes ?? [], form.grapes).patch);
   if (Object.keys(patch).length === 0) return { ok: true, patch: null };
   const parsed = UpdateWineSchema.safeParse(patch);
   return parsed.success

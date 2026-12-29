@@ -653,6 +653,10 @@ describe("150 bottles in one batch", () => {
     await app.run(() => shoot(app, 2));
     expect(app.store.get()!.stop).toEqual({ reason: "refused" });
     expect(refusedHalfway(app.store.get()!)).toBe(false);
+    // one filled in by hand was not read either
+    app.flow.byHand("key-1");
+    expect(app.store.get()!.items[0]!.read).toBe("read");
+    expect(refusedHalfway(app.store.get()!)).toBe(false);
   });
 
   it("when the day's AI is used up: what was read can be added, and the next day it goes on where it was", async () => {

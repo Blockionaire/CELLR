@@ -78,6 +78,8 @@ export const KNOWN_MESSAGES = {
     "swapGone",
   "One of these bottles was just moved by someone else. Nothing was changed.": "swapStale",
   "That wine comes from the shared catalogue, so it can't be edited.": "catalogueWine",
+  "One of those grapes is not known here yet, so nothing was changed.": "grapeUnknown",
+  "A wine keeps at most 20 grapes. Take one out first.": "tooManyGrapes",
   "That wine is already on your wishlist.": "onWishlist",
   "There are still bottles in it. Move them out first.": "stillBottles",
   "There are still bottles in the part you're removing. Move them first.": "stillBottlesPart",
@@ -98,6 +100,7 @@ export const KNOWN_MESSAGES = {
     "mergeRaced",
   "The members of this household changed at the same moment, so nothing was merged. Try again.":
     "mergeMembersChanged",
+  "The household changed.": "householdChanged",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",

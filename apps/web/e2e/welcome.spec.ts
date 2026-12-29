@@ -16,7 +16,7 @@ test("signed out, / is the welcome page: what CELLR is, and the way in", async (
   await expect(page).toHaveURL((url) => url.pathname === "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Every bottle in its place.");
   await expect(page.getByRole("heading", { level: 3 })).toHaveCount(5);
-  for (const path of ["/privacy", "/terms", "/support"])
+  for (const path of ["/privacy", "/terms", "/support", "/sources"])
     await expect(page.locator(`a[href="${path}"]`)).toBeVisible();
   // no link to the App Store while none is configured
   await expect(page.locator('a[href*="apple"]')).toHaveCount(0);

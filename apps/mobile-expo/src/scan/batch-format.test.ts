@@ -13,6 +13,7 @@ import {
   type KeptPicture,
 } from "./batch-format";
 import type { Batch, BatchItem } from "./batch-item";
+import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
 import type { WineChoice } from "./store";
 
 const WINE: WineSummary = {
@@ -80,6 +81,13 @@ const decided = photoItem("k", 3, {
 });
 
 describe("a photo's record", () => {
+  it("one filled in by hand comes back as that: no photo goes along with its bottles", () => {
+    const { value } = again({ ...decided, result: BY_HAND });
+    expect(isByHand(value.item.result)).toBe(true);
+    expect(photoIdOf(value.item.result)).toBeNull();
+    expect(photoIdOf(decided.result)).toBe("image-1");
+  });
+
   it("brings back everything the person decided and the server answered; its pictures are named apart", () => {
     const { value, extra } = again(decided);
     expect(value.item).toEqual({ ...decided, photo: null, thumbUri: null });

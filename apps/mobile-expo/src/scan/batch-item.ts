@@ -9,6 +9,7 @@ import type {
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
 import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
+import { isByHand } from "./by-hand";
 import { EMPTY_FIELDS } from "./review";
 import type { WineChoice } from "./store";
 
@@ -160,7 +161,8 @@ export function stopOver(stop: BatchStop, now: number): boolean {
  * server's batches for every so many photos, and any of them can be refused. What was read stays, and can be added.
  */
 export const refusedHalfway = ({ stop, items }: Pick<Batch, "stop" | "items">): boolean =>
-  stop?.reason === "refused" && items.some((i) => i.sentIn !== null || i.result !== null);
+  stop?.reason === "refused" &&
+  items.some((i) => i.sentIn !== null || (i.result !== null && !isByHand(i.result)));
 
 /**
  * The most photos a batch holds here. The server's own batches hold `SCAN_BATCH_LIMIT`: the app fills one after another

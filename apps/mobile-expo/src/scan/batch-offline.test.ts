@@ -3,6 +3,7 @@ import { createApiClient, type Fetch } from "../api/client";
 import { createConnection } from "../offline/connection";
 import { jsonResponse } from "../test/fakes";
 import { createBatchFlow, createBatchStore } from "./batch";
+import type { ConsentAnswer } from "./consent-gate";
 
 /**
  * A CELLAR WITHOUT A SIGNAL: the batch over the app's real API client and its real store of what the iPhone says about its
@@ -65,7 +66,7 @@ function phone() {
     currentUser: () => "user-a",
     currentHousehold: () => "house-a",
     consent: {
-      beforeSendingPhoto: async () => {
+      beforeSendingPhoto: async (): Promise<ConsentAnswer> => {
         if (asksConsent) await api.get("/me");
         return "granted";
       },
@@ -150,6 +151,17 @@ describe("a batch in a cellar without a signal", () => {
     p.lose();
     await p.find();
     expect(p.reads()).toEqual([READ, READ]);
+  });
+
+  it("leaves alone what was filled in by hand meanwhile, and reads the others", async () => {
+    const p = phone();
+    p.lose();
+    await p.shoot(3);
+    p.flow.byHand("key-2");
+    await p.find();
+    expect(p.reads()).toEqual([READ, ["read", null], READ]);
+    expect(p.scans()).toBe(2);
+    expect(p.store.get()!.items[1]!.editingNew).toBe(true);
   });
 
   it("goes on only once the app is in front as well", async () => {

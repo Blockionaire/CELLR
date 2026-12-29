@@ -1,6 +1,7 @@
 import {
   countryName,
   grapeNotes,
+  grapesEdit,
   namesToChoose,
   placeIssue,
   placeSentence,
@@ -375,19 +376,30 @@ export function GrapesField({
   t,
   tag,
   disabled = false,
+  kept = [],
+  told = false,
 }: {
   value: string;
   onChange: (grapes: string) => void;
   t: Translate;
   tag?: ReactNode;
   disabled?: boolean;
+  /** An edit: the grapes the wine has. One taken out stays while another in the text is not known, and that is said. */
+  kept?: readonly string[] | undefined;
+  /** The form was about to save, and says so with these notes: they are there while the person is still typing too. */
+  told?: boolean;
 }) {
-  const [typing, setTyping] = useState(false);
-  const { renamed, unknown } = grapeNotes(value, typing);
+  const [focused, setFocused] = useState(false);
+  const typing = focused && !told;
+  const { renamed, unknown } = grapeNotes(value, typing, kept);
+  const held = typing ? [] : grapesEdit(kept, value).held;
   const notes = [
     ...renamed.map(({ written, name }) => t("addBottle.grapesSavedAs", { written, name })),
     ...(unknown.length > 0
       ? [t("addBottle.grapesUnknown", { names: unknown.join(", "), count: unknown.length })]
+      : []),
+    ...(held.length > 0
+      ? [t("addBottle.grapesHeld", { names: held.join(", "), count: held.length })]
       : []),
   ];
   return (
@@ -398,9 +410,9 @@ export function GrapesField({
       hint={t("addBottle.grapesHint")}
       label={t("addBottle.grapesLabel")}
       maxLength={400}
-      onBlur={() => setTyping(false)}
+      onBlur={() => setFocused(false)}
       onChange={onChange}
-      onFocus={() => setTyping(true)}
+      onFocus={() => setFocused(true)}
       tag={
         <>
           {tag}

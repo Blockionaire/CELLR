@@ -61,6 +61,7 @@ import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
+import { heldPress } from "./ui/held-press";
 import { wipeCleaners } from "./wipe";
 
 /**
@@ -308,9 +309,10 @@ export function createRuntime(config: AppConfig): Runtime {
     labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
     busy,
     progress: copyProgress,
+    dropPress: () => heldPress.drop(),
   });
   limitPictures();
-  watchPhone(connection, savedCopies, kept, batch);
+  watchPhone(connection, savedCopies, kept, batch, heldPress);
   awakeWhileBusy(batches, keepAwake);
   // a batch that stopped without a connection goes on when there is one
   let mayWrite = !connection.readOnly();
