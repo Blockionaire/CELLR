@@ -137,15 +137,18 @@ begin
        from pg_proc where oid = 'public.household_photo_use(uuid)'::regprocedure));
 end $$;
 
--- The folder's prefix is a range of the name index for prefix searches: with sequential scans off, the same query is
--- answered from an index. Storage has that index (name_prefix_search, text_pattern_ops); the plain-Postgres shim does
--- not, so it is made here when missing (rolled back).
+-- The folder's prefix is a range of an index on the object name: with sequential scans off, the NAME range must be in
+-- an Index Cond (name ~>=~ … AND name ~<~ … on a text_pattern_ops index, or name >= … AND name < … on a
+-- (bucket_id, name) index in collation "C"). A plan that only filters the name ("Filter:") would read the whole bucket
+-- and fails. Storage has such an index (name_prefix_search, text_pattern_ops); the plain-Postgres shim may not, so one
+-- is made here when neither kind exists (rolled back).
 do $$
-declare plan text := ''; line text;
+declare plan text := ''; line text; name_in_cond boolean := false;
 begin
   perform test.su();
   if not exists (select 1 from pg_indexes where schemaname = 'storage' and tablename = 'objects'
-                  and indexdef like '%text_pattern_ops%') then
+                  and (indexdef like '%(name text_pattern_ops)%'
+                       or indexdef ~ '\(bucket_id, name COLLATE "C"\)')) then
     create index t95_name_prefix on storage.objects (name text_pattern_ops);
   end if;
   set local enable_seqscan = off;
@@ -153,11 +156,13 @@ begin
     'explain select count(*) from storage.objects o where o.name like %L and o.bucket_id = ''bottle-images''',
     gen_random_uuid()::text || '/%')
   loop
-    plan := plan || line || ' ';
+    plan := plan || line || chr(10);
+    if line ~ 'Index Cond:.*\m(o\.)?name (~>=~|>=) ' then name_in_cond := true; end if;
   end loop;
   reset enable_seqscan;
-  perform test.rec('the count of a folder is an index range of the object names, not a scan of the bucket',
-    plan ~* 'index' and plan !~* 'seq scan');
+  if not name_in_cond then raise notice 'plan of the folder count: %', plan; end if;
+  perform test.rec('the count of a folder is an index range of the object names (in the Index Cond), not a scan of the bucket',
+    name_in_cond and plan !~* 'seq scan');
 end $$;
 
 -- Row security never makes the count silently 0: an owner subject to it gets an error, which the server logs. Needs a

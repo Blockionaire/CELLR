@@ -2586,11 +2586,17 @@ select p.oid::regprocedure, pg_get_userbyid(p.proowner) as owner,
 select evtname, evtevent, evtenabled from pg_event_trigger where evtfoid = to_regprocedure('public.rls_auto_enable()');
 -- the role that will own household_photo_use passes row security (expected t; f: stop, it would raise on every count)
 select rolname, rolbypassrls from pg_roles where rolname = current_user;
--- Storage has the index for prefix searches on the object name (expected: a row with text_pattern_ops)
+-- Storage has an index a name prefix can use (expected: a row with "(name text_pattern_ops)", or one with
+-- "(bucket_id, name COLLATE "C")"; neither: stop)
 select indexname, indexdef from pg_indexes where schemaname = 'storage' and tablename = 'objects';
--- ...and a folder's count uses it (expected: an Index Scan or Bitmap Index Scan, no Seq Scan on objects)
+-- ...and a folder's count uses it. Read-only, in a transaction that is rolled back. Good: the NAME range is in the
+-- "Index Cond" (name ~>=~ … AND name ~<~ … on the prefix index, or bucket_id = … AND name >= … AND name < … on a
+-- (bucket_id, name) index). Stop when the name appears only under "Filter": then every count reads the whole bucket.
+begin read only;
+set local enable_seqscan = off;
 explain select count(*) from storage.objects o
  where o.name like '00000000-0000-0000-0000-000000000000/%' and o.bucket_id = 'bottle-images';
+rollback;
 -- how many households are near (80%) or over the limit of 1 GiB already: counts only, no household
 select count(*) filter (where bytes >= 0.8 * 1073741824) as near_or_over,
        count(*) filter (where bytes >= 1073741824)       as over
