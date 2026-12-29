@@ -16,6 +16,7 @@ export * from "./tasting";
 export * from "./drink-window";
 export * from "./pairing";
 export * from "./tonight";
+export * from "./fridge-models";
 export * from "./wijnkelder-import";
 export * from "./import-overlap";
 export * from "./image";

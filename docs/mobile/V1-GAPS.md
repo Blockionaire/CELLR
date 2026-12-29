@@ -179,6 +179,15 @@ website changes it. Which cooler it is, its shelves, its zones and what they are
 from "Manage place" (`zones-edit.ts`, `zones-screen.tsx`): the Rack Builder's rules and warnings, saved against the version
 they were read in.
 
+A new wine cooler can also be filled in by brand and model (`fridge-picker.tsx`): a fixed list of 30 fridges of six
+brands in the domain package (`packages/domain/src/fridge-models.ts`), taken as facts from the makers' own product pages
+and manuals, each with its address and the day it was read. One shelf in the app is one row of bottles in the maker's
+loading plan, so a shelf with two layers is two; where a row is narrower than the widest, the form says which and by how
+much. Everything can be changed and undone before it is saved, and "My fridge isn't listed" leads back to the form as it
+was. A model whose bottles per shelf the maker does not state is not in the list; how to add one is in the file's own
+comment, and `fridge-models.test.ts` checks that the rows add up to the stated number of bottles. Still to come: the same
+picker in the website's Rack Builder, which can use the same list.
+
 The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none
 leaves a bottle behind; each ends within the flight's own limits):
 
