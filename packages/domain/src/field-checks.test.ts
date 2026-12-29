@@ -111,7 +111,11 @@ describe("a label with one big word", () => {
     });
     expect(suggestWine(facts({ name: "Tignanello" })).producerDoubt).toBeNull();
     expect(suggestWine(facts({ name: "Chablis" })).producer).toBe("");
-    expect(suggestWine(facts({ name: "Tignanello" })).producer).toBe("Tignanello");
+    // nor any other name: the producer is asked for (owner, 29 December 2026)
+    expect(suggestWine(facts({ name: "Tignanello" }))).toMatchObject({
+      producer: "",
+      name: "Tignanello",
+    });
   });
 
   it("keeps a place that was read as the producer, and asks at the field", () => {

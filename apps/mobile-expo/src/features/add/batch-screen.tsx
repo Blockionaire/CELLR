@@ -1,10 +1,12 @@
 import {
   countryName,
+  haveIt,
   readGrapes,
   shareWord,
   type RackUnit,
   type RackView,
   type WineSummary,
+  type WineYears,
 } from "@cellr/domain";
 import { Image } from "expo-image";
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
@@ -77,10 +79,12 @@ import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
+import { WishesAfterAdd } from "../wishlist/wishes-after-add";
 import { PART, partOf, partsOf, type Part } from "./batch-parts";
 import {
   addErrorText,
   clockTime,
+  haveText,
   replayText,
   savedLines,
   savedWine,
@@ -156,7 +160,7 @@ export function BatchList({
   );
   const plan = useMemo(() => planPlaces(planItems, units), [planItems, units]);
   const progressRef = useRef<ComponentRef<typeof View>>(null);
-  const { wines: own } = useOwnCellar(scope);
+  const { wines: own, years: ownYears } = useOwnCellar(scope);
   /**
    * After a photo is confirmed. In its review: the next one that needs checking opens (earlier or later in the
    * list), and VoiceOver is told which. On its card: VoiceOver hears it is ready, and goes on at the list's next step.
@@ -250,6 +254,7 @@ export function BatchList({
                   onOpen={(focus) => setOpen({ key: item.key, focus })}
                   open={open?.key === item.key}
                   own={own}
+                  ownYears={ownYears}
                   planItems={planItems}
                   // no plan shown before the places are read: "you have no places" would not be true
                   planned={racks.data ? (plan.get(item.key) ?? null) : null}
@@ -324,6 +329,14 @@ export function BatchList({
           kind="danger"
           label={t("mobile.batch.end")}
           onPress={onEnd}
+        />
+      ) : null}
+      {/* under every button: it comes once the list is read, and may not move what a finger is on its way to */}
+      {done ? (
+        <WishesAfterAdd
+          saved={batch.items.flatMap((i) => (i.saved ? [i.saved] : []))}
+          scope={scope}
+          t={t}
         />
       ) : null}
     </View>
@@ -506,6 +519,7 @@ function Row({
   onConfirmed,
   onLook,
   own,
+  ownYears,
   planned,
   plan,
   planItems,
@@ -524,6 +538,8 @@ function Row({
   onLook: () => void;
   /** The wines in the cellar now. */
   own: readonly WineSummary[];
+  /** And of which years. */
+  ownYears: WineYears;
   planned: PlannedPlace | null;
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
@@ -545,6 +561,14 @@ function Row({
     quickShown &&
     quick.wine !== null &&
     (quick.wine.source !== "chosen" || quick.wine.choice.kind === "new");
+  // a wine of theirs of which only other years are there: said, never shown as this very bottle
+  const now = effective(batch, item);
+  const takes = quickShown ? quick.wine?.choice : now.choice;
+  const have =
+    takes?.kind === "existing" && !item.saved && !item.mergedInto
+      ? haveIt(ownYears, takes.wine.id, now.vintageSet ? now.year : undefined)
+      : null;
+  const otherYears = have?.kind === "same" ? null : haveText(t, have);
   const into = item.mergedInto ? batch.items.find((i) => i.key === item.mergedInto) : null;
   const same = sameWineAs(batch, item);
   const stateText =
@@ -630,6 +654,7 @@ function Row({
                     .join(" · ")}
             </Text>
           ) : null}
+          {otherYears && !quickShown ? <Text variant="small">{otherYears}</Text> : null}
           {workedOut ? (
             <>
               <Text variant="small">{workedOut}</Text>
@@ -672,6 +697,7 @@ function Row({
           batch={batch}
           item={item}
           near={near}
+          otherYears={otherYears}
           onConfirmed={() => onConfirmed(true)}
           onOpen={onOpen}
           quick={quick}
@@ -933,6 +959,7 @@ function QuickConfirm({
   item,
   quick,
   near,
+  otherYears,
   scope,
   onOpen,
   onConfirmed,
@@ -943,6 +970,8 @@ function QuickConfirm({
   quick: QuickLook;
   /** How many wines of the household this new one nearly is, that came after the photo was read (`nearOf`). */
   near: number;
+  /** Which years of the wine offered are there, when this one is not (yet) known to be. */
+  otherYears: string | null;
   scope: AddScope;
   onOpen: (focus: Focus) => void;
   onConfirmed: () => void;
@@ -1002,6 +1031,7 @@ function QuickConfirm({
         ) : (
           <Text weight="medium">{t(`mobile.batch.quick.missing.${quick.missing ?? "other"}`)}</Text>
         )}
+        {otherYears ? <Text variant="small">{otherYears}</Text> : null}
         {wine && wine.source === "match" && quick.others > 0 ? (
           <Text tone="ink2" variant="small">
             {t("mobile.batch.quick.others", { count: quick.others })}

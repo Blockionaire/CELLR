@@ -338,6 +338,14 @@ test.describe("Home's Tonight hero", () => {
     page.on("request", (r) => {
       if (r.url().includes(`/api/v1/bottle-art/${artId}`)) asked.push(r.url());
     });
+    // the hero shows the whole picture, a wine card its small version: each address is asked for once, never again
+    const expectEachAskedOnce = () => {
+      const paths = asked.map((url) => url.slice(url.indexOf("/api/v1/")));
+      const whole = `/api/v1/bottle-art/${artId}`;
+      expect(paths.filter((path) => path === whole)).toEqual([whole]);
+      const others = paths.filter((path) => path !== whole);
+      expect([[], [`${whole}?size=small`]]).toContainEqual(others);
+    };
     await page.goto("/");
     const hero = page.getByTestId("tonight-hero");
     // the page itself asks for it first, ahead of other pictures
@@ -359,7 +367,7 @@ test.describe("Home's Tonight hero", () => {
     const after = (await frame.boundingBox())!;
     expect(after).toEqual(before);
     await page.waitForTimeout(300);
-    expect(asked).toHaveLength(1);
+    expectEachAskedOnce();
     await hero.screenshot({ path: shot("nav-first") });
 
     const nav = page.getByRole("navigation", { name: "Main" });
@@ -388,7 +396,7 @@ test.describe("Home's Tonight hero", () => {
       );
       expect(state).toEqual({ art: true, running: 0 });
     }
-    expect(asked).toHaveLength(1);
+    expectEachAskedOnce();
     await hero.screenshot({ path: shot("nav-return") });
 
     // the same address is "not found" for anyone outside the household (nothing cached reaches them)

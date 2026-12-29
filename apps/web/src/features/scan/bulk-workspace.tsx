@@ -3,8 +3,15 @@
 import { motion } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatVintage, MAX_BOTTLES_PER_ADD, shareWord, type StorageUnitView } from "@cellr/domain";
+import {
+  formatVintage,
+  MAX_BOTTLES_PER_ADD,
+  saysWhichWine,
+  shareWord,
+  type StorageUnitView,
+} from "@cellr/domain";
 import { WineConsentCard } from "@/features/ai-consent/wine";
+import { useHaveIt } from "@/features/cellar/have-it";
 import { LabelImage } from "@/features/cellar/label-image";
 import { resumeClock } from "@/lib/limit-message";
 import { Button } from "@/ui/button";
@@ -65,7 +72,8 @@ const vintageOf = (item: QueueItem): string | null => {
   return facts?.nonVintage ? formatVintage(null) : facts?.year ? formatVintage(facts.year) : null;
 };
 
-function detail(item: QueueItem, t: T): string {
+/** `have`: which years of the wine found are in the cellar, when this one is not among them. */
+function detail(item: QueueItem, t: T, have: string | null): string {
   if (item.error) return item.error;
   if (item.status === "waiting") return t("series.waiting");
   if (item.status === "reading") return t("series.readingHint");
@@ -87,11 +95,13 @@ function detail(item: QueueItem, t: T): string {
     r.outcome === "found"
       ? needsAttention(item)
         ? t("bulk.checkDetail")
-        : t("series.found")
+        : (have ?? t("series.found"))
       : r.outcome === "choose"
         ? t("series.choose")
         : r.outcome === "new"
-          ? t("series.new")
+          ? r.facts && !saysWhichWine(r.facts)
+            ? t("bulk.checkDetail")
+            : t("series.new")
           : t("series.fillIn");
   return [vintageOf(item) ?? (r.outcome === "unread" ? null : t("bulk.noVintage")), kind]
     .filter(Boolean)
@@ -572,6 +582,11 @@ const Row = memo(function Row({
   const t = useTranslations("scan");
   const label = t("series.photoN", { n: item.n });
   const title = headline(item, t);
+  const have = useHaveIt();
+  const found = item.result?.outcome === "found" ? item.result.matches[0]?.wine.id : undefined;
+  const facts = item.result?.facts;
+  const year = facts?.nonVintage ? null : (facts?.year ?? undefined);
+  const other = found && have.isOther(found, year) ? have.textOf(found, year, "short") : null;
   const approvable = canApproveInline(item);
   const open = item.status === "ready";
   const settled = group === "added" || group === "out";
@@ -616,7 +631,7 @@ const Row = memo(function Row({
             )}
             data-testid="state"
           >
-            {detail(item, t)}
+            {detail(item, t, other)}
           </span>
         </button>
         <RowAction item={item} group={group} busy={busy} locked={locked} actions={actions} />

@@ -1,4 +1,10 @@
-import type { CellarItem, DraftFields, WineSummary } from "@cellr/domain";
+import {
+  wineYearsOf,
+  type CellarItem,
+  type DraftFields,
+  type WineSummary,
+  type WineYears,
+} from "@cellr/domain";
 import { filterWines, type SearchHit, type SearchState } from "./search";
 
 /**
@@ -24,6 +30,7 @@ export const OWN_AT_REST = 8;
 export function ownWinesOf(items: readonly CellarItem[]): {
   wines: WineSummary[];
   bottles: ReadonlyMap<string, number>;
+  years: WineYears;
 } {
   const wines = new Map<string, WineSummary>();
   const bottles = new Map<string, number>();
@@ -39,7 +46,7 @@ export function ownWinesOf(items: readonly CellarItem[]): {
         region: item.region,
       });
   }
-  return { wines: [...wines.values()], bottles };
+  return { wines: [...wines.values()], bottles, years: wineYearsOf(items) };
 }
 
 /**

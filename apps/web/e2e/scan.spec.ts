@@ -11,6 +11,7 @@ import {
   chooseFile,
 } from "./helpers";
 import { uniqueSize } from "./photo-size";
+import { addFromReview } from "./scan-helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -168,7 +169,7 @@ test.describe("scanning a label", () => {
     );
     expect(posted).toBe(0);
     await page.getByRole("button", { name: "Sparkling" }).click();
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(page.getByRole("button", { name: "Add 1 bottle" }));
     await expect(page.getByText(/1 bottle of Bollinger Special Cuvée NV/)).toBeVisible();
 
     const [wine] = await sql<{
@@ -195,28 +196,29 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     const { call, householdId } = await furnish(page, request, "scanchoose");
-    for (const [name, type] of [
-      ["Pavillon Rouge", "red"],
-      ["Pavillon Blanc", "white"],
+    // One name in two colours, and another producer's wine of that very name: never offered for this label.
+    for (const [producer, type] of [
+      ["Château Margaux", "red"],
+      ["Château Margaux", "white"],
+      ["Domaine Lointain", "red"],
     ] as const)
-      await call(
-        "post",
-        "/wines",
-        { producer: "Château Margaux", name, type, countryCode: "FR" },
-        201,
-      );
+      await call("post", "/wines", { producer, name: "Pavillon", type, countryCode: "FR" }, 201);
     const size = await uniqueSize();
     await program(size, {
-      content: label({ wine_name: null, appellation: null, region: null, wine_type: null }),
+      content: label({ wine_name: "Pavillon", appellation: null, region: null, wine_type: null }),
     });
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, size));
     await expect(page.getByRole("heading", { name: "Is it one of these?" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Pavillon Rouge/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Pavillon Blanc/ })).toBeVisible();
+    const candidates = page.getByTestId("scan-candidate");
+    await expect(candidates).toHaveCount(2);
+    const red = candidates.filter({ hasText: "Red" }).getByRole("button");
+    const white = candidates.filter({ hasText: "White" }).getByRole("button");
+    await expect(red).toBeVisible();
+    await expect(white).toBeVisible();
     await page.screenshot({ path: shot(`scan-choose-${project()}`), fullPage: true });
 
-    // Two cuvées of one producer: none is chosen for the person, and nothing is added until one is.
+    // The colour was not read: none is chosen for the person, and nothing is added until one is.
     await expect(page.locator('[data-testid="scan-candidate"][data-selected="true"]')).toHaveCount(
       0,
     );
@@ -227,26 +229,26 @@ test.describe("scanning a label", () => {
     );
 
     // Choosing, changing the mind, trying a new wine: all on this screen, and the vintage stays as typed.
-    await page.getByRole("button", { name: /Pavillon Blanc/ }).click();
+    await white.click();
     await expect(page.getByTestId("scan-review-error")).toHaveCount(0);
-    await page.getByRole("button", { name: /Pavillon Rouge/ }).click();
+    await red.click();
     await expect(
       page.locator('[data-testid="scan-candidate"][data-selected="true"]'),
-    ).toContainText("Pavillon Rouge");
+    ).toContainText("Red");
     await page.getByRole("button", { name: "None of these: it is a new wine" }).click();
     await expect(page.getByTestId("scan-review-new")).toBeVisible();
     await expect(page.getByLabel("Producer")).toHaveValue("Château Margaux");
-    await page.getByRole("button", { name: /Pavillon Blanc/ }).click();
+    await white.click();
     await expect(page.getByTestId("scan-review-new")).toHaveCount(0);
     await expect(page.getByLabel("Vintage")).toHaveValue("2014");
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByText(/1 bottle of Château Margaux Pavillon Blanc 2014/)).toBeVisible();
+    await expect(page.getByText(/1 bottle of Château Margaux Pavillon 2014/)).toBeVisible();
     // No wine was made on the way.
     const [made] = await sql<{ n: number }>(
       "select count(*)::int as n from public.wines where owner_household_id = $1",
       [householdId],
     );
-    expect(made!.n).toBe(2);
+    expect(made!.n).toBe(3);
   });
 
   test("a grape without a kind on the label: the kind is suggested, says so, and can be changed", async ({

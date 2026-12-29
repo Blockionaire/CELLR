@@ -1295,10 +1295,6 @@
     "valueAuctionOffer": "Price at one auction: {price}.",
     "valueAuctionRange": "Prices at auctions: {low} to {high}."
   },
-  "insightsEntry": {
-    "title": "Insights",
-    "cta": "View insights"
-  },
   "insightsPage": {
     "title": "Insights",
     "subtitle": "Your cellar in numbers, worked out from what you already keep.",
@@ -2034,12 +2030,21 @@
       "singleHint": "One label, one wine. Say how many bottles when you check it.",
       "batchHint": "Up to 20 wines in a row: a photo per label, read while you go on. Then check and add them."
     },
+    "have": {
+      "from": "{years, select, none {without a vintage} other {from {years}{also, select, yes { and without a vintage} other {}}}}",
+      "same": "You have this wine {from}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "You have this wine, {from}. {year, select, none {This bottle has no vintage: it is added beside it.} other {This bottle is from {year}: that year is added beside it.}}",
+      "unknown": "You have this wine, {from}.",
+      "ask": "This one is in your cellar, {from}. Is it the same wine?"
+    },
     "why": {
       "catalog_identity": "Exactly this name in the CELLR catalogue",
       "alias": "Matched on another name of this wine",
       "own_identity": "Your own wine, exactly this name",
       "own_similar": "Your own wine, with a similar name",
       "similar_name": "A similar name, not the same",
+      "maker_written": "The producer is written differently here",
+      "style_word": "Only one of the two names says how dry or sweet it is",
       "other_bottling": "Another bottling of a similar name",
       "producer_only": "The same producer; no wine name was read",
       "type_differs": "Another colour than was read",

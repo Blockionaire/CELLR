@@ -3,7 +3,8 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogSearchHit, ScanResult, WineSummary } from "@cellr/domain";
+import type { CatalogSearchHit, CellarItem, ScanResult, WineSummary } from "@cellr/domain";
+import { cellarKey } from "@/features/cellar/hooks";
 import { livePage } from "@/test/pressing";
 import { ToastProvider } from "@/ui/toast";
 import en from "../../../messages/en.json";
@@ -23,9 +24,15 @@ const goOn = vi.hoisted(() => ({ goOnFrom: vi.fn(), goOnTo: vi.fn() }));
 vi.mock("@/features/cellar/go-on", () => goOn);
 
 /** A record of an external source in the review of a scan, as a person uses it: tapped, changed, and left again. */
+let cellar: Pick<CellarItem, "wineId" | "year" | "count">[] = [];
+const client = () => {
+  const made = new QueryClient();
+  made.setQueryData(cellarKey, { items: cellar });
+  return made;
+};
 const draw = (node: ReactNode) =>
   renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client()}>
       <NextIntlClientProvider
         locale="en"
         messages={en}
@@ -114,13 +121,111 @@ const USE = "Use these details";
 const WITHOUT = "Go on without Fixture Wines";
 const CREDIT = "By Fixture Wines";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  cellar = [];
+});
+
+describe("a wine they have, of another year", () => {
+  const barolo = (id: string, type: WineSummary["type"] = "red"): WineSummary => ({
+    id,
+    producer: "Cantina Fittizia",
+    name: "Barolo",
+    type,
+    countryCode: "IT",
+    region: "Piemonte",
+  });
+  const read = (
+    wines: WineSummary[],
+    outcome: "found" | "choose",
+    label: Partial<NonNullable<ScanResult["facts"]>> = {},
+  ) =>
+    page(
+      { producer: "Cantina Fittizia", name: "Barolo", type: "red", countryCode: "IT", ...label },
+      { wines, over: { outcome, matches: wines.map((wine) => ({ wine, score: 1 })) } },
+    );
+  const haves = (html: string) =>
+    [...html.matchAll(/data-testid="scan-have">([^<]*)</g)].map((m) => m[1]);
+
+  it("is said with the years that are there, and that this year is added", () => {
+    cellar = [{ wineId: "w1", year: 2016, count: 2 }];
+    expect(haves(read([barolo("w1")], "found").html())).toEqual([
+      "You have this wine, from 2016. This bottle is from 2019: that year is added beside it.",
+    ]);
+  });
+
+  it("without a vintage is said in words, on either side", () => {
+    cellar = [
+      { wineId: "w1", year: 2016, count: 2 },
+      { wineId: "w1", year: null, count: 1 },
+    ];
+    expect(haves(read([barolo("w1")], "found").html())).toEqual([
+      "You have this wine, from 2016 and without a vintage. This bottle is from 2019: that year is added beside it.",
+    ]);
+    const none = { year: null, nonVintage: true };
+    expect(haves(read([barolo("w1")], "found", none).html())).toEqual([
+      "You have this wine without a vintage: 1 bottle.",
+    ]);
+    cellar = [{ wineId: "w1", year: 2016, count: 2 }];
+    expect(haves(read([barolo("w1")], "found", none).html())).toEqual([
+      "You have this wine, from 2016. This bottle has no vintage: it is added beside it.",
+    ]);
+  });
+
+  it("under a producer written longer: asked, with why, never that they have it", () => {
+    cellar = [{ wineId: "w1", year: 2019, count: 2 }];
+    const theirs = { ...barolo("w1"), producer: "Cantina Mario Fittizia", name: "Barolo Prova" };
+    const review = read([theirs], "choose", { name: "Prova", appellation: "Barolo" });
+    expect(haves(review.html())).toEqual([
+      "This one is in your cellar, from 2019. Is it the same wine?",
+    ]);
+    expect(review.text()).toContain("The producer is written differently here");
+    expect(review.text()).not.toContain("You have this wine");
+  });
+
+  it("comes after the one of which this very year is there", () => {
+    cellar = [
+      { wineId: "w1", year: 2016, count: 2 },
+      { wineId: "w2", year: 2019, count: 1 },
+    ];
+    const [first, second] = haves(read([barolo("w1"), barolo("w2", "white")], "choose").html());
+    expect(first).toContain("2019");
+    expect(first).not.toContain("is added beside it");
+    expect(second).toContain("from 2016");
+  });
+
+  it("of one name in two colours: each says its colour, also when the server gave no reasons", () => {
+    const wines = [barolo("w1"), barolo("w2", "white")];
+    const review = page(
+      { producer: "Cantina Fittizia", name: "Barolo", type: null, countryCode: "IT" },
+      {
+        wines,
+        over: {
+          outcome: "choose",
+          matches: wines.map((wine) => ({ wine, score: 1 })),
+          resolution: { status: "ambiguous", reasons: {}, records: [] },
+        },
+      },
+    );
+    const shown = review.html().split('data-testid="scan-candidate"').slice(1);
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toContain("Red · ");
+    expect(shown[1]).toContain("White · ");
+  });
+});
+
+describe("a label without a wine's name", () => {
+  it("leaves the name empty, to be asked for: the producer does not stand in for it", () => {
+    const review = page({ producer: "Cantina Fittizia", name: null });
+    expect([review.value("Producer"), review.value("Wine name")]).toEqual(["Cantina Fittizia", ""]);
+  });
+});
 
 describe("a record in the review of a scan", () => {
   it("fills in only what the label did not say, with its credit and what differs", async () => {
     const review = page();
-    // the only name on the label stands in for the maker, until something better is known
-    expect([review.value("Producer"), review.value("Region")]).toEqual(["Exemple", ""]);
+    // no producer read: it is asked for, and the wine's name does not stand in for it
+    expect([review.value("Producer"), review.value("Region")]).toEqual(["", ""]);
     await review.press(USE);
     expect([review.value("Producer"), review.value("Region")]).toEqual([
       "Domaine Fictif",
@@ -145,11 +250,7 @@ describe("a record in the review of a scan", () => {
     expect(goOn.goOnFrom).toHaveBeenCalledTimes(1);
     await review.press(WITHOUT);
     expect(goOn.goOnFrom).toHaveBeenCalledTimes(2);
-    expect(["Producer", "Wine name", "Region"].map(review.value)).toEqual([
-      "Exemple",
-      "Exemple",
-      "",
-    ]);
+    expect(["Producer", "Wine name", "Region"].map(review.value)).toEqual(["", "Exemple", ""]);
     expect(review.html()).not.toContain("data-record-used");
     expect(review.text()).not.toContain(WITHOUT);
     // offered again, as before

@@ -205,6 +205,13 @@ export async function takeOff(
   return "removed";
 }
 
+/** Whether there is still a wish on the list for this wine and vintage, whoever made it. */
+export const stillWished = async (
+  api: ApiClient,
+  wish: OneWish,
+  current: () => boolean,
+): Promise<boolean> => (await findWish(api, wish, only(current))) !== null;
+
 export interface PutBack {
   send: () => Promise<"back">;
   open: () => boolean;

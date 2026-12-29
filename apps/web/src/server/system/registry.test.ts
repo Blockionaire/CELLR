@@ -27,9 +27,11 @@ const text = (rel: string) => {
 };
 
 describe("the repository inventory", () => {
+  // Reads the migrations and the entire web and mobile source trees synchronously.
+  // A cold checkout on a busy Windows machine took 26 s for this check alone.
   it("is up to date (run `pnpm architecture:inventory` after changing tables, routes, buckets, jobs or modules)", () => {
     expect(buildInventory(ROOT)).toEqual(committed);
-  });
+  }, 60_000);
   it("found what the repository certainly has", () => {
     expect(committed.tables.length).toBeGreaterThanOrEqual(58);
     expect(committed.apiRoutes.length).toBeGreaterThanOrEqual(80);
@@ -158,6 +160,7 @@ describe("the code's links are in the register", () => {
     ).toEqual([]);
   });
 
+  // These two checks populate the file cache on first reading each source tree.
   it("the native proof client reaches CELLR over HTTP only: no import from the web app, no table access", () => {
     const reached = MOBILE_FILES.flatMap((f) => [
       ...runtimeImports(text(f))
@@ -168,7 +171,7 @@ describe("the code's links are in the register", () => {
       ),
     ]);
     expect(reached).toEqual([]);
-  });
+  }, 20_000);
 
   it("every GitHub Actions workflow belongs to a component", () => {
     expect(committed.workflows.map((w) => w.file).filter((f) => ownerOf(f) === null)).toEqual([]);
@@ -187,7 +190,7 @@ describe("the code's links are in the register", () => {
       }
     }
     expect(Object.fromEntries(missing)).toEqual({});
-  });
+  }, 20_000);
 
   it("every table a component reads or writes is a data edge to the table's owner", () => {
     const tableOwner = new Map(
@@ -278,7 +281,11 @@ describe("the register stays on the server", () => {
         (f) =>
           !f.includes(`${path.sep}server${path.sep}system${path.sep}`) && !/\.test\.tsx?$/.test(f),
       )
-      .filter((f) => /(from|import\()\s*["'][^"']*server\/system\//.test(readFileSync(f, "utf8")))
+      .filter((f) =>
+        /(from|import\()\s*["'][^"']*server\/system\//.test(
+          text(path.relative(ROOT, f).split(path.sep).join("/")),
+        ),
+      )
       .map((f) => path.relative(SRC, f));
     expect(importers).toEqual([path.join("server", "admin", "service.ts")]);
   });

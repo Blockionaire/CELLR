@@ -1,4 +1,5 @@
 import {
+  askedBecause,
   CreateWineSchema,
   creditOf,
   draftOrigins,
@@ -287,11 +288,16 @@ export function existingOrigins(
   return existingWineOrigins(wine, result.facts, pathOf(result));
 }
 
-/** Why the server offers this wine: what tells the candidates apart. Empty when it does not say. */
-export const whyOf = (result: ScanResult, wineId: string): ResolveReason[] =>
-  (result.resolution?.reasons[wineId] ?? []).filter((r): r is ResolveReason =>
+/**
+ * Why the server offers this wine: what tells the candidates apart. When it does not say, only what there is to ask
+ * about it (its producer is written otherwise): that is always said.
+ */
+export const whyOf = (result: ScanResult, wine: WineSummary): ResolveReason[] =>
+  result.resolution?.reasons[wine.id]?.filter((r): r is ResolveReason =>
     (RESOLVE_REASONS as readonly string[]).includes(r),
-  );
+  ) ??
+  (result.facts && askedBecause(result.facts, wine)) ??
+  [];
 
 /** The wines the review offers already: known when the photo was read. */
 export const offeredBy = (review: Review): WineSummary[] =>

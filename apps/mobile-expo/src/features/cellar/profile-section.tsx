@@ -104,19 +104,7 @@ export function WineProfile({
               />
             </View>
           ) : null}
-          {stored.output.sources.length > 0 ? (
-            <SourceLinks sources={stored.output.sources} />
-          ) : null}
-          <Text tone="ink2" variant="caption">
-            {[
-              stored.output.evidence ? t(`evidence.${stored.output.evidence}`) : null,
-              t("estimateNote", { level: t(`confidence.${stored.output.confidence}`) }),
-              "·",
-              t("writtenOn", { day: formatDay(stored.generatedAt, locale) }),
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          </Text>
+          <ProfileNote generatedAt={stored.generatedAt} out={stored.output} />
         </>
       ) : (
         <>
@@ -136,7 +124,8 @@ export function WineProfile({
   );
 }
 
-function Profile({ out }: { out: InsightOutput }) {
+/** What a stored profile says, the taste and the dishes apart (`TasteSection`, `PairsSection`). */
+export function Profile({ out }: { out: InsightOutput }) {
   const styles = useStyles();
   const t = useTranslations("insights");
   const stats: (readonly [string, string])[] = [];
@@ -172,6 +161,27 @@ function Profile({ out }: { out: InsightOutput }) {
           <Text>{out.aging}</Text>
         </View>
       ) : null}
+    </>
+  );
+}
+
+/** Where a profile comes from: its pages, and that it is an estimate, how sure, and of which day. Goes with every one. */
+export function ProfileNote({ out, generatedAt }: { out: InsightOutput; generatedAt: string }) {
+  const locale = useLocale();
+  const t = useTranslations("insights");
+  return (
+    <>
+      {out.sources.length > 0 ? <SourceLinks sources={out.sources} /> : null}
+      <Text tone="ink2" variant="caption">
+        {[
+          out.evidence ? t(`evidence.${out.evidence}`) : null,
+          t("estimateNote", { level: t(`confidence.${out.confidence}`) }),
+          "·",
+          t("writtenOn", { day: formatDay(generatedAt, locale) }),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </Text>
     </>
   );
 }

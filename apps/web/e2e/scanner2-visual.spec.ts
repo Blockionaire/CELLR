@@ -309,14 +309,11 @@ test("the states in between, in both themes", async ({ browser, request }) => {
       const page = await context.newPage();
       const { email } = await arrive(page, "s2states");
       const { call } = await apiClient(request, email);
-      for (const [name, type] of [
-        ["Pavillon Rouge", "red"],
-        ["Pavillon Blanc", "white"],
-      ] as const)
+      for (const type of ["red", "white"] as const)
         await call(
           "post",
           "/wines",
-          { producer: "Château Margaux", name, type, countryCode: "FR" },
+          { producer: "Château Margaux", name: "Pavillon", type, countryCode: "FR" },
           201,
         );
 
@@ -341,7 +338,7 @@ test("the states in between, in both themes", async ({ browser, request }) => {
 
       await single(
         page,
-        label({ wine_name: null, appellation: null, region: null, wine_type: null }),
+        label({ wine_name: "Pavillon", appellation: null, region: null, wine_type: null }),
       );
       await expect(page.getByRole("heading", { name: "Is it one of these?" })).toBeVisible();
       await page.waitForTimeout(900);

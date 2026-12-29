@@ -77,7 +77,7 @@ describe("using a record", () => {
 
   it("takes the place of a stand-in: the only name on the label is not a producer that was read", () => {
     const read = facts({ name: "Cuvée Exemple" });
-    expect(started(read).producer).toBe("Cuvée Exemple");
+    expect(started(read).producer).toBe("");
     expect(used(read)).toMatchObject({ producer: "Domaine Fictif", name: "Cuvée Exemple" });
     const place = facts({ producer: "Domaine Fictif", appellation: "Fictif-Contrôlée" });
     expect(started(place)).toMatchObject({ name: "Fictif-Contrôlée", region: "Fictif-Contrôlée" });

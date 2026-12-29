@@ -60,6 +60,7 @@ describe("the taste profile service", () => {
     listMyTastings: vi.fn(async () => [row(), row({ wineId: "w2", vintageId: "v2" })]),
     listInsights: vi.fn(async () => new Map()),
     listAvailableVintages: vi.fn(async (_h: string, ids: string[]) => new Set(ids)),
+    listPaid: vi.fn(async () => new Map()),
     getPreferences: vi.fn(async () => ({ ...NO_PREFERENCES, body: 4 })),
     savePreferences: vi.fn(async () => true),
     ...over,
@@ -103,6 +104,52 @@ describe("the taste profile service", () => {
       ["v1", true],
       ["v2", true],
     ]);
+  });
+
+  const six = ["a", "b", "c", "d", "e", "f"].map((id) =>
+    row({ wineId: id, vintageId: `v${id}`, score: 9, region: "Rioja" }),
+  );
+
+  it("the best value: asked in my household and its currency, only for wines I rated highly", async () => {
+    const rows = [...six, row({ wineId: "poor", vintageId: "vpoor", score: 4 })];
+    const prices = [1500, 900, 3000, 4000, 5000, 6000];
+    const listPaid = vi.fn(async () => new Map(six.map((r, i) => [r.vintageId, prices[i]!])));
+    const view = await service(
+      repo({ listMyTastings: vi.fn(async () => rows), listPaid }),
+    ).profile();
+    expect(listPaid).toHaveBeenCalledWith(
+      "h-active",
+      six.map((r) => r.vintageId),
+      "EUR",
+    );
+    expect(view.currency).toBe("EUR");
+    expect(view.bestValue).toMatchObject([
+      { vintageId: "vb", paidCents: 900, available: true },
+      { vintageId: "va", paidCents: 1500 },
+      { vintageId: "vc", paidCents: 3000 },
+    ]);
+  });
+
+  it("prices that cannot be read hide the best value and nothing else", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = await service(
+      repo({
+        listMyTastings: vi.fn(async () => six),
+        listPaid: vi.fn(async () => {
+          throw new Error("down");
+        }),
+      }),
+    ).profile();
+    expect(view.bestValue).toEqual([]);
+    expect(view.overview.favouriteRegions).toMatchObject([{ key: "Rioja", wines: 6 }]);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it("too few wines rated highly: no prices are read", async () => {
+    const r = repo();
+    expect((await service(r).profile()).bestValue).toEqual([]);
+    expect(r.listPaid).not.toHaveBeenCalled();
   });
 
   it("no example wines: no availability lookup", async () => {
@@ -161,6 +208,7 @@ describe("the taste queries", () => {
           select: () => q,
           eq: (c: string, v: unknown) => (call.filters.push(["eq", c, v]), q),
           in: (c: string, v: unknown) => (call.filters.push(["in", c, v]), q),
+          gt: (c: string, v: unknown) => (call.filters.push(["gt", c, v]), q),
           not: () => q,
           order: () => q,
           range: () => q,
@@ -222,6 +270,28 @@ describe("the taste queries", () => {
       ["in", "status", ["in_cellar", "opened"]],
     ]);
     expect([...found]).toEqual(["v2"]);
+  });
+
+  it("what was paid: the household's standard bottles with a price in its currency, the mean per vintage", async () => {
+    const { db, calls } = recordingDb({
+      bottles: [
+        { id: "b1", vintage_id: "v1", purchase_price_cents: 1000 },
+        { id: "b2", vintage_id: "v1", purchase_price_cents: 2000 },
+        { id: "b3", vintage_id: "v2", purchase_price_cents: 900 },
+      ],
+    });
+    const paid = await createTasteRepository(db).listPaid("h1", ["v1", "v2", "v1"], "EUR");
+    expect(calls[0]!.filters).toEqual([
+      ["eq", "household_id", "h1"],
+      ["in", "vintage_id", ["v1", "v2"]],
+      ["eq", "currency", "EUR"],
+      ["eq", "format_ml", 750],
+      ["gt", "purchase_price_cents", 0],
+    ]);
+    expect([...paid]).toEqual([
+      ["v1", 1500],
+      ["v2", 900],
+    ]);
   });
 
   it("preferences: keyed by my own id; unset stays unset", async () => {

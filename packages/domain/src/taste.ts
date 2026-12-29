@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WINE_TYPES, type WineType } from "./cellar";
+import { normalizeText, WINE_TYPES, type WineType } from "./cellar";
 
 /**
  * MY TASTE PROFILE: what I have tasted, what I consistently rated highly, and where I like a wine to sit on the
@@ -24,6 +24,8 @@ export const FAVOURITE_MIN_SCORE = 7; // 3.5 stars, on the stored 1..10 scale
 export const MIN_TREND_WINES = 3;
 export const TREND_MIN_SCORE = 8; // 4 stars
 export const MIN_TYPE_RATED = 2;
+/** The best value shows three wines, so it needs twice as many to choose from: else the dearest would be among them. */
+export const MIN_PRICED_WINES = 6;
 
 export const TASTE_SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 export type TasteScale = (typeof TASTE_SCALES)[number];
@@ -117,6 +119,10 @@ export interface TasteSection {
   favouriteGrapes: Favourite[];
   /** Overview only: kinds of wine I rate highly. */
   favouriteStyles: Favourite[];
+  /** Absent from an older server. */
+  favouriteProducers?: Favourite[];
+  /** What one more wine I like would make a favourite, the highest rated first. Absent from an older server. */
+  nearly?: Array<{ kind: "producer" | "region" | "grape"; key: string; wines: number }>;
   /** Most tasted regions (frequency), apart from preference. */
   mostTastedRegions: Array<{ key: string; wines: number }>;
   /** Trend on each scale from wines I rated highly; null when the evidence is too thin. */
@@ -139,6 +145,32 @@ export interface TasteProfileView {
   overview: TasteSection;
   /** Per kind of wine, for every kind I have tasted. */
   byType: Partial<Record<WineType, TasteSection>>;
+  /** What is not to be called "to my taste", however much I like its region. Absent from an older server. */
+  ratedLow?: RatedLow;
+  /**
+   * The wines I rated 4 stars or more that cost least per bottle, by what the household paid, in its currency. Empty
+   * until enough of them have a price; absent from an older server.
+   */
+  bestValue?: ValueWine[];
+  currency?: string;
+}
+
+/** What I rated below what a favourite needs, by the mean of my stars over everything I tasted. */
+export interface RatedLow {
+  /** By `wineId`. */
+  wines: string[];
+  /**
+   * Producers, per kind of wine I tasted: by my stars for that kind of theirs, or for all of theirs when I rated none
+   * of that kind. So a producer whose reds I love stays one for red when I did not like the whites.
+   */
+  producers: Partial<Record<WineType, string[]>>;
+  /** Wines of those producers that I did rate highly, by `wineId`: my stars for a wine go before those for its maker. */
+  exceptions: string[];
+}
+
+export interface ValueWine extends WineRef {
+  /** Mean paid per standard bottle of this wine. */
+  paidCents: number;
 }
 
 /** The tabs: Overview, the four main kinds always, and any other kind I have tasted. */
@@ -211,14 +243,23 @@ export function winePoints(tastings: readonly TasteTasting[]): WinePoint[] {
   });
 }
 
-function favourites(points: readonly WinePoint[], keysOf: (p: WinePoint) => string[]): Favourite[] {
+const producerOf = (p: WinePoint) => {
+  const producer = clean(p.ref.producer);
+  return producer ? [producer] : [];
+};
+
+/** The rated wines by what `keysOf` says of them, each group with the mean of its scores. */
+function grouped(points: readonly WinePoint[], keysOf: (p: WinePoint) => string[]) {
   const groups = new Map<string, WinePoint[]>();
   for (const p of points) {
     if (p.score === null) continue;
     for (const k of keysOf(p)) groups.set(k, [...(groups.get(k) ?? []), p]);
   }
-  return [...groups.entries()]
-    .map(([key, ps]) => ({ key, ps, m: mean(ps.map((p) => p.score!)) }))
+  return [...groups.entries()].map(([key, ps]) => ({ key, ps, m: mean(ps.map((p) => p.score!)) }));
+}
+
+function favourites(points: readonly WinePoint[], keysOf: (p: WinePoint) => string[]): Favourite[] {
+  return grouped(points, keysOf)
     .filter((g) => g.ps.length >= MIN_FAVOURITE_WINES && g.m >= FAVOURITE_MIN_SCORE)
     .sort((a, b) => b.m - a.m || b.ps.length - a.ps.length || a.key.localeCompare(b.key))
     .slice(0, 3)
@@ -231,6 +272,28 @@ function favourites(points: readonly WinePoint[], keysOf: (p: WinePoint) => stri
         .slice(0, 3)
         .map((p) => ({ ...p.ref, score: Math.round(p.score!), available: false })),
     }));
+}
+
+/** Groups one wine short of a favourite, each of their wines rated as highly as one: 5 and 2 stars is no such pair. */
+function nearlyFavourites(points: readonly WinePoint[]): NonNullable<TasteSection["nearly"]> {
+  const kinds = {
+    producer: (p: WinePoint) => producerOf(p),
+    region: (p: WinePoint) => (p.region ? [p.region] : []),
+    grape: (p: WinePoint) => p.grapes,
+  };
+  return (["region", "grape", "producer"] as const)
+    .flatMap((kind) =>
+      grouped(points, kinds[kind])
+        .filter(
+          (g) =>
+            g.ps.length === MIN_FAVOURITE_WINES - 1 &&
+            g.ps.every((p) => p.score! >= FAVOURITE_MIN_SCORE),
+        )
+        .map((g) => ({ kind, key: g.key, wines: g.ps.length, m: g.m })),
+    )
+    .sort((a, b) => b.m - a.m)
+    .slice(0, 3)
+    .map(({ kind, key, wines }) => ({ kind, key, wines }));
 }
 
 export function tasteSection(
@@ -263,6 +326,8 @@ export function tasteSection(
     favouriteRegions: favourites(points, (p) => (p.region ? [p.region] : [])),
     favouriteGrapes: favourites(points, (p) => p.grapes),
     favouriteStyles: styles ? favourites(points, (p) => [p.type]) : [],
+    favouriteProducers: favourites(points, producerOf),
+    nearly: nearlyFavourites(points),
     mostTastedRegions: [...regionCounts.entries()]
       .filter(([, n]) => n >= 2)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -270,6 +335,71 @@ export function tasteSection(
       .map(([key, wines]) => ({ key, wines })),
     trends,
     grapesKnown: points.filter((p) => p.grapes.length > 0).length,
+  };
+}
+
+/** The vintages of wines I rated 4 stars or more on average: the ones whose price to ask for. */
+export const wellRated = (tastings: readonly TasteTasting[]): string[] => {
+  const wines = new Set(
+    winePoints(tastings)
+      .filter((p) => p.score !== null && p.score >= TREND_MIN_SCORE)
+      .map((p) => p.wineId),
+  );
+  return [...new Set(tastings.filter((t) => wines.has(t.wineId)).map((t) => t.vintageId))];
+};
+
+/**
+ * The wines I rated 4 stars or more that cost least, `paid` by vintage: three, out of at least MIN_PRICED_WINES with a
+ * price, so never more than the cheaper half.
+ */
+export function bestValue(
+  tastings: readonly TasteTasting[],
+  paid: ReadonlyMap<string, number>,
+): ValueWine[] {
+  const priced = winePoints(tastings).flatMap((p) => {
+    if (p.score === null || p.score < TREND_MIN_SCORE) return [];
+    const vintages = new Set(tastings.filter((t) => t.wineId === p.wineId).map((t) => t.vintageId));
+    const prices = [...vintages].flatMap((v) => paid.get(v) ?? []);
+    if (prices.length === 0) return [];
+    return [
+      {
+        ...p.ref,
+        score: Math.round(p.score),
+        available: false,
+        paidCents: Math.round(mean(prices)),
+      },
+    ];
+  });
+  if (priced.length < MIN_PRICED_WINES) return [];
+  return priced.sort((a, b) => a.paidCents - b.paidCents || b.score - a.score).slice(0, 3);
+}
+
+function ratedLow(tastings: readonly TasteTasting[], types: readonly WineType[]): RatedLow {
+  const rated = winePoints(tastings).filter((p) => p.score !== null);
+  const isLow = (points: readonly WinePoint[]) =>
+    mean(points.map((p) => p.score!)) < FAVOURITE_MIN_SCORE;
+  const makers = new Map<string, WinePoint[]>();
+  for (const p of rated) {
+    const key = normalizeText(p.ref.producer);
+    makers.set(key, [...(makers.get(key) ?? []), p]);
+  }
+  const lowFor = (type: WineType) =>
+    [...makers.values()].flatMap((all) => {
+      const own = all.filter((p) => p.type === type);
+      return isLow(own.length > 0 ? own : all) ? [all[0]!.ref.producer] : [];
+    });
+  const producers = Object.fromEntries(
+    types.map((type) => [type, lowFor(type)]),
+  ) as RatedLow["producers"];
+  const low = new Map(
+    types.map((type) => [type, new Set((producers[type] ?? []).map(normalizeText))]),
+  );
+  return {
+    wines: rated.filter((p) => isLow([p])).map((p) => p.wineId),
+    producers,
+    exceptions: rated
+      .filter((p) => !isLow([p]) && low.get(p.type)?.has(normalizeText(p.ref.producer)))
+      .map((p) => p.wineId),
   };
 }
 
@@ -305,6 +435,7 @@ export function buildTasteProfile(
     distribution,
     overview: tasteSection(tastings, { styles: true }),
     byType,
+    ratedLow: ratedLow(tastings, Object.keys(byType) as WineType[]),
   };
 }
 
@@ -358,21 +489,30 @@ const allSections = (view: Pick<TasteProfileView, "overview" | "byType">) => [
   ...Object.values(view.byType),
 ];
 const allExamples = (section: TasteSection) =>
-  [...section.favouriteRegions, ...section.favouriteGrapes, ...section.favouriteStyles].flatMap(
-    (f) => f.examples,
-  );
+  [
+    ...section.favouriteRegions,
+    ...section.favouriteGrapes,
+    ...section.favouriteStyles,
+    ...(section.favouriteProducers ?? []),
+  ].flatMap((f) => f.examples);
+
+/** A profile as far as it names wines whose pages may open. */
+type WithExamples = Pick<TasteProfileView, "overview" | "byType" | "bestValue">;
+const allNamed = (view: WithExamples) => [
+  ...allSections(view).flatMap(allExamples),
+  ...(view.bestValue ?? []),
+];
 
 /** The vintages shown as example wines (at most a few per favourite): the ones whose availability to ask. */
-export const tasteExampleVintageIds = (view: Pick<TasteProfileView, "overview" | "byType">) => [
-  ...new Set(allSections(view).flatMap((s) => allExamples(s).map((e) => e.vintageId))),
+export const tasteExampleVintageIds = (view: WithExamples) => [
+  ...new Set(allNamed(view).map((e) => e.vintageId)),
 ];
 
 /** Marks each example wine available when the household still has its vintage. */
-export function withExampleAvailability<V extends Pick<TasteProfileView, "overview" | "byType">>(
+export function withExampleAvailability<V extends WithExamples>(
   view: V,
   available: ReadonlySet<string>,
 ): V {
-  for (const s of allSections(view))
-    for (const e of allExamples(s)) e.available = available.has(e.vintageId);
+  for (const e of allNamed(view)) e.available = available.has(e.vintageId);
   return view;
 }

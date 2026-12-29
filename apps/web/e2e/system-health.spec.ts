@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { STACK, arrive, audit, signIn, sql } from "./helpers";
 
 /**
@@ -10,16 +11,11 @@ import { STACK, arrive, audit, signIn, sql } from "./helpers";
  *   - monitoring being slow or gone never blocks the architecture map;
  *   - nothing of it is visible to non-admins or in public endpoints.
  */
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 const CRON = { authorization: "Bearer local-stack-cron" };
 const READY = { authorization: "Bearer local-stack-ready-token-000000000000" };
 
 async function asAdmin(browser: Browser, phone = false) {
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext(
     phone
       ? {

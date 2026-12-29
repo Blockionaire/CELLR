@@ -68,6 +68,32 @@ export function createTasteRepository(db: Db): TasteRepository {
       return available;
     },
 
+    async listPaid(householdId, vintageIds, currency) {
+      const paid = new Map<string, number[]>();
+      const ids = [...new Set(vintageIds)];
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await allRows((from, to) =>
+          db
+            .from("bottles")
+            .select("id, vintage_id, purchase_price_cents")
+            .eq("household_id", householdId)
+            .in("vintage_id", ids.slice(i, i + 100))
+            .eq("currency", currency)
+            .eq("format_ml", 750)
+            .gt("purchase_price_cents", 0)
+            .order("id")
+            .range(from, to),
+        );
+        if (error) throw mapDbError(error);
+        for (const b of data)
+          if (b.purchase_price_cents !== null)
+            paid.set(b.vintage_id, [...(paid.get(b.vintage_id) ?? []), b.purchase_price_cents]);
+      }
+      return new Map(
+        [...paid].map(([id, prices]) => [id, prices.reduce((a, b) => a + b, 0) / prices.length]),
+      );
+    },
+
     async listInsights(householdId, vintageIds) {
       const out = new Map<string, InsightOutput>();
       const ids = [...new Set(vintageIds)];

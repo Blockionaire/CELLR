@@ -121,6 +121,11 @@ describe("searching my wines from a scan", () => {
       ["w1", 5],
       ["w2", 1],
     ]);
+    // and keeps them apart too, for what is said beside a bottle of another year
+    expect([...cellar.years.get("w1")!]).toEqual([
+      [2018, 2],
+      [2019, 3],
+    ]);
   });
 
   it("none of them: the new wine keeps its fields; only a label that gave nothing takes what was typed", () => {

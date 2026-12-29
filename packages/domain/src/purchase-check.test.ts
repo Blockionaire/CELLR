@@ -199,9 +199,28 @@ describe("1. already in your cellar?", () => {
   });
 
   it("no name on the label: never confirmed, at most possibly the estate's wine", () => {
-    const estate = item({ producer: "Château Example", wineName: "Grand Vin", year: 2019 });
-    const r = checkPurchase(input({ wine: wine({ name: null }), items: [estate] }));
-    expect(r.ownership.kind).toBe("possible");
+    const of = (wineName: string) =>
+      checkPurchase(
+        input({
+          wine: wine({ name: null, appellation: "Margaux" }),
+          items: [item({ producer: "Château Example", wineName, year: 2019 })],
+        }),
+      ).ownership.kind;
+    // called after the producer, as the estate's first wine, or by the appellation on this label: that may be it
+    for (const name of ["Château Example", "Grand Vin", "Margaux"])
+      expect(of(name), name).toBe("possible");
+    // another name has nothing to do with it: "a very similar name" would not be true
+    expect(of("Cuvée Beta")).toBe("none");
+  });
+
+  it("the producer written shorter: asked, never owned", () => {
+    const own = item({ producer: "Giacomo Conterno", wineName: "Barolo Francia", year: 2019 });
+    const bottle = { producer: "Conterno", type: own.type, countryCode: null } as const;
+    const of = (name: string) =>
+      checkPurchase(input({ wine: wine({ ...bottle, name, appellation: "Barolo" }), items: [own] }))
+        .ownership.kind;
+    expect(of("Francia")).toBe("possible");
+    expect(of("Barolo")).toBe("none");
   });
 
   it("an empty cellar: nothing owned, nothing similar, and said so", () => {

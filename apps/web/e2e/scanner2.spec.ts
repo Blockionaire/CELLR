@@ -13,6 +13,7 @@ import {
   sql,
 } from "./helpers";
 import {
+  addFromReview,
   choosePhotos,
   expectBulkReachable,
   modelCalls,
@@ -467,16 +468,16 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
   }) => {
     test.slow();
     const { householdId, call } = await furnish(page, request, "s2strict");
-    for (const name of ["Cuvée Rouge", "Cuvée Blanche"])
+    for (const type of ["red", "white"])
       await call(
         "post",
         "/wines",
-        { producer: "Clos Tweeling", name, type: "red", countryCode: "FR" },
+        { producer: "Clos Tweeling", name: "Les Jumeaux", type, countryCode: "FR" },
         201,
       );
-    const sizes = await severalSizes(6, uniqueSize);
+    const sizes = await severalSizes(7, uniqueSize);
     // 1: sure. 2: no year on the label. 3: hard to read. 4: two wines it could be. 5: a wine not in the cellar.
-    // 6: not read at all.
+    // 6: not read at all. 7: a producer they have wines of, and no name read: not simply a new wine.
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive({ vintage: null }) });
     await programModel(sizes[2]!, {
@@ -487,10 +488,19 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     await programModel(sizes[3]!, {
       content: wineLabel({
         producer: "Clos Tweeling",
-        wine_name: null,
+        wine_name: "Les Jumeaux",
         appellation: null,
         region: null,
         wine_type: null,
+        text_seen: "CLOS TWEELING LES JUMEAUX",
+      }),
+    });
+    await programModel(sizes[6]!, {
+      content: wineLabel({
+        producer: "Clos Tweeling",
+        wine_name: null,
+        appellation: null,
+        region: null,
         text_seen: "CLOS TWEELING",
       }),
     });
@@ -533,8 +543,9 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
       4: /Pick which one/,
       5: /New wine/,
       6: /Fill it in yourself/,
+      7: /Check the details/,
     };
-    for (const n of [2, 3, 4, 5, 6]) {
+    for (const n of [2, 3, 4, 5, 6, 7]) {
       const row = workspaceRow(page, n);
       await expect(row).toHaveAttribute("data-status", "ready");
       await expect(row).toHaveAttribute("data-group", "review");
@@ -555,17 +566,17 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     );
     await expect(page.getByText("Added 1 bottle.", { exact: true })).toBeVisible();
 
-    // One add was sent, for the approved photo; the five others are where they were, and the batch is not finished.
+    // One add was sent, for the approved photo; the six others are where they were, and the batch is not finished.
     expect(adds).toHaveLength(1);
     expect(await cellar(householdId)).toEqual([
       { producer: "Château Margaux", year: 2015, bottles: 1, place: null, photos: 1 },
     ]);
-    for (const n of [2, 3, 4, 5, 6]) {
+    for (const n of [2, 3, 4, 5, 6, 7]) {
       await expect(workspaceRow(page, n)).toHaveAttribute("data-status", "ready");
       await expect(workspaceRow(page, n)).toHaveAttribute("data-group", "review");
     }
     await expect(page.getByTestId("series-counts")).toHaveText(
-      /To review\s*5\s*Reviewed\s*0\s*Added\s*1\s*Left out\s*0/,
+      /To review\s*6\s*Reviewed\s*0\s*Added\s*1\s*Left out\s*0/,
     );
     await expect(page.getByTestId("workspace-add-reviewed")).toHaveCount(0);
     await expect(page.getByTestId("workspace-summary")).toHaveCount(0);
@@ -1513,7 +1524,9 @@ test.describe("Bulk Scan under the Premium policy", () => {
       buffer: await makeJpeg(page, size),
     });
     await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible();
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }),
+    );
     await expect(page.getByText(/1 bottle of Château Margaux Pavillon Rouge 2015/)).toBeVisible();
     expect(await bottleCount(householdId)).toBe(1);
     const viaApi = await request.post("/api/v1/scans", {
@@ -1623,11 +1636,11 @@ test.describe("the new scanner is accessible", () => {
   }) => {
     test.setTimeout(180_000);
     const { call } = await furnish(page, request, "s2a11y");
-    for (const name of ["Cuvée Rouge", "Cuvée Blanche"])
+    for (const type of ["red", "white"])
       await call(
         "post",
         "/wines",
-        { producer: "Clos Tweeling", name, type: "red", countryCode: "FR" },
+        { producer: "Clos Tweeling", name: "Les Jumeaux", type, countryCode: "FR" },
         201,
       );
     const sizes = await severalSizes(5, uniqueSize);
@@ -1637,11 +1650,11 @@ test.describe("the new scanner is accessible", () => {
     await programModel(sizes[3]!, {
       content: wineLabel({
         producer: "Clos Tweeling",
-        wine_name: null,
+        wine_name: "Les Jumeaux",
         appellation: null,
         region: null,
         wine_type: null,
-        text_seen: "CLOS TWEELING",
+        text_seen: "CLOS TWEELING LES JUMEAUX",
       }),
     });
     await programModel(sizes[4]!, { status: 500 });

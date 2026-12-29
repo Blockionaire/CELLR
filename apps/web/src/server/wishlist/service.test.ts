@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DomainError, type AddWish } from "@cellr/domain";
 import { toWish } from "./repository";
-import { createWishlistService } from "./service";
+import { createWishlistService, type WishCardReads } from "./service";
 import type { WishlistRepository, WishRow } from "./types";
 
 const row = (over: Partial<WishRow> = {}): WishRow => ({
@@ -16,6 +16,7 @@ const row = (over: Partial<WishRow> = {}): WishRow => ({
   note: null,
   maxPriceCents: null,
   addedAt: "2026-10-01T10:00:00Z",
+  addedById: "me",
   ...over,
 });
 
@@ -35,6 +36,8 @@ function setup(
     async list() {
       return state.rows;
     },
+    get: async () => null,
+    wine: async () => null,
     async insert(_h, input: AddWish) {
       if (options.conflict)
         throw new DomainError("CONFLICT", "That wine is already on your wishlist.");
@@ -46,22 +49,29 @@ function setup(
         maxPriceCents: input.maxPriceCents,
       });
     },
-    async update(id, patch) {
+    async update(_h, id, patch) {
       const found = state.rows?.find((r) => r.id === id);
       return found ? { ...found, ...(patch.note !== undefined ? { note: patch.note } : {}) } : null;
     },
-    async remove(id) {
+    async remove(_h, id) {
       state.removed.push(id);
       return state.rows?.some((r) => r.id === id) ?? false;
     },
   };
+  const asked: string[][] = [];
   const service = createWishlistService({
+    userId: "me",
     repo,
     household: async () => ({ id: "h1", currency: "EUR" }),
     wineExists: async (id) => (options.known ?? ["w1"]).includes(id),
     bottlesByWine: async () => new Map(Object.entries(options.bottles ?? {})),
+    names: async (ids) => {
+      asked.push(ids);
+      return new Map([["housemate", "Sam"]]);
+    },
+    card: {} as WishCardReads, // the full card has tests of its own (card.test.ts)
   });
-  return { service, state };
+  return { service, state, asked };
 }
 
 describe("the wishlist", () => {
@@ -76,6 +86,31 @@ describe("the wishlist", () => {
       ["Pavillon Rouge", 3],
       ["Other", 0],
     ]);
+  });
+
+  it("says who added each: me, someone by name, someone without one, and nobody when that is not known", async () => {
+    const { service, asked } = setup({
+      rows: ["me", "housemate", "gone", "housemate", null].map((addedById, i) =>
+        row({ id: `x${i}`, addedById }),
+      ),
+    });
+    const { items } = await service.list();
+    expect(items.map((i) => i.addedBy)).toEqual([
+      { mine: true, name: null },
+      { mine: false, name: "Sam" },
+      { mine: false, name: null },
+      { mine: false, name: "Sam" },
+      null,
+    ]);
+    expect(asked).toEqual([["housemate", "gone"]]); // once for everyone, and never for the person themselves
+    // whose id it is stays on the server
+    for (const item of items) expect(item).not.toHaveProperty("addedById");
+  });
+
+  it("asks for no name when every wish is the person's own", async () => {
+    const { service, asked } = setup();
+    await service.list();
+    expect(asked).toEqual([]);
   });
 
   it("says kindly that it is not switched on yet, instead of failing", async () => {
@@ -136,12 +171,17 @@ describe("reading a wish from the database", () => {
         note: "n",
         max_price_cents: 4000,
         created_at: "2026-10-01T00:00:00Z",
+        added_by: "me",
         wines: {
           name: "Pavillon Rouge",
           wine_type: "red",
           region: "Bordeaux",
           country_code: "FR",
           producers: { name: "Château Margaux" },
+          wine_grapes: [
+            { pct: 20, grapes: { name: "Merlot" } },
+            { pct: 80, grapes: { name: "Cabernet Sauvignon" } },
+          ],
         },
       }),
     ).toEqual({
@@ -152,10 +192,12 @@ describe("reading a wish from the database", () => {
       type: "red",
       region: "Bordeaux",
       countryCode: "FR",
+      grapes: ["Cabernet Sauvignon", "Merlot"],
       year: 2015,
       note: "n",
       maxPriceCents: 4000,
       addedAt: "2026-10-01T00:00:00Z",
+      addedById: "me",
     });
   });
 });
