@@ -22,6 +22,7 @@ import { AppErrorBoundary } from "../ui/error-boundary";
 import { FlightLayer } from "../ui/flight";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
+import { SheetPage } from "../ui/sheet-page";
 import { navigationTheme, useTheme } from "../ui/theme";
 import { useCopyState } from "../ui/use-connection";
 import { useSession } from "../ui/use-session";
@@ -153,6 +154,10 @@ function Navigation({
       <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
       <View style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Stack
+          // a page opened over the scanner stands in a sheet: iOS gives it no back button (ui/sheet-page.tsx)
+          screenLayout={({ route, children }) => (
+            <SheetPage routeKey={route.key}>{children}</SheetPage>
+          )}
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
         >
           <Stack.Protected guard={signedIn && !needsHousehold}>

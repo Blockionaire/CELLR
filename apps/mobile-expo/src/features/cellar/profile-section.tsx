@@ -177,10 +177,10 @@ export function TasteSection({ out }: { out: InsightOutput | null }) {
                 style={styles.scale}
               >
                 <View style={styles.ends}>
-                  <Text tone="ink2" variant="small">
+                  <Text style={styles.end} tone="ink2" variant="small">
                     {t(`scales.${key}.low`)}
                   </Text>
-                  <Text tone="ink2" variant="small">
+                  <Text style={[styles.end, styles.last]} tone="ink2" variant="small">
                     {t(`scales.${key}.high`)}
                   </Text>
                 </View>
@@ -243,6 +243,8 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   scale: { gap: space.xs },
   ends: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
+  end: { flexShrink: 1 },
+  last: { textAlign: "right" },
   track: { height: 10, borderRadius: radii.pill, backgroundColor: colors.raised },
   thumb: {
     position: "absolute",

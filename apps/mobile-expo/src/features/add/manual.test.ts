@@ -1,6 +1,6 @@
 import type { WineSummary } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient, type Fetch } from "../../api/client";
+import { ApiError, createApiClient, type Fetch } from "../../api/client";
 import { withWriteFaults } from "../../api/faults";
 import { fakeCellr } from "../../test/fake-cellr";
 import { deferred, settle } from "../../test/fakes";
@@ -158,6 +158,21 @@ describe("adding bottles by hand", () => {
 
     expect(await ctx.add.save(ONE, { ...place, slot: { row: 2, col: 3 } })).toBe("saved");
     expect(ctx.home.bottles[1]).toMatchObject({ row: 2, col: 3 });
+  });
+
+  it("a place that is gone, or has fewer shelves now, is as certain; another refusal says nothing of the place", async () => {
+    const ctx = setup();
+    ctx.add.chooseWine({ kind: "existing", wine: WINE });
+    const place = { locationId: "rack-gone", slot: { row: 1, col: 1 }, label: "Old rack" };
+    expect(await ctx.add.save(ONE, place)).toBe("failed");
+    expect(spotTaken(ctx.add.get().error)).toBe(true);
+    expect(ctx.add.get().uncertain).toBe(false);
+    const refused = (code: "VALIDATION" | "NOT_FOUND", words: string) =>
+      spotTaken(new ApiError(code, words, false));
+    expect(refused("VALIDATION", "That spot doesn't exist in this place.")).toBe(true);
+    expect(refused("VALIDATION", "Give it a name.")).toBe(false);
+    expect(refused("NOT_FOUND", "We couldn't find that wine.")).toBe(false);
+    expect(spotTaken(new Error("no answer"))).toBe(false);
   });
 
   it("one attempt at a time", async () => {

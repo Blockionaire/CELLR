@@ -10,7 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, RefreshControl, useWindowDimensions, View } from "react-native";
+import { Pressable, RefreshControl, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
 import { cellarKey } from "../../api/keys";
@@ -21,6 +21,7 @@ import { Icon, type IconProps } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { Press } from "../../ui/press";
 import { Screen } from "../../ui/screen";
+import { useLargeText } from "../../ui/large-text";
 import { Section } from "../../ui/section";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { LoadFailed, StaleNote } from "../../ui/states";
@@ -29,7 +30,6 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAccessToken, useCellarContext, type CellarContext } from "../cellar/hooks";
 import type { PictureToken } from "../cellar/image-source";
-import { ONE_COLUMN_SCALE } from "../cellar/grid";
 import { useErrorText } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { useWineFlight } from "../cellar/wine-flight";
@@ -232,12 +232,6 @@ function Level({ level, t }: { level: DinnerLevel; t: Translate }) {
     </View>
   );
 }
-
-/**
- * From the text size at which the Cellar goes to one column, a name stands under its picture and is never cut: beside
- * it too little width is left.
- */
-const useLargeText = () => useWindowDimensions().fontScale >= ONE_COLUMN_SCALE;
 
 /** One line of a card, with what kind of line it is. */
 function Line({ icon, children }: { icon: IconProps["name"]; children: string }) {

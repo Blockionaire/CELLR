@@ -7,7 +7,7 @@ import {
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
-import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
+import { addBottle, addBottles, createWine, moveBottle, placeRefused, type Spot } from "../api/bottles";
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
@@ -82,7 +82,8 @@ export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
 
 /**
- * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409). That is
+ * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409), or its place
+ * was deleted or made smaller (api/bottles.ts, `placeRefused`). That is
  * certain: the server undoes the whole add, its key included, and a retry of an add that did go through is answered
  * from its key before any spot is looked at. So nothing was added: the flow forgets what it sent (`sent`), and another
  * place may be chosen for the same key. Kept on the draft, not read from `error`, so that correcting the wine or the
@@ -539,9 +540,9 @@ export function createScanFlow(deps: {
                 },
                 current,
               ).catch((error: unknown) => {
-                // the spot was taken: certainly nothing added (spotRefused), so the next save sends what is chosen then
-                if (error instanceof ApiError && error.code === "CONFLICT")
-                  store.update(draft.id, { sent: null });
+                // the spot was taken, or its place is gone: nothing added (spotRefused), so the next save sends what is
+                // chosen then
+                if (placeRefused(error)) store.update(draft.id, { sent: null });
                 throw error;
               })
             : await addBottle(

@@ -54,6 +54,15 @@ describe("a new place halfway through adding a bottle", () => {
   it("never leaves the add for it", () => {
     expect(add).not.toContain('push("/places/new")');
   });
+  it("is the same in the scanner, where a page over it would be a second sheet that ends on the new place", () => {
+    const scan = readFileSync(join(__dirname, "..", "add", "scanner-screen.tsx"), "utf8");
+    expect(scan).not.toContain('push("/places/new")');
+    const step = scan.indexOf("function SpotChoice(");
+    // the form is the whole scan's; the step only shows it, outside the "no places yet" card that goes with the first
+    expect(scan.indexOf("useNewPlace(")).toBeLessThan(step);
+    expect(scan.indexOf("<NewPlaceSheet form={newPlace}")).toBeGreaterThan(step);
+    expect(scan).toContain("turnTo={madeId}");
+  });
 });
 
 describe("making a place", () => {
