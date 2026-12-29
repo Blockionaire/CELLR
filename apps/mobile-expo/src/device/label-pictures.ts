@@ -1,9 +1,15 @@
 import { File } from "expo-file-system";
 import { Image } from "expo-image";
 import { artPicture, labelThumb, pictureHeaders } from "../features/cellar/image-source";
+import { nextTurn } from "../offline/copy-format";
 import type { LabelPictures, PictureRef } from "../offline/filler";
 import type { SessionManager } from "../auth/session";
 import { pictureFolder, PICTURES_AFTER, PICTURES_AT_MOST } from "./image-cache";
+
+/** So many files are measured or deleted at a stretch: each is a call to the phone that a finger on the screen waits for. */
+const FILES_AT_ONCE = 10;
+/** iOS names the same folder with and without `/private` before it, so only a file's own name says which one it is. */
+const nameOf = ({ uri }: File) => uri.slice(uri.lastIndexOf("/") + 1);
 
 /**
  * The pictures of the saved cellar: small label pictures, and bottle pictures of the shared library
@@ -63,26 +69,36 @@ export function createLabelPictures(deps: {
         const file = await cached(picture);
         if (!file?.exists) continue;
         cache ??= file.parentDirectory;
-        kept.set(file.uri, picture.kind);
+        kept.set(nameOf(file), picture.kind);
       }
       // none of this cellar is there: then iOS's own bound is enough
       if (!cache) return;
-      const files = cache.list().filter((one) => one instanceof File);
+      let calls = 0;
+      const rest = async () => {
+        calls += 1;
+        if (calls % FILES_AT_ONCE === 0) await nextTurn();
+      };
+      const files: { file: File; name: string; size: number; at: number }[] = [];
+      for (const file of cache.list()) {
+        if (!(file instanceof File)) continue;
+        files.push({ file, name: nameOf(file), size: file.size, at: file.lastModified ?? 0 });
+        await rest();
+      }
       let bytes = files.reduce((sum, { size }) => sum + size, 0);
       if (bytes <= PICTURES_AT_MOST) return;
-      const others = files
-        .filter(({ uri }) => !kept.has(uri))
-        .sort((a, b) => (a.lastModified ?? 0) - (b.lastModified ?? 0));
-      const byUri = new Map(files.map((file) => [file.uri, file]));
-      const bottles = [...kept].flatMap(([uri, kind]) => {
-        const file = kind === "bottle" ? byUri.get(uri) : undefined;
-        return file ? [file] : [];
+      const byName = new Map(files.map((one) => [one.name, one]));
+      // Found one by one, and not in their own folder: then nothing here can tell this cellar's labels from the rest.
+      if (![...kept.keys()].some((name) => byName.has(name))) return;
+      const others = files.filter(({ name }) => !kept.has(name)).sort((x, y) => x.at - y.at);
+      const bottles = [...kept].flatMap(([name, kind]) => {
+        const one = kind === "bottle" ? byName.get(name) : undefined;
+        return one ? [one] : [];
       });
-      for (const file of [...others, ...bottles.reverse()]) {
+      for (const { file, size } of [...others, ...bottles.reverse()]) {
         if (bytes <= PICTURES_AFTER) return;
-        const { size } = file;
-        file.delete();
+        if (file.exists) file.delete();
         bytes -= size;
+        await rest();
       }
     },
   };

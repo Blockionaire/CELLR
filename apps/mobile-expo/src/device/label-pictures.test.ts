@@ -7,6 +7,9 @@ import { pictureSource } from "../features/cellar/image-source";
 const phone = vi.hoisted(() => ({
   files: new Map<string, { size: number; at: number }>(),
   asked: [] as { url: string; headers: Record<string, string> }[],
+  /** iOS lists a folder's files with `/private` before them, or without. */
+  listed: "" as "" | "/private",
+  dates: 0,
   cachePath: (key: string) => `/Library/Caches/pictures/${key.replaceAll(":", "_")}`,
   failing: false,
 }));
@@ -23,7 +26,7 @@ vi.mock("expo-file-system", () => {
     list() {
       return [...phone.files.keys()]
         .filter((uri) => uri.startsWith(`${this.uri}/`))
-        .map((uri) => new File(uri));
+        .map((uri) => new File(uri.replace("file://", `file://${phone.listed}`)));
     }
     delete() {
       for (const uri of [...phone.files.keys()])
@@ -35,8 +38,11 @@ vi.mock("expo-file-system", () => {
     constructor(at: string | { uri: string }, name?: string) {
       this.uri = typeof at === "string" ? at : `${at.uri}/${name}`;
     }
+    private get path() {
+      return this.uri.replace("file:///private/", "file:///");
+    }
     get exists() {
-      return phone.files.has(this.uri);
+      return phone.files.has(this.path);
     }
     get parentDirectory() {
       const cut = this.uri.lastIndexOf("/");
@@ -46,13 +52,14 @@ vi.mock("expo-file-system", () => {
       );
     }
     get size() {
-      return phone.files.get(this.uri)?.size ?? 0;
+      return phone.files.get(this.path)?.size ?? 0;
     }
     get lastModified() {
-      return phone.files.get(this.uri)?.at ?? null;
+      phone.dates += 1;
+      return phone.files.get(this.path)?.at ?? null;
     }
     delete() {
-      phone.files.delete(this.uri);
+      phone.files.delete(this.path);
     }
     static async downloadFileAsync(
       url: string,
@@ -93,6 +100,8 @@ beforeEach(() => {
   phone.files.clear();
   phone.asked.length = 0;
   phone.failing = false;
+  phone.listed = "";
+  phone.dates = 0;
   vi.useFakeTimers({ now: 1_000 });
   return () => vi.useRealTimers();
 });
@@ -170,25 +179,53 @@ describe("a label picture for without internet", () => {
     ] as const;
     const there = () => [...phone.files.keys()].map((uri) => uri.split("/").at(-1)).sort();
 
-    it("drops what is not of this cellar first, the oldest first, and no more than needed", async () => {
-      put("image:l1:thumb", 1, 1); // the oldest of all
-      put("art:b1", 40, 2);
-      put("art:b2", 30, 3);
-      put("art:elsewhere", 40, 4);
-      put("image:l1:photo", 30, 5);
-      put("art:new", 20, 6);
-      await pictures().makeRoom(keep);
-      // 161 MB: without the 40 it is still above what is left over, without the next 30 it is not
-      expect(PICTURES_AFTER / MB).toBe(120);
-      expect(there()).toEqual(["art_b1", "art_b2", "art_new", "image_l1_thumb"]);
-    });
+    it.each(["", "/private"] as const)(
+      "drops what is not of this cellar first, the oldest first, and no more than needed; the folder listed as '%s/…'",
+      async (listed) => {
+        phone.listed = listed;
+        put("image:l1:thumb", 1, 1); // the oldest of all
+        put("art:b1", 40, 2);
+        put("art:b2", 30, 3);
+        put("art:elsewhere", 40, 4);
+        put("image:l1:photo", 30, 5);
+        put("art:new", 20, 6);
+        await pictures().makeRoom(keep);
+        // 161 MB: without the 40 it is still above what is left over, without the next 30 it is not
+        expect(PICTURES_AFTER / MB).toBe(120);
+        expect(there()).toEqual(["art_b1", "art_b2", "art_new", "image_l1_thumb"]);
+      },
+    );
 
-    it("then this cellar's bottle pictures from the last one back, and never a label", async () => {
-      put("image:l1:thumb", 50, 1);
-      put("art:b1", 60, 2);
-      put("art:b2", 60, 3);
-      await pictures().makeRoom(keep);
-      expect(there()).toEqual(["art_b1", "image_l1_thumb"]);
+    it.each(["", "/private"] as const)(
+      "then this cellar's bottle pictures from the last one back, and never a label; listed as '%s/…'",
+      async (listed) => {
+        phone.listed = listed;
+        put("image:l1:thumb", 50, 1);
+        put("art:b1", 60, 2);
+        put("art:b2", 60, 3);
+        await pictures().makeRoom(keep);
+        expect(there()).toEqual(["art_b1", "image_l1_thumb"]);
+      },
+    );
+
+    it("reads each file's date once, and lets a finger on the screen go before it while it drops many", async () => {
+      put("image:l1:thumb", 1, 1);
+      for (let i = 0; i < 200; i += 1) put(`art:elsewhere-${i}`, 1, 2 + i);
+      let left = 0;
+      const counts: number[] = [];
+      const look = () => {
+        counts.push(phone.files.size);
+        if (left === 0) setTimeout(look, 0);
+      };
+      look();
+      const done = pictures()
+        .makeRoom(keep)
+        .then(() => (left = phone.files.size));
+      await vi.advanceTimersByTimeAsync(1000);
+      await done;
+      expect([left, phone.dates]).toEqual([120, 201]);
+      const steps = counts.slice(1).map((count, i) => counts[i]! - count);
+      expect(Math.max(...steps)).toBeLessThanOrEqual(10);
     });
 
     it("leaves everything within the bound, and labels even above it", async () => {

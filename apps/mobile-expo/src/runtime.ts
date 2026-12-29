@@ -7,6 +7,7 @@ import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache
 import { createBusy } from "./offline/busy";
 import { connection } from "./offline/connection";
 import { copyProgress } from "./offline/progress";
+import { onPictureCame } from "./offline/picture-came";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
@@ -331,6 +332,7 @@ export function createRuntime(config: AppConfig): Runtime {
     connection,
     clearPictures: () => imageCache.clear(),
     labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
+    onPicture: onPictureCame,
     busy,
     progress: copyProgress,
     dropPress: () => heldPress.drop(),

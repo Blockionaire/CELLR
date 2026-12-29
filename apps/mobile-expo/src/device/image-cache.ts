@@ -13,9 +13,10 @@ const emptyFolder = () => {
 export const PICTURES_AT_MOST = 150 * 1024 * 1024;
 export const PICTURES_AFTER = 120 * 1024 * 1024;
 /**
- * iOS's picture cache has a bound of its own, and above it drops the oldest first, whatever they are: the label pictures
- * of the saved cellar come first, so they would go first. It is only the last resort, for one long look at large
- * pictures before the app has made room itself.
+ * iOS's picture cache has a bound of its own. When the app goes to the background and it is above that, it drops the
+ * oldest first, whatever they are, down to about half: the label pictures of the saved cellar, which came first, too.
+ * So it must never get there. The app looks while it is in front, after about ten pictures that are new, also those a
+ * screen fetched (offline/filler.ts): at 4 MB each at most that is 40 MB above `PICTURES_AT_MOST`, well below this.
  */
 const LAST_RESORT = 250 * 1024 * 1024;
 
