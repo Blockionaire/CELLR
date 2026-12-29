@@ -35,10 +35,10 @@ const OLD = 1900;
 
 /**
  * The kinds that do not go with an appellation that has one kind only. The others are left alone: a white from the
- * Sauternes grapes, a rosé Champagne, an orange wine under a white's name.
+ * Sauternes grapes, a rosé Champagne, an orange wine under a white's name, a sparkling Barbera d'Asti.
  */
 const NOT_BESIDE: Partial<Record<WineType, readonly WineType[]>> = {
-  red: ["white", "rose", "sparkling", "orange"],
+  red: ["white", "rose", "orange"],
   white: ["red", "rose", "sparkling"],
   rose: ["red", "white", "sparkling", "orange"],
   sparkling: ["red", "white", "orange", "dessert", "fortified"],
