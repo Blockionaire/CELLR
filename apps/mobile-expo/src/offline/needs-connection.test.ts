@@ -137,6 +137,13 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.kept.notNow")',
   ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
+  // fill in, keep or take back the fields of this form, on the phone only; and open the licence's own page
+  "add/record-suggestions.tsx": [
+    "`${hit.producer} · ${hit.name}`",
+    't("mobile.add.record.without", { provider: provider.name })',
+    't("addBottle.placeCheck.use", { value: said })',
+    't("scan.records.licenseLink", { license: provider.license })',
+  ],
   "add/scan-review.tsx": [
     't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',
     'review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")',

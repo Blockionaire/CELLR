@@ -583,6 +583,14 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   (`suggestedType` in `packages/domain/src/wine-type-hint.ts`: "Chardonnay" is white) starts as that kind, marked
   "suggested from the grape". The owner's test bottle came back without "white" and could not be added; now it starts
   as white.
+- **Suggestions of an external source, after a scan** (`features/add/record-suggestions.tsx`, the web's
+  `RecordSuggestions`; rules in `packages/domain/src/record-fill.ts` and `scan/review.ts`). Under a new wine only, in the
+  single scan and in a batch: the server's `resolution.records`, at most three, as buttons, with the source credited. A
+  suggestion that is not whole is left out; an older server sends none. Using one fills in only what the label did not
+  say, marked as the source's, never the vintage. Where it says something else than the label, the reading stays and
+  the field says so, with one tap to take the source's value. **Go on without …** puts back exactly what stood there.
+  `sourceRecordId` goes along, and the credit is shown, only while a field holds something of the record. The app differs
+  from the web here: there, using a record still replaces all fields. A record's grapes are not in the server's answer.
 - **The catalogue search** (`features/add/search.ts`, the web's `wine-search/controller.ts`): asked after a 350 ms
   pause and from two letters, the newest question only (an older request is cancelled, its late answer dropped), the
   last answers kept for a minute (never one with an external record), and `available: false` falls back to the
