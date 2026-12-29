@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { knownMessage } from "@cellr/domain";
 import type { Database } from "@/server/db/database.types";
 import { serverCalls } from "@/server/privileged/server-calls";
 import { createCellarRepository } from "./repository";
@@ -162,10 +163,14 @@ describe.skipIf(process.env.REAL_STACK !== "1")("what a merge loses, on the real
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     // the partner's review would go too, so the merge is refused until it is no longer there
-    await expect(me.repo.mergeWines(extra.id, stays.id)).rejects.toMatchObject({
-      code: "CONFLICT",
-      message: expect.stringContaining("Someone else in your household published a review"),
-    });
+    const refused = await me.repo.mergeWines(extra.id, stays.id).then(
+      () => null,
+      (error: { code: string; message: string }) => error,
+    );
+    expect([refused?.code, knownMessage(refused?.message)]).toEqual([
+      "CONFLICT",
+      "mergeReviewOfOther",
+    ]);
     must(
       await admin
         .from("community_reviews")
