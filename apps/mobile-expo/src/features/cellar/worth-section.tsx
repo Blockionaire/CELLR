@@ -5,6 +5,7 @@ import {
   formatOwnDay,
   formatMoney,
   formatRoughMoney,
+  missingForPrice,
   myValueText,
   parseMoneyToCents,
   sizeUnsure,
@@ -12,7 +13,9 @@ import {
   valueSizeUnsure,
   valueWordsOf,
   type PriceMiss,
+  type PriceMissing,
   type VintageInsightView,
+  type WineSummary,
   worthAgainstPaid,
   yearsText,
 } from "@cellr/domain";
@@ -28,6 +31,7 @@ import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { makerText } from "../add/check-list";
 import { useText } from "../places/hooks";
 import { UntilFetched } from "../../ui/until-fetched";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
@@ -48,6 +52,9 @@ export function WorthSection({
   view,
   fetching,
   averageCents,
+  wine,
+  year,
+  onFill,
   onSaid,
   headingRef,
 }: {
@@ -60,6 +67,10 @@ export function WorthSection({
   fetching: boolean;
   /** What the household paid per bottle on average. */
   averageCents: number | null;
+  wine: Pick<WineSummary, "producer" | "type">;
+  year: number | null;
+  /** Where what a look-up would miss is put right; without a bottle there is no vintage to fill in. */
+  onFill: { year: (() => void) | null; maker: () => void };
   onSaid: (message: string) => void;
   /** Its title, for moving VoiceOver's focus there when the page jumps to it. */
   headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
@@ -69,6 +80,10 @@ export function WorthSection({
   const locale = useLocale();
   const ask = useInsightAsk(context, vintageId, "value", view);
   const [sheet, setSheet] = useState<"own" | "about" | null>(null);
+  const missing = missingForPrice(wine, year);
+  /** The first tap says what is missing, the next one looks up. */
+  const [told, setTold] = useState(false);
+  const saying = missing !== null && told;
   if (!view?.ready) return null;
   const looked = view.valuation !== null;
   return (
@@ -79,14 +94,23 @@ export function WorthSection({
         <Button kind="quiet" label={tCellar("ai.aboutValue")} onPress={() => setSheet("about")} />
       ) : null}
       {!view.valuationsReady ? null : view.nextValuationAt === null ? (
-        <Button
-          needsConnection
-          busy={ask.busy}
-          icon="magnifyingglass"
-          kind={looked ? "quiet" : "secondary"}
-          label={ask.busy ? t("valueLooking") : t(looked ? "valueAgain" : "valueLookup")}
-          onPress={ask.ask}
-        />
+        <>
+          {saying ? (
+            <PriceMissingNote missing={missing} onFill={onFill} producer={wine.producer} />
+          ) : null}
+          <Button
+            needsConnection
+            busy={ask.busy}
+            icon="magnifyingglass"
+            kind={looked ? "quiet" : "secondary"}
+            label={
+              ask.busy
+                ? t("valueLooking")
+                : t(saying ? "valueAnyway" : looked ? "valueAgain" : "valueLookup")
+            }
+            onPress={() => (missing && !told ? setTold(true) : ask.ask())}
+          />
+        </>
       ) : (
         <Text tone="ink2" variant="caption">
           {t("valueAgainFrom", { day: formatDay(view.nextValuationAt, locale) })}
@@ -126,6 +150,44 @@ export function WorthSection({
         />
       ) : null}
     </Section>
+  );
+}
+
+/** Before a look-up: what is missing, what that does to the price, and where to put it right. */
+export function PriceMissingNote({
+  missing,
+  producer,
+  onFill,
+}: {
+  missing: PriceMissing;
+  producer: string;
+  onFill: { year: (() => void) | null; maker: () => void };
+}) {
+  const t = useText();
+  const says = [
+    ...(missing.maker ? [makerText(producer, missing.maker, t), t("insights.valueNoMaker")] : []),
+    ...(missing.year ? [t("insights.valueNoYear")] : []),
+  ];
+  return (
+    <>
+      <Notice message={says.join(" ")} tone="info" />
+      {missing.maker ? (
+        <Button
+          needsConnection
+          kind="secondary"
+          label={t("insights.valueFillMaker")}
+          onPress={onFill.maker}
+        />
+      ) : null}
+      {missing.year && onFill.year ? (
+        <Button
+          needsConnection
+          kind="secondary"
+          label={t("insights.valueFillYear")}
+          onPress={onFill.year}
+        />
+      ) : null}
+    </>
   );
 }
 

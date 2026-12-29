@@ -83,7 +83,7 @@ export interface PriceGapBottle {
 }
 
 /** Sparkling and fortified wines are sold without a year; of any other wine no year means that nobody filled it in. */
-const SOLD_WITHOUT_YEAR: ReadonlySet<WineType> = new Set(["sparkling", "fortified"]);
+export const SOLD_WITHOUT_YEAR: ReadonlySet<WineType> = new Set(["sparkling", "fortified"]);
 
 /** What is in the cellar without a price. `priced`: every vintage with a value, or looked up too short ago. */
 export function priceGaps(
