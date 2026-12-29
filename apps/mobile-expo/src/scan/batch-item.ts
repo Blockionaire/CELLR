@@ -10,7 +10,7 @@ import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
 import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
 import { isByHand } from "./by-hand";
-import { EMPTY_FIELDS } from "./review";
+import { EMPTY_FIELDS, type UsedRecord } from "./review";
 import type { WineChoice } from "./store";
 
 /**
@@ -57,6 +57,8 @@ export interface BatchItem {
   choice: WineChoice | null;
   /** The new wine's fields, editable (scan/review.ts). */
   fields: DraftFields;
+  /** The external source's record the person used for the new wine (scan/review.ts); null: none. */
+  record: UsedRecord | null;
   editingNew: boolean;
   year: number | null;
   /**
@@ -206,6 +208,7 @@ export const newItem = (key: string, n: number, photo: LocalPhoto): BatchItem =>
   readError: null,
   choice: null,
   fields: EMPTY_FIELDS,
+  record: null,
   editingNew: false,
   year: null,
   vintageSet: false,
