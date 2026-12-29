@@ -1,9 +1,4 @@
-import {
-  matchLabelSafely,
-  mayBeThisWine,
-  type ScanResult,
-  type WineSummary,
-} from "@cellr/domain";
+import { matchLabelSafely, mayBeThisWine, type ScanResult, type WineSummary } from "@cellr/domain";
 
 /**
  * A photo read a while ago, matched again against the wines as they are now (`list`: the household's wines from the

@@ -147,9 +147,9 @@ describe("the name", () => {
   it("with the appellation beside it or not, a colour that is the wine's own, or a slip: one name", () => {
     expect(offered(read({ name: "Ravera" }), theirs("Barolo Ravera"))).toHaveLength(1);
     expect(offered(read({ name: "Barolo Ravera" }), theirs("Ravera"))).toHaveLength(1);
-    expect(
-      offered(read({ name: "Cannubi", appellation: null }), theirs("Canubbi")),
-    ).toHaveLength(1);
+    expect(offered(read({ name: "Cannubi", appellation: null }), theirs("Canubbi"))).toHaveLength(
+      1,
+    );
     expect(
       offered(read({ name: "Perbacco Rosso", appellation: null }), theirs("Perbacco")),
     ).toHaveLength(1);

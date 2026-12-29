@@ -1,4 +1,9 @@
-import { identityRelation, slippedLetter, wordsOnlyIn, type IdentityRelation } from "./catalog-identity";
+import {
+  identityRelation,
+  slippedLetter,
+  wordsOnlyIn,
+  type IdentityRelation,
+} from "./catalog-identity";
 import { normalizeText, type WineSummary } from "./cellar";
 import { COLOUR_WORDS } from "./label-text";
 import { notAMaker } from "./maker-name";
@@ -169,8 +174,6 @@ export const makerRead = (read: Pick<LabelFacts, "producer">): string | null => 
 export function mayBeThisWine(read: ReadWine, wine: SuggestedWine): boolean {
   const producer = makerRead(read);
   return (
-    producer !== null &&
-    sameMaker(producer, wine.producer) &&
-    sameWineName(read, wine, producer)
+    producer !== null && sameMaker(producer, wine.producer) && sameWineName(read, wine, producer)
   );
 }

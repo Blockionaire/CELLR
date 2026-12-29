@@ -1828,18 +1828,24 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id, year: 2019 })]);
   });
 
+  const terrasses = () =>
+    ({
+      ...unknownWine(),
+      facts: facts({ ...unknownWine().facts, name: "Les Terrasses" }),
+    }) as unknown as ScanResult;
+
   /** Two photos of a wine nobody has yet, the second spelled a little otherwise and read this surely. */
   const twins = (confidence: "low" | "high") => {
     const ctx = setup();
     let n = 0;
     ctx.handlers.scan = async () =>
       ++n === 1
-        ? unknownWine()
+        ? terrasses()
         : ({
             ...unknownWine(),
             facts: facts({
               ...unknownWine().facts,
-              name: `${unknownWine().facts!.name}s`,
+              name: "Les Terrases",
               confidence: { producer: confidence, name: confidence, year: "high" },
             }),
           } as unknown as ScanResult);
@@ -1898,12 +1904,13 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
 
   it("one that came into the cellar in another way counts too; the very same, or one offered already, does not", async () => {
     const ctx = setup();
-    ctx.handlers.scan = async () => unknownWine();
+    ctx.handlers.scan = async () => terrasses();
     await ctx.shoot(1);
     const { producer, name, type } = ctx.item(1).fields;
     const same = { ...WINE, id: "wine-same", producer, name, type: type! };
-    const theirs = { ...same, id: "wine-theirs", name: `${name}s` };
-    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, same])).toEqual([]);
+    const theirs = { ...same, id: "wine-theirs", name: "Les Terrases" };
+    const elsewhere = { ...theirs, id: "wine-elsewhere", producer: "Domaine Ancien" };
+    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, same, elsewhere])).toEqual([]);
     expect(nearOf(ctx.batch(), ctx.item(1), [WINE, theirs]).map((w) => w.id)).toEqual([theirs.id]);
 
     const other = setup();

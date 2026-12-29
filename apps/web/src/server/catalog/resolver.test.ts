@@ -192,6 +192,43 @@ describe("the wine resolver (server side)", () => {
     expect(deps.findByText).not.toHaveBeenCalled();
   });
 
+  it("no producer, or a place read as one: nothing is looked up and nothing is suggested", async () => {
+    for (const producer of [null, "Barolo", "Rioja"]) {
+      const { deps, resolver } = setup({
+        own: [wine("own-1", "Reserva", { catalog: false })],
+        rows: [row({})],
+      });
+      const out = await resolver.resolve("h1", facts({ producer }));
+      expect(out).toMatchObject({ status: "not_found", candidates: [] });
+      expect(deps.search).not.toHaveBeenCalled();
+      expect(deps.ownWines).not.toHaveBeenCalled();
+    }
+  });
+
+  it("another producer's wine of the same appellation is never suggested, from the cellar or the catalogue", async () => {
+    const barolo = { producer: "Cantina Lontana", countryCode: "IT", region: "Piemonte" };
+    const { resolver } = setup({
+      own: [wine("own-barolo", "Barolo", { ...barolo, catalog: false })],
+      rows: [row({ ...barolo, wine_id: "c-barolo", name: "Barolo", country_code: "IT" })],
+      byText: [{ wine: wine("t-barolo", "Barolo", barolo), linkedTo: null }],
+    });
+    const read = facts({
+      producer: "Azienda Agricola Fittizia",
+      name: null,
+      appellation: "Barolo",
+      region: "Piemonte",
+      countryCode: "IT",
+    });
+    expect(await resolver.resolve("h1", read)).toMatchObject({
+      status: "not_found",
+      candidates: [],
+    });
+    // and this producer's own is
+    const own = setup({ own: [wine("own", "Barolo", { ...barolo, producer: "Fittizia" })] });
+    const out = await own.resolver.resolve("h1", read);
+    expect(out!.candidates.map((c) => c.wine.id)).toEqual(["own"]);
+  });
+
   it("a name made of symbols only is not searched, and an instruction-shaped name is searched as plain words", async () => {
     const symbols = setup();
     await symbols.resolver.resolve("h1", facts({ producer: "★★★", name: null }));

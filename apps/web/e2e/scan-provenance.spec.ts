@@ -195,16 +195,17 @@ test.describe("the household's own wines", () => {
       { producer, name: "Grand Vin", type: "red", countryCode: "FR" },
       201,
     );
-    // the same name, read as a white: never chosen for the person
+    // another cuvée of the producer: not the same name, so not offered; it goes straight on as a new wine
+    await scanLabel(page, label({ producer, wine_name: "Grand Vin Réserve" }));
+    await expect(page.getByTestId("scan-review-new")).toBeVisible();
+    await expect(page.getByTestId("scan-candidate")).toHaveCount(0);
+
+    // the same name, read as a white: offered, never chosen for the person
     await scanLabel(page, label({ producer, wine_name: "Grand Vin", wine_type: "white" }));
     await expect(page.getByTestId("scan-candidate")).toHaveAttribute("data-selected", "false");
     await expect(page.locator('[data-testid="scan-candidate"][data-selected="true"]')).toHaveCount(
       0,
     );
-
-    // another cuvée of the same name ("… Blanc"): offered, never taken for the person
-    await scanLabel(page, label({ producer, wine_name: "Grand Vin Blanc" }));
-    await expect(page.getByTestId("scan-candidate")).toHaveAttribute("data-selected", "false");
     // the review arrives with a short fade: colours are measured once it stands still
     await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({
@@ -219,8 +220,8 @@ test.describe("the household's own wines", () => {
     await page.getByRole("button", { name: /Grand Vin/ }).click();
     await expect(page.getByTestId("scan-candidate")).toHaveAttribute("data-selected", "true");
     // what the label says otherwise stays beside it, never applied
-    await expect(page.locator('[data-testid="wine-conflict"][data-field="name"]')).toHaveText(
-      "The label says “Grand Vin Blanc” for the name. Not this wine? Choose another one.",
+    await expect(page.locator('[data-testid="wine-conflict"][data-field="type"]')).toHaveText(
+      "The label says “White” for the kind. Not this wine? Choose another one.",
     );
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
     await expect(
