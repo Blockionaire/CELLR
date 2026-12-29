@@ -85,11 +85,12 @@
     "standsOut": "Wat opvalt",
     "producers": "Favoriete producenten",
     "nearly": "Bijna een favoriet",
-    "nearlyLine": "{name}: je beoordeelde {count, plural, one {# wijn} other {# wijnen}} hoog. Nog één en het is een favoriet.",
+    "nearlyLine": "{name}: je beoordeelde {count, plural, one {# wijn} other {# wijnen}} hoog. Nog één die je lekker vindt en het is een favoriet.",
     "bestValue": "Beste prijs voor jouw smaak",
     "bestValueNote": "De wijnen die je 4 sterren of meer gaf en die per fles het minst kostten, naar wat ervoor is betaald.",
     "show": "Toon in mijn kelder",
-    "partFailed": "Wat er in je kelder past en wat opvalt kon niet worden geladen."
+    "partFailed": "Een deel van deze pagina kon niet worden geladen.",
+    "starsWord": "sterren"
   },
   "insights": {
     "row": "Je kelder in cijfers",

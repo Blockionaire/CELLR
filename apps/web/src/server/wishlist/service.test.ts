@@ -178,6 +178,10 @@ describe("reading a wish from the database", () => {
           region: "Bordeaux",
           country_code: "FR",
           producers: { name: "Château Margaux" },
+          wine_grapes: [
+            { pct: 20, grapes: { name: "Merlot" } },
+            { pct: 80, grapes: { name: "Cabernet Sauvignon" } },
+          ],
         },
       }),
     ).toEqual({
@@ -188,6 +192,7 @@ describe("reading a wish from the database", () => {
       type: "red",
       region: "Bordeaux",
       countryCode: "FR",
+      grapes: ["Cabernet Sauvignon", "Merlot"],
       year: 2015,
       note: "n",
       maxPriceCents: 4000,

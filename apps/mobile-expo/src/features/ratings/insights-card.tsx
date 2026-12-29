@@ -1,5 +1,6 @@
 import { hasRatingInsights, type Favourite, type RatingInsights } from "@cellr/domain";
 import { View } from "react-native";
+import { starsAloud } from "../../i18n/stars";
 import { MeterRow } from "../../ui/meter";
 import { Section } from "../../ui/section";
 import { Eyebrow, Text } from "../../ui/text";
@@ -56,7 +57,7 @@ export function StandsOut({ insights: i, t }: { insights: RatingInsights; t: Tra
     <>
       {told.map((line) => (
         <View key={line} style={styles.told}>
-          <Text>{line}</Text>
+          <Text accessibilityLabel={starsAloud(t, line)}>{line}</Text>
         </View>
       ))}
       {i.overTime ? (

@@ -5,7 +5,7 @@ import {
   type FavouriteKind,
   type WineType,
 } from "@cellr/domain";
-import { START, type ListChoice } from "./list";
+import { START, visibleItems, type ListChoice, type SearchIndex } from "./list";
 
 /**
  * THE WAY FROM A FAVOURITE TO ITS WINES IN THE CELLAR: the taste profile (features/taste) opens the Cellar tab with a
@@ -26,14 +26,23 @@ export const linkOf = (
     ? { kind: key as WineType }
     : { find: key, ...(among === null ? {} : { kind: among }) };
 
-/** Whether the cellar has a wine this favourite is about. Without one there is nothing to open. */
-export const inCellar = (
-  items: readonly CellarItem[],
+/**
+ * The way to a favourite's bottles, or null when the list it opens would not have one: tried with the Cellar's own
+ * search, and a wine that is finished does not count.
+ */
+export function linkTo(
+  { items, index }: { items: readonly CellarItem[]; index: SearchIndex },
   favourite: FavouriteKind,
   key: string,
   among: WineType | null,
-): boolean =>
-  items.some((item) => (among === null || item.type === among) && isAbout(favourite, key, item));
+): CellarLink | null {
+  const link = linkOf(favourite, key, among);
+  const choice = choiceOfLink(link);
+  if (!choice) return null;
+  return visibleItems(items, index, choice).some((i) => i.count > 0 && isAbout(favourite, key, i))
+    ? link
+    : null;
+}
 
 /** The list as an address asks for it, or null when it asks nothing. It replaces an earlier search and its filters. */
 export function choiceOfLink(asked: {

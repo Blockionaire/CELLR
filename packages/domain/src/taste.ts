@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WINE_TYPES, type WineType } from "./cellar";
+import { normalizeText, WINE_TYPES, type WineType } from "./cellar";
 
 /**
  * MY TASTE PROFILE: what I have tasted, what I consistently rated highly, and where I like a wine to sit on the
@@ -24,6 +24,8 @@ export const FAVOURITE_MIN_SCORE = 7; // 3.5 stars, on the stored 1..10 scale
 export const MIN_TREND_WINES = 3;
 export const TREND_MIN_SCORE = 8; // 4 stars
 export const MIN_TYPE_RATED = 2;
+/** The best value shows three wines, so it needs twice as many to choose from: else the dearest would be among them. */
+export const MIN_PRICED_WINES = 6;
 
 export const TASTE_SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 export type TasteScale = (typeof TASTE_SCALES)[number];
@@ -143,12 +145,25 @@ export interface TasteProfileView {
   overview: TasteSection;
   /** Per kind of wine, for every kind I have tasted. */
   byType: Partial<Record<WineType, TasteSection>>;
+  /** What is not to be called "to my taste", however much I like its region. Absent from an older server. */
+  ratedLow?: RatedLow;
   /**
    * The wines I rated 4 stars or more that cost least per bottle, by what the household paid, in its currency. Empty
    * until enough of them have a price; absent from an older server.
    */
   bestValue?: ValueWine[];
   currency?: string;
+}
+
+/** What I rated below what a favourite needs, by the mean of my stars over everything I tasted. */
+export interface RatedLow {
+  /** By `wineId`. */
+  wines: string[];
+  /**
+   * Producers, per kind of wine I tasted: by my stars for that kind of theirs, or for all of theirs when I rated none
+   * of that kind. So a producer whose reds I love stays one for red when I did not like the whites.
+   */
+  producers: Partial<Record<WineType, string[]>>;
 }
 
 export interface ValueWine extends WineRef {
@@ -257,7 +272,7 @@ function favourites(points: readonly WinePoint[], keysOf: (p: WinePoint) => stri
     }));
 }
 
-/** Groups one wine short of a favourite, and rated as highly as one. */
+/** Groups one wine short of a favourite, each of their wines rated as highly as one: 5 and 2 stars is no such pair. */
 function nearlyFavourites(points: readonly WinePoint[]): NonNullable<TasteSection["nearly"]> {
   const kinds = {
     producer: (p: WinePoint) => producerOf(p),
@@ -267,7 +282,11 @@ function nearlyFavourites(points: readonly WinePoint[]): NonNullable<TasteSectio
   return (["region", "grape", "producer"] as const)
     .flatMap((kind) =>
       grouped(points, kinds[kind])
-        .filter((g) => g.ps.length === MIN_FAVOURITE_WINES - 1 && g.m >= FAVOURITE_MIN_SCORE)
+        .filter(
+          (g) =>
+            g.ps.length === MIN_FAVOURITE_WINES - 1 &&
+            g.ps.every((p) => p.score! >= FAVOURITE_MIN_SCORE),
+        )
         .map((g) => ({ kind, key: g.key, wines: g.ps.length, m: g.m })),
     )
     .sort((a, b) => b.m - a.m)
@@ -328,8 +347,8 @@ export const wellRated = (tastings: readonly TasteTasting[]): string[] => {
 };
 
 /**
- * The wines I rated 4 stars or more that cost least, `paid` by vintage. Needs a price for as many wines as a favourite
- * needs: the cheapest of one says nothing.
+ * The wines I rated 4 stars or more that cost least, `paid` by vintage: three, out of at least MIN_PRICED_WINES with a
+ * price, so never more than the cheaper half.
  */
 export function bestValue(
   tastings: readonly TasteTasting[],
@@ -349,8 +368,30 @@ export function bestValue(
       },
     ];
   });
-  if (priced.length < MIN_FAVOURITE_WINES) return [];
+  if (priced.length < MIN_PRICED_WINES) return [];
   return priced.sort((a, b) => a.paidCents - b.paidCents || b.score - a.score).slice(0, 3);
+}
+
+function ratedLow(tastings: readonly TasteTasting[], types: readonly WineType[]): RatedLow {
+  const rated = winePoints(tastings).filter((p) => p.score !== null);
+  const isLow = (points: readonly WinePoint[]) =>
+    mean(points.map((p) => p.score!)) < FAVOURITE_MIN_SCORE;
+  const makers = new Map<string, WinePoint[]>();
+  for (const p of rated) {
+    const key = normalizeText(p.ref.producer);
+    makers.set(key, [...(makers.get(key) ?? []), p]);
+  }
+  const lowFor = (type: WineType) =>
+    [...makers.values()].flatMap((all) => {
+      const own = all.filter((p) => p.type === type);
+      return isLow(own.length > 0 ? own : all) ? [all[0]!.ref.producer] : [];
+    });
+  return {
+    wines: rated.filter((p) => isLow([p])).map((p) => p.wineId),
+    producers: Object.fromEntries(
+      types.map((type) => [type, lowFor(type)]),
+    ) as RatedLow["producers"],
+  };
 }
 
 /** The whole profile, from my tastings and my own answers. */
@@ -385,6 +426,7 @@ export function buildTasteProfile(
     distribution,
     overview: tasteSection(tastings, { styles: true }),
     byType,
+    ratedLow: ratedLow(tastings, Object.keys(byType) as WineType[]),
   };
 }
 

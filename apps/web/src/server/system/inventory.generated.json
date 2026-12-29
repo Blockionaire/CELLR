@@ -1320,6 +1320,7 @@
     { "from": "server/sommelier/", "to": "server/log.ts" },
     { "from": "server/sommelier/", "to": "server/messages.ts" },
     { "from": "server/taste/", "to": "server/db/" },
+    { "from": "server/taste/", "to": "server/log.ts" },
     { "from": "server/wishlist/", "to": "server/cellar/" },
     { "from": "server/wishlist/", "to": "server/db/" },
     { "from": "test/pressing.tsx", "to": "ui/button.tsx" },

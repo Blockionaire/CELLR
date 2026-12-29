@@ -3,7 +3,7 @@
  * stars I gave; no AI, and nothing is guessed: without a favourite that fits there is no answer. Pure.
  */
 import { normalizeText, type CellarItem, type WineType } from "./cellar";
-import { FAVOURITE_MIN_SCORE, type Favourite, type TasteProfileView } from "./taste";
+import type { Favourite, TasteProfileView } from "./taste";
 
 export type FavouriteKind = "producer" | "region" | "grape" | "style";
 
@@ -37,14 +37,17 @@ export function isAbout(kind: FavouriteKind, key: string, wine: TasteWine): bool
 /**
  * Why a wine suits my taste, or null. Read from my favourites among wines of the same kind only: three great red
  * Burgundies say nothing about a white one. The kind by itself ("you like red") is no reason: it would hold for half of
- * the shop. The favourite I rate highest is the reason that is given.
+ * the shop. Nor does a wine suit me that I rated low myself, or whose producer I did, however much I like its region.
+ * The favourite I rate highest is the reason that is given.
  */
 export function suitsTaste(
-  view: Pick<TasteProfileView, "byType">,
-  wine: TasteWine,
+  view: Pick<TasteProfileView, "byType" | "ratedLow">,
+  wine: TasteWine & { wineId: string },
 ): TasteReason | null {
   const section = view.byType[wine.type];
-  if (!section) return null;
+  const low = view.ratedLow;
+  if (!section || low?.wines.includes(wine.wineId)) return null;
+  if (low?.producers[wine.type]?.some((name) => isAbout("producer", name, wine))) return null;
   const of = (kind: TasteReason["kind"], list: readonly Favourite[] = []) =>
     list
       .filter((f) => isAbout(kind, f.key, wine))
@@ -57,20 +60,6 @@ export function suitsTaste(
   return reasons.sort((a, b) => b.average - a.average || b.wines - a.wines)[0] ?? null;
 }
 
-/** The wines whose mean of my stars is below what a favourite needs: not to be offered as "to my taste". */
-export function ratedLow(
-  entries: readonly { wineId: string; score: number | null }[],
-): Set<string> {
-  const scores = new Map<string, number[]>();
-  for (const { wineId, score } of entries)
-    if (score !== null) scores.set(wineId, [...(scores.get(wineId) ?? []), score]);
-  return new Set(
-    [...scores]
-      .filter(([, of]) => of.reduce((a, b) => a + b, 0) / of.length < FAVOURITE_MIN_SCORE)
-      .map(([wineId]) => wineId),
-  );
-}
-
 export interface SuitedItem {
   item: CellarItem;
   reason: TasteReason;
@@ -81,7 +70,7 @@ export interface SuitedItem {
  * favourite, then the most pressing one. At most two for one reason, so that one loved region does not fill the list.
  */
 export function cellarForTaste(
-  view: Pick<TasteProfileView, "byType">,
+  view: Pick<TasteProfileView, "byType" | "ratedLow">,
   items: readonly CellarItem[],
   limit = 5,
 ): SuitedItem[] {

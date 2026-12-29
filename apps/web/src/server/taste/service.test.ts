@@ -106,31 +106,44 @@ describe("the taste profile service", () => {
     ]);
   });
 
+  const six = ["a", "b", "c", "d", "e", "f"].map((id) =>
+    row({ wineId: id, vintageId: `v${id}`, score: 9, region: "Rioja" }),
+  );
+
   it("the best value: asked in my household and its currency, only for wines I rated highly", async () => {
-    const rows = [
-      row({ wineId: "a", vintageId: "va", score: 9 }),
-      row({ wineId: "b", vintageId: "vb", score: 8 }),
-      row({ wineId: "c", vintageId: "vc", score: 10 }),
-      row({ wineId: "d", vintageId: "vd", score: 4 }),
-    ];
-    const listPaid = vi.fn(
-      async () =>
-        new Map([
-          ["va", 1500],
-          ["vb", 900],
-          ["vc", 3000],
-        ]),
-    );
+    const rows = [...six, row({ wineId: "poor", vintageId: "vpoor", score: 4 })];
+    const prices = [1500, 900, 3000, 4000, 5000, 6000];
+    const listPaid = vi.fn(async () => new Map(six.map((r, i) => [r.vintageId, prices[i]!])));
     const view = await service(
       repo({ listMyTastings: vi.fn(async () => rows), listPaid }),
     ).profile();
-    expect(listPaid).toHaveBeenCalledWith("h-active", ["va", "vb", "vc"], "EUR");
+    expect(listPaid).toHaveBeenCalledWith(
+      "h-active",
+      six.map((r) => r.vintageId),
+      "EUR",
+    );
     expect(view.currency).toBe("EUR");
     expect(view.bestValue).toMatchObject([
       { vintageId: "vb", paidCents: 900, available: true },
       { vintageId: "va", paidCents: 1500 },
       { vintageId: "vc", paidCents: 3000 },
     ]);
+  });
+
+  it("prices that cannot be read hide the best value and nothing else", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = await service(
+      repo({
+        listMyTastings: vi.fn(async () => six),
+        listPaid: vi.fn(async () => {
+          throw new Error("down");
+        }),
+      }),
+    ).profile();
+    expect(view.bestValue).toEqual([]);
+    expect(view.overview.favouriteRegions).toMatchObject([{ key: "Rioja", wines: 6 }]);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it("too few wines rated highly: no prices are read", async () => {

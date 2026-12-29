@@ -30,3 +30,7 @@ export function useStarsNumber() {
     score: (score: number) => scoreNumber(t, score),
   };
 }
+
+/** A line with "4.5★" as VoiceOver should read it: "4.5 stars". */
+export const starsAloud = (t: Translate, line: string): string =>
+  line.replace(/\s*★/g, ` ${t("mobile.mine.taste.starsWord")}`);

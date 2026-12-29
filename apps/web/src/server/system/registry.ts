@@ -2369,7 +2369,7 @@ const edges: SystemEdge[] = [
     expo("api/taste.ts", "SaveTastePreferencesSchema.parse(preferences)"),
     expo("features/taste/gauge.tsx", "import { gaugeArc, gaugePoint"),
     expo("features/taste/for-you.tsx", "cellarForTaste("),
-    expo("features/wishlist/wishlist-screen.tsx", "suitsTaste(taste, wine)"),
+    expo("features/wishlist/wishlist-screen.tsx", "suitsTaste(taste, firstWish(wine))"),
     expo("features/insights/charts.tsx", "import { ringSegments, valueLineShape, windowAxis"),
     expo("features/insights/price-rounds.ts", "new PriceRounds({"),
     expo("features/ratings/insights-card.tsx", "import { hasRatingInsights"),

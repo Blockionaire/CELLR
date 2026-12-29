@@ -3,7 +3,7 @@ import {
   bestValue,
   buildTasteProfile,
   DomainError,
-  MIN_FAVOURITE_WINES,
+  MIN_PRICED_WINES,
   NO_PREFERENCES,
   type InsightOutput,
   type SaveTastePreferences,
@@ -15,6 +15,7 @@ import {
   withExampleAvailability,
 } from "@cellr/domain";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import { logError } from "@/server/log";
 import type { TasteRepository, TasteRow } from "./types";
 
 /** An AI profile counts for structure only when it is not a bare style estimate and not low confidence. */
@@ -98,11 +99,15 @@ export function createTasteService({
     /** My taste profile: worked out on the server; only the aggregates (and a few example wines) leave it. */
     async profile(): Promise<TasteProfileView> {
       const { householdId: id, currency, tastings, preferences, ready } = await load();
-      // Fewer well-rated vintages than wines a comparison needs: no prices are read.
+      // Fewer well-rated vintages than wines a comparison needs: no prices are read. The best value is an extra: when
+      // they cannot be read there is none, and the profile stands.
       const rated = wellRated(tastings);
       const paid =
-        rated.length >= MIN_FAVOURITE_WINES
-          ? await repo.listPaid(id, rated, currency)
+        rated.length >= MIN_PRICED_WINES
+          ? await repo.listPaid(id, rated, currency).catch((error: unknown) => {
+              logError("taste_prices_unavailable", error);
+              return new Map<string, number>();
+            })
           : new Map<string, number>();
       const view: TasteProfileView = {
         ...buildTasteProfile(tastings, preferences, ready),

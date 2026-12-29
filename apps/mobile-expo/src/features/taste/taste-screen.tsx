@@ -13,7 +13,7 @@ import {
   type WineType,
 } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { fetchCellar } from "../../api/cellar";
 import { fetchJournal } from "../../api/journal";
@@ -32,7 +32,8 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
-import { inCellar, linkOf } from "../cellar/link";
+import { linkTo, type CellarLink } from "../cellar/link";
+import { searchIndex } from "../cellar/list";
 import { wineFill } from "../mine/colours";
 import { useRead } from "../mine/hooks";
 import { ReadScreen } from "../mine/read-screen";
@@ -111,13 +112,15 @@ function Profile({
   const styles = useStyles();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("overview");
+  const items = cellar.data?.items ?? NO_ITEMS;
+  const inCellar = useMemo(() => ({ items, index: searchIndex(items, () => null) }), [items]);
   if (!data.ready.tastings) return <EmptyState title={t("taste.notReady")} />;
   const section = tab === "overview" ? data.overview : data.byType[tab];
   const notEnough = t("taste.notEnough", { count: MIN_FAVOURITE_WINES });
   const type = tab === "overview" ? null : tab;
-  const items = cellar.data?.items ?? NO_ITEMS;
   const failed = [cellar, journal].filter((r) => r.error && r.data === undefined);
-  const favourites = { among: type, empty: notEnough, items, t };
+  const linkOf = (kind: FavouriteKind, key: string) => linkTo(inCellar, kind, key, type);
+  const favourites = { empty: notEnough, linkOf, t };
   return (
     <>
       <Text tone="ink2">{t("taste.subtitle")}</Text>
@@ -165,15 +168,8 @@ function Profile({
               </Text>
             </Card>
           )}
-          {cellar.data && journal.data ? (
-            <InYourCellar
-              data={data}
-              entries={journal.data.entries}
-              items={cellar.data.items}
-              t={t}
-              type={type}
-            />
-          ) : failed[0] ? (
+          <InYourCellar data={data} items={items} t={t} type={type} />
+          {failed[0] ? (
             <Notice
               action={{
                 label: t("offline.retry"),
@@ -357,8 +353,7 @@ function Favourites({
   title,
   kind,
   list,
-  among,
-  items,
+  linkOf,
   empty,
   name = (key) => key,
   t,
@@ -366,10 +361,8 @@ function Favourites({
   title: string;
   kind: FavouriteKind;
   list: Favourite[];
-  /** The kind of wine these are favourites of; null for all of them. */
-  among: WineType | null;
-  /** The cellar, as far as it is known. */
-  items: readonly CellarItem[];
+  /** The way to its bottles in the cellar; null when there are none. */
+  linkOf: (kind: FavouriteKind, key: string) => CellarLink | null;
   empty: string;
   name?: (key: string) => string;
   t: Translate;
@@ -383,45 +376,43 @@ function Favourites({
           {empty}
         </Text>
       ) : (
-        list.map((f) => (
-          <Card key={f.key}>
-            <View
-              accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: starsNumber(t, f.average) })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
-              accessible
-            >
-              <View style={styles.favourite}>
-                <Text serif style={styles.name} variant="title">
-                  {name(f.key)}
-                </Text>
-                <Icon name="star.fill" size={13} />
-                <Text variant="small" weight="medium">
-                  {starsNumber(t, f.average)}
+        list.map((f) => {
+          const link = linkOf(kind, f.key);
+          return (
+            <Card key={f.key}>
+              <View
+                accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: starsNumber(t, f.average) })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
+                accessible
+              >
+                <View style={styles.favourite}>
+                  <Text serif style={styles.name} variant="title">
+                    {name(f.key)}
+                  </Text>
+                  <Icon name="star.fill" size={13} />
+                  <Text variant="small" weight="medium">
+                    {starsNumber(t, f.average)}
+                  </Text>
+                </View>
+                <Text tone="ink2" variant="caption">
+                  {t("taste.favouriteBasis", { count: f.wines })}
                 </Text>
               </View>
-              <Text tone="ink2" variant="caption">
-                {t("taste.favouriteBasis", { count: f.wines })}
-              </Text>
-            </View>
-            <View>
-              {f.examples.map((e) => (
-                <WineLine key={e.vintageId} t={t} wine={e} />
-              ))}
-            </View>
-            {inCellar(items, kind, f.key, among) ? (
-              <Button
-                accessibilityHint={name(f.key)}
-                kind="quiet"
-                label={t("mobile.mine.taste.show")}
-                onPress={() =>
-                  router.dismissTo({
-                    pathname: "/cellar",
-                    params: { ...linkOf(kind, f.key, among) },
-                  })
-                }
-              />
-            ) : null}
-          </Card>
-        ))
+              <View>
+                {f.examples.map((e) => (
+                  <WineLine key={e.vintageId} t={t} wine={e} />
+                ))}
+              </View>
+              {link ? (
+                <Button
+                  accessibilityHint={name(f.key)}
+                  kind="quiet"
+                  label={t("mobile.mine.taste.show")}
+                  onPress={() => router.dismissTo({ pathname: "/cellar", params: { ...link } })}
+                />
+              ) : null}
+            </Card>
+          );
+        })
       )}
     </Section>
   );

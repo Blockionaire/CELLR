@@ -18,6 +18,7 @@ import { useLocale } from "use-intl";
 import { tasteKey, wishKey, wishlistKey, wishRatingsKey, wishSourcesKey } from "../../api/keys";
 import { fetchTasteProfile } from "../../api/taste";
 import { fetchWish } from "../../api/wishlist";
+import { starsAloud } from "../../i18n/stars";
 import { SavedBanner } from "../../ui/banner";
 import { tintOf } from "../../ui/bottle";
 import { Button } from "../../ui/button";
@@ -194,9 +195,7 @@ function Wish({
         onSaidGone={() => setSaid(null)}
         read={read}
         said={said}
-        suits={
-          taste.data ? suitsTaste(taste.data, { ...card.wish, grapes: card.wine.grapes }) : null
-        }
+        suits={taste.data ? suitsTaste(taste.data, card.wish) : null}
         t={t}
       />
       {editing ? (
@@ -421,7 +420,15 @@ function FullCard({
             ) : null}
             <Facts
               rows={[
-                ...(suits ? [[t("mobile.mine.taste.suits"), reasonLine(t, suits)] as const] : []),
+                ...(suits
+                  ? [
+                      [
+                        t("mobile.mine.taste.suits"),
+                        reasonLine(t, suits),
+                        starsAloud(t, reasonLine(t, suits)),
+                      ] as const,
+                    ]
+                  : []),
                 ...(who
                   ? [
                       [

@@ -8,7 +8,7 @@ import { allRows } from "@/server/db/paging";
 import type { WishlistRepository, WishRow } from "./types";
 
 const COLUMNS =
-  "id, wine_id, year, note, max_price_cents, created_at, added_by, wines!inner(name, wine_type, region, country_code, producers!inner(name))";
+  "id, wine_id, year, note, max_price_cents, created_at, added_by, wines!inner(name, wine_type, region, country_code, producers!inner(name), wine_grapes(pct, grapes(name)))";
 
 const notReady = () =>
   new DomainError(
@@ -30,6 +30,7 @@ export const toWish = (r: {
     region: string | null;
     country_code: string | null;
     producers: { name: string };
+    wine_grapes: Parameters<typeof grapesOf>[0];
   };
 }): WishRow => ({
   id: r.id,
@@ -39,6 +40,7 @@ export const toWish = (r: {
   type: r.wines.wine_type as WineType,
   region: r.wines.region,
   countryCode: r.wines.country_code,
+  grapes: grapesOf(r.wines.wine_grapes),
   year: r.year,
   note: r.note,
   maxPriceCents: r.max_price_cents,

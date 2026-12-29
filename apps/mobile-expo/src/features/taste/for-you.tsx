@@ -1,7 +1,6 @@
 import {
   cellarForTaste,
   formatMoney,
-  ratedLow,
   ratingInsights,
   type CellarItem,
   type JournalEntry,
@@ -14,7 +13,7 @@ import { useRouter } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { useLocale } from "use-intl";
-import { scoreNumber } from "../../i18n/stars";
+import { scoreNumber, starsAloud } from "../../i18n/stars";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list-row";
 import { Section } from "../../ui/section";
@@ -35,25 +34,23 @@ import { exampleStars, exampleTitle, nearlyLine, reasonLine } from "./copy";
 export function InYourCellar({
   data,
   items,
-  entries,
   type,
   t,
 }: {
   data: TasteProfileView;
   items: readonly CellarItem[];
-  /** My own tastings: a wine I rated low is not offered, however much I like its region. */
-  entries: readonly JournalEntry[];
   type: WineType | null;
   t: Translate;
 }) {
   const router = useRouter();
-  const suited = useMemo(() => {
-    const low = ratedLow(entries);
-    return cellarForTaste(
-      data,
-      items.filter((i) => (type === null || i.type === type) && !low.has(i.wineId)),
-    );
-  }, [data, items, entries, type]);
+  const suited = useMemo(
+    () =>
+      cellarForTaste(
+        data,
+        items.filter((i) => type === null || i.type === type),
+      ),
+    [data, items, type],
+  );
   if (suited.length === 0) return null;
   return (
     <Section
@@ -61,17 +58,24 @@ export function InYourCellar({
       title={t("mobile.mine.taste.inCellar")}
     >
       <View>
-        {suited.map(({ item, reason }) => (
-          <ListRow
-            accessibilityHint={t("mobile.mine.taste.openHint")}
-            key={item.vintageId}
-            onPress={() =>
-              router.push({ pathname: "/wine/[vintageId]", params: { vintageId: item.vintageId } })
-            }
-            subtitle={`${reasonLine(t, reason)} · ${t(`drink.phase.${item.drink.phase}`)}`}
-            title={exampleTitle(item)}
-          />
-        ))}
+        {suited.map(({ item, reason }) => {
+          const why = `${reasonLine(t, reason)} · ${t(`drink.phase.${item.drink.phase}`)}`;
+          return (
+            <ListRow
+              accessibilityHint={t("mobile.mine.taste.openHint")}
+              key={item.vintageId}
+              onPress={() =>
+                router.push({
+                  pathname: "/wine/[vintageId]",
+                  params: { vintageId: item.vintageId },
+                })
+              }
+              spoken={starsAloud(t, why)}
+              subtitle={why}
+              title={exampleTitle(item)}
+            />
+          );
+        })}
       </View>
     </Section>
   );

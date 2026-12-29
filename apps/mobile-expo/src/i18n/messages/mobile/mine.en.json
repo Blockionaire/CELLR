@@ -85,11 +85,12 @@
     "standsOut": "What stands out",
     "producers": "Favourite producers",
     "nearly": "Almost a favourite",
-    "nearlyLine": "{name}: you rated {count, plural, one {# wine} other {# wines}} highly. One more and it is a favourite.",
+    "nearlyLine": "{name}: you rated {count, plural, one {# wine} other {# wines}} highly. One more you like and it is a favourite.",
     "bestValue": "Best value for you",
     "bestValueNote": "The wines you gave 4 stars or more that cost the least per bottle, by what was paid.",
     "show": "Show in my cellar",
-    "partFailed": "What fits in your cellar and what stands out couldn't be loaded."
+    "partFailed": "Part of this page couldn't be loaded.",
+    "starsWord": "stars"
   },
   "insights": {
     "row": "Your cellar in numbers",

@@ -27,7 +27,14 @@ import { useRead, useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { ReadScreen, WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
 import { ArrangeSheet } from "./arrange-sheet";
-import { groupTitle, WISH_START, wishChoices, wishGroups, type WishChoice } from "./card";
+import {
+  firstWish,
+  groupTitle,
+  WISH_START,
+  wishChoices,
+  wishGroups,
+  type WishChoice,
+} from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
 import { WishedWineCard } from "./wine-card";
 import { createPutBack, takeOff, type PutBack } from "./writes";
@@ -253,7 +260,7 @@ function WishlistBody({
                   }
                   onRemove={onRemove}
                   saysWho={saysWho}
-                  suits={taste !== undefined && suitsTaste(taste, wine) !== null}
+                  suits={taste !== undefined && suitsTaste(taste, firstWish(wine)) !== null}
                   t={t}
                   wine={wine}
                 />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CellarItem } from "./cellar";
 import { bestValue, buildTasteProfile, NO_PREFERENCES, type TasteTasting } from "./taste";
-import { cellarForTaste, isAbout, ratedLow, suitsTaste } from "./taste-match";
+import { cellarForTaste, isAbout, suitsTaste } from "./taste-match";
 
 let n = 0;
 const tasted = (over: Partial<TasteTasting>): TasteTasting => {
@@ -26,6 +26,7 @@ const profile = (tastings: TasteTasting[]) => buildTasteProfile(tastings, NO_PRE
 const wine = (over: Partial<CellarItem> = {}) =>
   ({
     vintageId: "x",
+    wineId: "x",
     type: "red",
     producer: "Someone",
     region: null,
@@ -52,6 +53,14 @@ describe("favourite producers, and what is almost a favourite", () => {
       tasted({ region: "Mosel" }),
     ]).overview;
     expect(nearly).toEqual([{ kind: "region", key: "Rioja", wines: 2 }]);
+  });
+
+  it("not of a pair I liked only one of, whatever its mean", () => {
+    const pair = (a: number, b: number) =>
+      profile([tasted({ region: "Jura", score: a }), tasted({ region: "Jura", score: b })]).overview
+        .nearly;
+    expect(pair(10, 4)).toEqual([]);
+    expect(pair(7, 7)).toMatchObject([{ key: "Jura" }]);
   });
 });
 
@@ -87,6 +96,46 @@ describe("whether a wine suits my taste", () => {
     expect(suitsTaste(view, rioja)).toMatchObject({ kind: "region" });
   });
 
+  it("never a wine I rated low myself, by the mean of my stars; words without stars say nothing", () => {
+    const rioja = { region: "Rioja" };
+    const view = profile([
+      ...three({ ...rioja, score: 10 }),
+      tasted({ ...rioja, wineId: "bad", score: 4 }),
+      tasted({ ...rioja, wineId: "mixed", score: 6 }),
+      tasted({ ...rioja, wineId: "mixed", score: 9 }),
+      tasted({ ...rioja, wineId: "words-only", score: null }),
+    ]);
+    expect(view.ratedLow?.wines).toEqual(["bad"]);
+    expect(suitsTaste(view, wine({ ...rioja, wineId: "bad" }))).toBeNull();
+    for (const wineId of ["mixed", "words-only", "new"])
+      expect(suitsTaste(view, wine({ ...rioja, wineId }))).toMatchObject({ key: "Rioja" });
+    const cellar = ["bad", "new"].map((id) => wine({ ...rioja, wineId: id, vintageId: id }));
+    expect(cellarForTaste(view, cellar).map((s) => s.item.wineId)).toEqual(["new"]);
+  });
+
+  it("never a wine of a producer I rated low on average, though I like its region", () => {
+    const rioja = { region: "Rioja" };
+    const view = profile([
+      ...three({ ...rioja, score: 10 }),
+      tasted({ ...rioja, producer: "Bodega Mala", score: 4 }),
+      tasted({ ...rioja, producer: "Bodega Mala", score: 6 }),
+      // reds I love and whites I did not like
+      ...three({ ...rioja, producer: "Bodega Doble", score: 10 }),
+      ...three({ producer: "Bodega Doble", type: "white", score: 2 }),
+      // only a white of theirs, and not a good one
+      tasted({ producer: "Bodega Blanca", type: "white", score: 3 }),
+    ]);
+    const red = (producer: string) => suitsTaste(view, wine({ ...rioja, producer }));
+    expect(red("bodega mala")).toBeNull();
+    expect(red("Bodega Blanca")).toBeNull();
+    expect(red("Bodega Doble")).toMatchObject({ average: 5 });
+    expect(red("Never tasted")).toMatchObject({ kind: "region" });
+    const cellar = ["Bodega Mala", "Never tasted"].map((producer) =>
+      wine({ ...rioja, producer, vintageId: producer }),
+    );
+    expect(cellarForTaste(view, cellar).map((s) => s.item.producer)).toEqual(["Never tasted"]);
+  });
+
   it("a kind of wine is a favourite of its own, for the way to it in the cellar", () => {
     expect(isAbout("style", "red", wine())).toBe(true);
     expect(isAbout("style", "white", wine())).toBe(false);
@@ -117,52 +166,44 @@ describe("the bottles in my cellar that suit my taste", () => {
     ]);
   });
 
-  it("knows which wines I rated low, by the mean of my stars; one without stars says nothing", () => {
-    const low = ratedLow([
-      { wineId: "bad", score: 4 },
-      { wineId: "mixed", score: 6 },
-      { wineId: "mixed", score: 9 },
-      { wineId: "words-only", score: null },
-    ]);
-    expect([...low]).toEqual(["bad"]);
-  });
-
   it("nothing without a favourite", () => {
     expect(cellarForTaste(profile([]), [item("a", "Rioja", "ready")])).toEqual([]);
   });
 });
 
 describe("the wines I liked that cost least", () => {
-  it("only wines of four stars or more with a known price, cheapest first, each wine once", () => {
-    const list = [
-      tasted({ wineId: "a", vintageId: "a1", score: 9 }),
-      tasted({ wineId: "a", vintageId: "a2", score: 9 }),
-      tasted({ wineId: "b", vintageId: "b1", score: 10 }),
-      tasted({ wineId: "c", vintageId: "c1", score: 8 }),
-      tasted({ wineId: "d", vintageId: "d1", score: 6 }),
-      tasted({ wineId: "e", vintageId: "e1", score: 9 }),
+  const priced = (prices: number[], over: Partial<TasteTasting> = {}) => {
+    const list = prices.map(() => tasted(over));
+    return { list, paid: new Map(list.map((x, i) => [x.vintageId, prices[i]!])) };
+  };
+
+  it("the three cheapest of six or more, each wine once at the mean of its vintages", () => {
+    const { list, paid } = priced([4000, 900, 3000, 5000, 2000]);
+    const twice = [
+      tasted({ wineId: "twice", vintageId: "t1" }),
+      tasted({ wineId: "twice", vintageId: "t2" }),
     ];
-    const paid = new Map([
-      ["a1", 1000],
-      ["a2", 2000],
-      ["b1", 900],
-      ["c1", 4000],
-      ["d1", 100],
-    ]);
-    expect(bestValue(list, paid).map((w) => [w.vintageId, w.paidCents])).toEqual([
-      ["b1", 900],
-      ["a1", 1500],
-      ["c1", 4000],
+    paid.set("t1", 1000).set("t2", 2000);
+    const best = bestValue([...list, ...twice], paid);
+    expect(best.map((w) => w.paidCents)).toEqual([900, 1500, 2000]);
+  });
+
+  it("only of wines of four stars or more with a known price", () => {
+    const { list, paid } = priced([10, 20, 30, 40, 50, 60]);
+    const poor = tasted({ score: 7 });
+    paid.set(poor.vintageId, 1);
+    expect(bestValue([...list, poor, tasted({})], paid).map((w) => w.paidCents)).toEqual([
+      10, 20, 30,
     ]);
   });
 
-  it("nothing until three such wines have a price", () => {
-    const list = three({});
-    const [first, second] = list;
-    const paid = new Map([
-      [first!.vintageId, 1000],
-      [second!.vintageId, 1200],
-    ]);
-    expect(bestValue(list, paid)).toEqual([]);
+  it("nothing until six such wines have a price: with three, the dearest would be among them", () => {
+    for (const prices of [
+      [10, 20, 30],
+      [10, 20, 30, 40, 50],
+    ]) {
+      const { list, paid } = priced(prices);
+      expect(bestValue(list, paid)).toEqual([]);
+    }
   });
 });
