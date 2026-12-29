@@ -82,7 +82,7 @@ Back in the first household the app says once that the bottle may be in the cell
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | **Invite someone** and **Download my data**                | iOS's share sheet opens; cancelling it changes nothing                                    |
 | Set a profile photo with the camera, zoom with two fingers | It follows both fingers and shows on Profile                                              |
-| Switch the language to Dutch                               | The whole app is Dutch at once, and nothing is cut off                                    |
+| Switch the language to Dutch, close the app and open it    | Dutch at once and still after opening, nothing cut off; the website is Dutch too          |
 | Delete a **test** account                                  | The sign-in screen, "Your account has been deleted"; signing in again starts from nothing |
 
 ## 8. Wishlist, ratings, taste and Insights

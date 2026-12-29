@@ -1,6 +1,7 @@
 import { useCalendars, useLocales } from "expo-localization";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
+import { language } from "../device/language-file";
 import { catalog, type Messages } from "./catalog";
 import { pickLocale, type Locale } from "./locale";
 
@@ -13,29 +14,32 @@ declare module "use-intl" {
 
 interface LocaleChoice {
   locale: Locale;
-  /**
-   * Speak this language instead of the iPhone's, until the person signs out (null: follow the iPhone again).
-   * Profile › Language (WP8) saves it with `PATCH /me` too; nothing is kept on the device.
-   */
-  setLocale: (locale: Locale | null) => void;
+  /** Speak this language from now on (Profile › Language, which saves it to the account). Does nothing signed out. */
+  setLocale: (locale: Locale) => Promise<void>;
 }
 
 const LocaleContext = createContext<LocaleChoice | null>(null);
 
 /**
- * The app's words in the person's language: the iPhone's preferred languages decide, unless the person chose one.
- * A choice belongs to the person who made it: it ends when another user id (or nobody) is signed in.
+ * The app's words in the person's language: their account's, kept in step with this phone (language.ts). Signed out, or
+ * while the account's is not known yet, the iPhone's preferred languages decide.
  */
 export function I18nProvider({ userId, children }: { userId: string | null; children: ReactNode }) {
   const device = useLocales();
   const calendars = useCalendars();
-  const [choice, setChoice] = useState<{ userId: string | null; locale: Locale } | null>(null);
   const deviceLocale = pickLocale(device.map((l) => l.languageTag));
-  const locale = choice && choice.userId === userId ? choice.locale : deviceLocale;
+  const locale = useSyncExternalStore(language.subscribe, () =>
+    language.shown(userId, deviceLocale),
+  );
   const timeZone = calendars[0]?.timeZone ?? undefined;
 
   const value = useMemo<LocaleChoice>(
-    () => ({ locale, setLocale: (next) => setChoice(next ? { userId, locale: next } : null) }),
+    () => ({
+      locale,
+      setLocale: async (next) => {
+        if (userId !== null) await language.choose(userId, next);
+      },
+    }),
     [locale, userId],
   );
   return (

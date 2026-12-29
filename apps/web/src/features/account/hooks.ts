@@ -10,6 +10,7 @@ import type {
   UpdateHousehold,
   UpdateProfile,
 } from "@cellr/domain";
+import { forgetLocale } from "@/i18n/client";
 import { track } from "@/lib/analytics";
 import { CLIENT_PERSON_HEADER } from "@cellr/domain";
 import { api, ApiError, clientHeaders, failureOf, noticeOtherPerson } from "@/lib/api";
@@ -121,6 +122,7 @@ export const useSignOut = () =>
       // An unfinished Bulk Scan batch (its photos and answers) is kept on the device: it goes with the session, so
       // the next person on this phone finds nothing of it. Never stops the sign-out.
       await forgetDeviceBatches();
+      forgetLocale();
       return done;
     },
   });

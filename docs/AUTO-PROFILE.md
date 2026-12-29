@@ -76,6 +76,9 @@ key, the person's share and the total budget). The answer:
 - `autoProfile: true, profileWriting: true`: a run was really started. It can still stop at the budget, the person's
   share or the hourly limit, which cannot be known yet; so the clients say it "may take a few minutes".
 
+It is written in the language of the account of the person who added the wine, and only a shared profile in that language
+is taken (`docs/LANGUAGE.md`).
+
 The steps:
 
 1. **Switch off**: nothing is read, nothing runs after the add, and the answer has no `autoProfile`.
