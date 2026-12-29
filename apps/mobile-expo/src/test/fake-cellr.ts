@@ -61,6 +61,7 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `POST /bottles` adds once per `idempotencyKey`: the same key answers the first add again with `replayed`, and
  *   `replayedDifferent` when the repeat asked for something else (server/cellar/service.ts, `add_bottles_once`);
  * - `POST /wines` answers the existing wine when the household already has it;
+ * - `POST /bottles/lookup` answers what each of these keys added, `null` when those bottles are gone since;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
  *   another bottle holds; `to` with no place takes it off its spot; `from: "unplaced"` is refused (409) for a bottle
  *   that has another place by then;
@@ -1144,6 +1145,16 @@ export function fakeCellr() {
       return jsonResponse(201, wine);
     }
 
+    if (method === "POST" && path === "/bottles/lookup") {
+      const { keys } = body as { keys: string[] };
+      const adds = keys.flatMap((key) => {
+        const known = h.adds.get(key);
+        if (!known) return [];
+        const there = known.answer.bottleIds.every((b) => h.bottles.some((one) => one.id === b));
+        return [{ key, result: there ? { ...known.answer, replayed: true } : null }];
+      });
+      return jsonResponse(200, { adds });
+    }
     if (method === "POST" && path === "/bottles") {
       const input = body as {
         wineId: string;

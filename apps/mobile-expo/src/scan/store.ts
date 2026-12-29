@@ -11,7 +11,7 @@ import type { ScanAdd } from "./flow";
 import type { UsedRecord } from "./review";
 
 /**
- * THE SCAN IN PROGRESS: one at a time, in memory only. It holds a household's data (the photo on disk, what the label
+ * THE SCAN IN PROGRESS: one at a time, in memory. It holds a household's data (the photo on disk, what the label
  * says, the bottle that was added) and the pending add with its idempotency key, so it is on the wipe list
  * (wipe.ts): sign-out and a session that ends by itself empty it, and nothing written after that is kept.
  *
@@ -19,8 +19,8 @@ import type { UsedRecord } from "./review";
  * made in household A must never be saved in B. When either changes, the flow drops it (scan/flow.ts,
  * `scopeChanged`, wired in scan/scope.ts), also while a step of it is on its way.
  *
- * Nothing here is persisted. An add that was interrupted by closing the app is not resumed after a restart: the
- * cellar shows whether it went through. Keeping the key across a restart would mean a queue on disk to wipe as well.
+ * What is in here is kept on the device too, sealed, so that closing the app does not lose it (scan/kept-scan.ts): it is
+ * offered at the next start, and nothing of it is sent by itself.
  */
 
 /** Which wine the bottle is: one the server offered, or a new one from what the label says. */
@@ -62,6 +62,8 @@ export interface ScanDraft {
   /** The review is on the new wine's fields (rather than on a wine that exists). */
   editingNew: boolean;
   year: number | null;
+  /** The vintage is decided, by the label or the person: `year` null is then non-vintage, not unknown. */
+  vintageSet?: boolean;
   /** The add's idempotency key: made with the draft, sent unchanged with every attempt to save it. */
   key: string;
   /** The wine's id once known (a new wine is created on the first attempt and reused by the next). */
@@ -75,9 +77,22 @@ export interface ScanDraft {
    */
   sent: ScanAdd | null;
   placed: { spot: Spot; label: string } | null;
+  /** How many, their price and date, as last filled in right. */
+  bottles?: Omit<ScanAdd, "place">;
+  /** Where they go: undefined while not chosen, null: not placed yet. */
+  place?: ScanAdd["place"] | undefined;
+  /** While `busy` is "reading": the photo is about to be sent, or was. */
+  posting?: boolean;
+  /** The app was closed before the label was read, and nothing else says why it was not. */
+  interrupted?: boolean;
+  /**
+   * Opened again after the app was closed, with a save that was tried: whether it went through is asked by its key before
+   * anything of it is sent (scan/flow.ts).
+   */
+  unasked?: boolean;
   /** It went to the wishlist instead of the cellar: leaving the scanner ends it. */
   wished?: boolean;
-  busy: "reading" | "saving" | "placing" | null;
+  busy: "reading" | "saving" | "placing" | "asking" | null;
   /** The last failure, for the screen to word. Cleared by the next attempt. */
   error: unknown;
 }
@@ -85,8 +100,10 @@ export interface ScanDraft {
 export interface ScanStore {
   get(): ScanDraft | null;
   subscribe(listener: () => void): () => void;
-  /** Starts a new draft, replacing any other. */
-  start(fields: Omit<ScanDraft, "id">): ScanDraft;
+  /** Starts a new draft, replacing any other. `id`: one that was reserved for it. */
+  start(fields: Omit<ScanDraft, "id">, id?: number): ScanDraft;
+  /** The id of a draft that is still to come. */
+  reserve(): number;
   /** Changes the draft `id`, if it is still the current one. Answers whether it was. */
   update(
     id: number,
@@ -112,12 +129,12 @@ export function createScanStore(): ScanStore {
         listeners.delete(listener);
       };
     },
-    start(fields) {
-      const draft: ScanDraft = { ...fields, id: next };
-      next += 1;
+    start(fields, id = next++) {
+      const draft: ScanDraft = { ...fields, id };
       publish(draft);
       return draft;
     },
+    reserve: () => next++,
     update(id, patch) {
       if (!current || current.id !== id) return false;
       publish({ ...current, ...patch });

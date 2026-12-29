@@ -94,6 +94,7 @@ export function ScanReview({
   focus = null,
   wineLockedNote = null,
   made = NONE,
+  nonVintage,
 }: {
   draft: ReviewDraft;
   result: ScanResult;
@@ -111,6 +112,8 @@ export function ScanReview({
   wineLockedNote?: string | null;
   /** Wines this batch made: the household's too, also before the cellar was read again. */
   made?: readonly WineSummary[];
+  /** Whether no year means non-vintage; left out, the label says so. */
+  nonVintage?: boolean | undefined;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -124,7 +127,9 @@ export function ScanReview({
   const [searching, setSearching] = useState(false);
   // The vintage as typed: a year that is not one yet keeps the save off (the flow holds only a real year or NV).
   const [yearText, setYearText] = useState(() => (draft.year === null ? "" : String(draft.year)));
-  const [nv, setNv] = useState(() => draft.year === null && Boolean(result.facts?.nonVintage));
+  const [nv, setNv] = useState(
+    () => draft.year === null && (nonVintage ?? Boolean(result.facts?.nonVintage)),
+  );
   // As on the web: a vintage, or NV. A year the label did not give is typed or set to NV first.
   const vintageReady = parseYear(yearText, nv) !== undefined;
   // a vintage that was hard to read is asked about until the person says it is right, or changes it

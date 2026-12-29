@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import type { Batch } from "../../scan/batch";
+import type { Batch, BatchFlow } from "../../scan/batch";
 import type { KeptAnswer } from "../../scan/batch-kept";
+import type { ScanFlow } from "../../scan/flow";
+import { goneText } from "../../scan/kept-scan";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Text } from "../../ui/text";
@@ -9,7 +11,6 @@ import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import type { Translate } from "./copy";
 import { useMounted } from "./hooks";
-import type { Runtime } from "../../runtime";
 
 /**
  * A BATCH THIS IPHONE STILL HAS (docs/mobile/KEPT-BATCH.md), asked about at the start of the app (kept-question.tsx) and
@@ -29,12 +30,11 @@ export interface Kept {
   dismiss(): void;
 }
 
+/** Where something is kept: the batch (scan/batch.ts), or the one scan that was not saved (scan/flow.ts). */
+export type KeptSource = Pick<BatchFlow & ScanFlow, "kept" | "open" | "discardKept" | "told">;
+
 /** `ready`: the active household is known. `offline` in it, as then only a saved copy says so. */
-export function useKeptBatch(
-  { batch }: Pick<Runtime, "batch">,
-  ready: boolean,
-  offline: boolean,
-): Kept {
+export function useKept(source: KeptSource, ready: boolean, offline: boolean): Kept {
   const mounted = useMounted();
   const [answer, setAnswer] = useState<KeptAnswer | null>(null);
   const [damaged, setDamaged] = useState(0);
@@ -45,12 +45,12 @@ export function useKeptBatch(
     let asked = true;
     // the iPhone not answering says nothing: a new batch then says itself whether it is kept
     const nothing = (): KeptAnswer => ({ status: "none" });
-    void batch
+    void source
       .kept()
       .catch(nothing)
       .then((found) => asked && setAnswer(found));
     return () => void (asked = false);
-  }, [batch, ready, offline]);
+  }, [source, ready, offline]);
   return {
     answer,
     damaged,
@@ -59,12 +59,12 @@ export function useKeptBatch(
       if (busy.current) return false; // the first tap opens it
       busy.current = true;
       setOpening(true);
-      const opened = await batch.open().catch(() => null);
+      const opened = await source.open().catch(() => null);
       busy.current = false;
       // not there after all, or it could not be read: what there is now is said
       const next: KeptAnswer = opened
         ? { status: "none" }
-        : await batch.kept().catch((): KeptAnswer => ({ status: "none" }));
+        : await source.kept().catch((): KeptAnswer => ({ status: "none" }));
       if (!mounted()) return false;
       setOpening(false);
       setDamaged(opened?.damaged ?? 0);
@@ -72,19 +72,19 @@ export function useKeptBatch(
       return opened !== null;
     },
     async remove() {
-      const failed = await batch.discardKept().then(
+      const failed = await source.discardKept().then(
         () => false,
         () => true,
       );
       const next: KeptAnswer = failed
-        ? await batch.kept().catch((): KeptAnswer => ({ status: "none" }))
+        ? await source.kept().catch((): KeptAnswer => ({ status: "none" }))
         : { status: "none" };
       if (mounted()) setAnswer(next);
       return !failed;
     },
     dismiss() {
       // a note that would not go is said again the next time
-      if (answer?.status === "gone") void batch.told().catch(() => undefined);
+      if (answer?.status === "gone") void source.told().catch(() => undefined);
       setAnswer({ status: "none" });
     },
   };
@@ -95,6 +95,58 @@ export function confirmDelete(t: Translate, remove: () => void) {
     { text: t("mobile.batch.kept.keep"), style: "cancel" },
     { text: t("mobile.batch.kept.delete"), style: "destructive", onPress: remove },
   ]);
+}
+
+export function confirmThrowAway(t: Translate, remove: () => void) {
+  Alert.alert(t("mobile.add.kept.deleteTitle"), t("mobile.add.kept.deleteBody"), [
+    { text: t("mobile.add.kept.keep"), style: "cancel" },
+    { text: t("mobile.add.kept.delete"), style: "destructive", onPress: remove },
+  ]);
+}
+
+/**
+ * The one scan that was not saved, in the single scanner before a new one is begun: go on with it or throw it away. Or
+ * that there was one and it had to go. One of another household, or of a newer app, is not said here.
+ */
+export function KeptScanCard({
+  kept,
+  onOpen,
+  t,
+}: {
+  kept: Kept;
+  onOpen: () => void;
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const { answer, opening } = kept;
+  if (answer?.status === "kept")
+    return (
+      <Card>
+        <Text accessibilityRole="header" variant="title" weight="semibold">
+          {t("mobile.add.kept.title")}
+        </Text>
+        <Text tone="ink2">{t("mobile.add.kept.body")}</Text>
+        <View style={styles.actions}>
+          <Button busy={opening} label={t("mobile.add.kept.open")} onPress={onOpen} />
+          <Button
+            disabled={opening}
+            kind="danger"
+            label={t("mobile.add.kept.delete")}
+            onPress={() => confirmThrowAway(t, () => void kept.remove())}
+          />
+        </View>
+      </Card>
+    );
+  if (answer?.status === "gone")
+    return (
+      <Card>
+        <Text accessibilityLiveRegion="polite">
+          {t(`mobile.add.kept.gone.${goneText(answer.why)}`)}
+        </Text>
+        <Button kind="secondary" label={t("mobile.batch.kept.read")} onPress={kept.dismiss} />
+      </Card>
+    );
+  return null;
 }
 
 /** Of another household: how much is left in it, where that is known, and what can be done. */

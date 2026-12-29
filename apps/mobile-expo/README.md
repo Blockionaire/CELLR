@@ -68,7 +68,8 @@ The interfaces a package plugs into:
   The query cache is in memory only and is already one of the session's cleaners. The cellar's list, places and opened
   wines are also kept in an encrypted file for a start without internet (`src/offline/`,
   [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. So has the store for a batch scan
-  (`src/scan/batch-keep.ts`: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)). A package that keeps anything else
+  (`src/scan/batch-keep.ts`: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)), and the one scan that is not saved, in a
+  second one (`src/scan/kept-scan.ts`). A package that keeps anything else
   (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
   wipes it.
 - **Without a connection nothing can be changed.** A button, row or bar button that changes something, or opens a page
@@ -211,8 +212,11 @@ server-only engines, anything from `apps/web` and `console` are refused.
   leaves no draft; copies made while a wipe ran are deleted and handed to nobody.
 - **Saved once.** The key is made with the draft, not with the attempt: every "Try saving again" sends the same one,
   also after another wine was picked (the server then answers what was added the first time, `replayedDifferent`).
-  Nothing is retried behind the person's back. Except in a batch scan, which keeps its keys, the key lives in memory
-  only, so an add that was interrupted by closing the app is not resumed after the restart (register risk R-NAT-5).
+  Nothing is retried behind the person's back. The key is kept on the phone with the scan (`scan/kept-scan.ts`), so an add that was interrupted by closing
+  the app goes on after the restart: the server is asked by its key first. The key of an add by hand lives in memory only
+  (register risk R-NAT-5).
+- **Closing the app does not lose a scan**: the next start offers it, "You were adding a bottle"
+  ([KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md), "One scan"). No photo is read again without a confirmation.
 - **Placement** is the plain `PATCH /api/v1/bottles/:id { action: "move" }`, not the Smart Cellar route
   `/smart-cellar/bottles/:id/move`: that one answers 404 unless the placement feature is switched on and 403 in
   production. Moving a bottle to where it already is answers it as it is, so tapping the spot again after a lost
@@ -262,7 +266,7 @@ messages); what only the app says is in `mobile/places.*.json`.
   gets smaller or goes leaves its shelves, with the bottles on them, to the other zone; nothing is moved, and each zone says
   how many bottles it has. Fewer shelves or a smaller fridge names the bottles in the way and turns saving off. Zones split
   the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
-  for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
+  for a fridge with zones, also for zones this version cannot read, which points to the website (`shelvesHeldBy`). Another type or size is asked about first. Changed by somebody else meanwhile (409,
   `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
   the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said; and for zones in a shape
   this version cannot read (`zonesUnread`): they are never shown, or saved, as none. A smaller number of shelves and back again
@@ -324,7 +328,8 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Not used**: Shared Racks, the website's Rack Builder screens and every other Smart Cellar write
   (`/smart-cellar/*`), gated server features. Used where it is open (`src/api/smart-places.ts`):
   - `GET /smart-cellar/storage`, so that a wine cooler built on the website (single, dual-zone, undercounter) is
-    drawn as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its
+    drawn as one in Racks and 3D, with its zones; in 3D the display in the head and in the bar between two zones says
+    what the zone below it is set to (`displayText`), never a reading, and stays dark when that is not known; a 404 or 403 there means "not known", and the place is drawn as its
     kind;
   - `GET /smart-cellar` and `PUT /smart-cellar/storage/:id/layout`, when a new place is made as the builder's classic
     rack or one of its three coolers (`features/places/place-design.ts`): the place (`POST /storage`), then its
@@ -1009,7 +1014,7 @@ My ratings; the taste profile leads to the ratings and back.
 - **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
   is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
   through the months. A finger that slides over it, or taps it, reads a month: its amount stands above the line and
-  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing. Columns become rows at large
+  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing, and breaks the line: no zero and no line across, a dot for a month alone between two such months, and a line of text that says what the gap is. Columns become rows at large
   text sizes. Nothing else animates.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
@@ -1456,7 +1461,7 @@ own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_session
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
 Also open: Dutch for the proof's own screens (sign-in and the cellar list are still English only), a retry of a sign-out the server never heard of (register risk
-R-NAT-4), resuming a single add interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
+R-NAT-4), resuming an add by hand interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
 
 ### Before a public release
 
@@ -1741,7 +1746,7 @@ Not run yet.
 3. **The value over time** (Insights, with values known in at least two months): slide over the line. The month and
    the amount above it follow, the digits rolling, one light tick for each month, a line under the finger. Let go: the
    month stays. Tap another place: that month. A month in which no
-   bottle had a known value says "No value known", not "€ 0". Start on the chart and go up or down: the page scrolls.
+   bottle had a known value says "No value known", not "€ 0", and the line stops there and goes on after it. Start on the chart and go up or down: the page scrolls.
 4. **Reduce Motion:** the bottle stands still and the amount changes at once. **VoiceOver:** the bottle does nothing;
    the chart is one element, swipe up or down for the next month.
 
@@ -1852,8 +1857,8 @@ dark mode.
    are back at the same scan, with the new place in the picker. Then choose a place, delete it on the website and add: it
    says so, and you can choose another.
 8. **Household switch.** Start a scan in A's first household and stop at the review. Switch to the second household
-   (on the web, then open the scanner again on the phone, or in the app once WP8 has the switch). The scan is gone:
-   the scanner starts empty, and nothing was added to either household.
+   (on the web, then open the scanner again on the phone, or in the app). The scan is not there: the scanner starts empty,
+   and nothing was added to either household. Back in the first one, the scanner offers to go on with it.
 9. **Add by hand.** **Add it by hand** in the scanner (or **Add a bottle** on an empty cellar's Home): type two letters of a wine you have, then more: results come after a short
    pause, with "In your cellar ×n". Pick one; set 6 bottles, a price and (under **More details**) a purchase date;
    **Continue**; pick a free spot: "The first bottle goes here…"; **Add 6 bottles**. Done names the 6 bottles and the

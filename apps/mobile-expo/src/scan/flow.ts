@@ -1,4 +1,5 @@
 import {
+  type AddBottlesResult,
   CreateWineSchema,
   suggestedType,
   VintageYearSchema,
@@ -15,11 +16,14 @@ import {
   placeRefused,
   type Spot,
 } from "../api/bottles";
+import { lookupAdds } from "../api/add-lookup";
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
 import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
 import { EMPTY_FIELDS, newWineOf, recordAfter, reviewOf, type UsedRecord } from "./review";
+import type { KeptAnswer } from "./batch-kept";
+import type { KeptScans } from "./kept-scan";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
 /**
@@ -36,6 +40,10 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
  * 3. `place`: `PATCH /api/v1/bottles/:id { action: "move" }` to a free spot. Repeating it is harmless too.
  *
  * Nothing is retried behind the person's back: a failure is shown, and the person decides to try again.
+ *
+ * CLOSING THE APP does not lose it (scan/kept-scan.ts keeps it on the device, sealed; docs/mobile/KEPT-BATCH.md): `kept`
+ * says what there is, `open` makes it the draft again. That sends no photo and adds no bottle. When a save was tried, the
+ * server is asked by its key whether the bottles are in (`unasked`), at once and otherwise before the next try.
  */
 
 /** Where a photo comes from. The library is there so that a prepared label photo can be used (Phase 0). */
@@ -116,7 +124,7 @@ export const placeOpen = (draft: ScanDraft | null): boolean =>
 
 /**
  * Something was filled in under a photo that was not read (`byHand`), and nothing was done with it yet. Without a
- * connection it cannot be saved, so leaving the scanner keeps it, in memory only: "Try another photo" ends it.
+ * connection it cannot be saved, so leaving the scanner keeps it: "Try another photo" ends it.
  */
 export const filledIn = (draft: ScanDraft | null): boolean =>
   Boolean(
@@ -185,6 +193,14 @@ class WithdrawnMeanwhileError extends Error {
   }
 }
 
+/** The device could not note that a photo is being sent, and holds a note that it was not: so it is not sent. */
+class NotNotedError extends Error {
+  constructor() {
+    super("The device could not note the reading.");
+    this.name = "NotNotedError";
+  }
+}
+
 /** The draft a step worked for is gone (discarded, or wiped at sign-out): the step stops. */
 class DraftGoneError extends Error {
   constructor() {
@@ -238,6 +254,9 @@ export interface ScanFlow {
   editNew(fields: DraftFields, record?: UsedRecord | null): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
+  /** How many, their price and date were filled in; where they go was chosen (undefined: not any more). Not while `sent` stands. */
+  setBottles(bottles: NonNullable<ScanDraft["bottles"]>): void;
+  setPlace(place: ScanDraft["place"]): void;
   /**
    * Saves the bottle, or tries again with the same key. With `add`, the bottles the person asked for, in one add
    * (and placed, when a place was chosen). A retry with other details sends the same key: the server answers the
@@ -256,6 +275,16 @@ export interface ScanFlow {
   leave(): Promise<boolean>;
   /** Ends the scan whatever its state: forgets the draft (and its key) and deletes its photo files. */
   discard(): Promise<void>;
+  /** What of this person is on the device from before the app was closed: none while there is a scan in memory. */
+  kept(): Promise<KeptAnswer>;
+  /** They read that it is gone (`kept` answered `gone`): it is not said again. */
+  told(): Promise<void>;
+  /** Goes on with it: it is the scan now. `damaged`: it could not be read, and is gone. Null: there is none. */
+  open(): Promise<{ damaged: number } | null>;
+  /** Deletes it, not opened. Rejects when anything of it may still be there. */
+  discardKept(): Promise<void>;
+  /** This household was left or deleted by this person: a scan of it goes, in memory and on the device. Never rejects. */
+  householdGone(householdId: string): Promise<void>;
   /**
    * The person or the active household is now this (scan/scope.ts calls it whenever either may have changed): a
    * scan of anyone or any household else is dropped, key and photo files included, and so is a photo still being
@@ -287,8 +316,10 @@ export function createScanFlow(deps: {
    * the cellar and the places change (runtime.ts invalidates their cached answers).
    */
   changed?: (userId: string) => void;
+  /** Keeps the scan on the device (scan/kept-scan.ts). Without it, closing the app loses it. */
+  kept?: KeptScans;
 }): ScanFlow {
-  const { api, store, camera, files, newKey, currentUser } = deps;
+  const { api, store, camera, files, newKey, currentUser, kept } = deps;
   /**
    * Which `start` is preparing a photo (camera open, file being copied). There is no draft yet for `leave` to clear,
    * so `leave`, `discard` and a newer `start` move this on, and the older preparation sends nothing and makes no draft.
@@ -301,10 +332,15 @@ export function createScanFlow(deps: {
     const now = deps.currentHousehold();
     return now !== undefined && now !== draft.householdId;
   };
+  /** It is of another household than the active one, and of the same person: on the device it waits for its own. */
+  const waitsThere = (draft: ScanDraft) => {
+    if (currentUser() === draft.userId && foreign(draft)) kept?.leave();
+  };
   /** Drops the draft and its photo, if it is still the current one. */
   const drop = (draft: ScanDraft) => {
     if (store.get()?.id !== draft.id) return;
     preparing += 1;
+    waitsThere(draft);
     store.clear();
     void files.forget(draft.photo);
   };
@@ -348,6 +384,59 @@ export function createScanFlow(deps: {
     }
   }
 
+  const goneSince = () =>
+    new ApiError(
+      "CONFLICT",
+      "These bottles were already added, and they are no longer in the cellar.",
+      false,
+      null,
+      409,
+    );
+  /** What this scan's key added before the app was closed; null: nothing that the server knows of. */
+  async function addedBefore(draft: ScanDraft): Promise<AddBottlesResult | null> {
+    const adds = await lookupAdds(api, [draft.key], {
+      beforeSend: () => ensureCurrent(draft),
+      ...meantFor(draft),
+    }).catch((error: unknown) => {
+      // a server that does not know the question: the key itself still adds once
+      if (error instanceof ApiError && error.status === 404) return [];
+      throw error;
+    });
+    ensureCurrent(draft);
+    const known = adds.find((add) => add.key === draft.key);
+    if (known && !known.result) throw goneSince();
+    return known?.result ?? null;
+  }
+  const ask = () =>
+    step(
+      "asking",
+      (d) => d.unasked === true && d.saved === null,
+      async (draft) => {
+        const generation = api.generation();
+        const saved = await addedBefore(draft);
+        if (!saved) return { unasked: false };
+        announce(draft, generation);
+        return { unasked: false, saved };
+      },
+    );
+
+  let opening: Promise<{ damaged: number } | null> | null = null;
+  async function openKept() {
+    if (!kept || store.get()) return null;
+    const preparation = ++preparing;
+    const opened = await kept.open();
+    if (!opened) return null;
+    if (preparation === preparing && opened.adopt()) {
+      void ask();
+      return { damaged: 0 };
+    }
+    for (const uri of opened.files)
+      await files.forget({ uri, width: 0, height: 0, thumbUri: null });
+    // its one record could not be read: there is nothing to go on with, now or later
+    if (opened.damaged > 0) await kept.discard().catch(() => undefined);
+    return opened.damaged > 0 ? { damaged: opened.damaged } : null;
+  }
+
   const read = (options: { again?: boolean } = {}) =>
     step(
       "reading",
@@ -359,12 +448,17 @@ export function createScanFlow(deps: {
         // read, a token is renewed or before the retry after a 401, stops the photo right before it would leave.
         const consent = deps.consent;
         const since = consent?.withdrawals?.(draft.userId);
+        store.update(draft.id, { posting: false, interrupted: false });
         if (consent) {
           const answer = await consent.beforeSendingPhoto(draft.userId);
           ensureCurrent(draft);
           if (answer !== "granted") return { consentNeeded: true };
         }
         try {
+          // said on the device before it goes, so that it is never read twice without being asked for
+          store.update(draft.id, { posting: true });
+          if (kept && !(await kept.beforeReading(draft.key))) throw new NotNotedError();
+          ensureCurrent(draft);
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
             ...meantFor(draft),
             // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
@@ -387,6 +481,7 @@ export function createScanFlow(deps: {
             record: null,
             editingNew: review.startsNew,
             year: yearOf(result.facts),
+            vintageSet: yearOf(result.facts) !== null || result.facts?.nonVintage === true,
             readUncertain: false,
             consentNeeded: false,
           };
@@ -399,6 +494,15 @@ export function createScanFlow(deps: {
         }
       },
     );
+
+  async function end() {
+    preparing += 1;
+    const draft = store.get();
+    store.clear();
+    if (!draft) return;
+    await files.forget(draft.photo);
+    await kept?.written(); // off the device too
+  }
 
   return {
     async start(userId, source) {
@@ -469,6 +573,7 @@ export function createScanFlow(deps: {
         editingNew: true,
         readUncertain: false,
         consentNeeded: false,
+        interrupted: false,
         error: null,
       });
     },
@@ -510,7 +615,18 @@ export function createScanFlow(deps: {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved) return;
       const parsed = VintageYearSchema.safeParse(year);
-      if (parsed.success) store.update(draft.id, { year: parsed.data, error: null });
+      if (parsed.success)
+        store.update(draft.id, { year: parsed.data, vintageSet: true, error: null });
+    },
+
+    setBottles(bottles) {
+      const draft = store.get();
+      if (draft && !draft.saved && placeOpen(draft)) store.update(draft.id, { bottles });
+    },
+
+    setPlace(place) {
+      const draft = store.get();
+      if (draft && !draft.saved && placeOpen(draft)) store.update(draft.id, { place });
     },
 
     save: (add) =>
@@ -521,6 +637,15 @@ export function createScanFlow(deps: {
           const generation = api.generation();
           /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
           const current = { beforeSend: () => ensureCurrent(draft), ...meantFor(draft) };
+          // tried before the app was closed, and not known yet whether that went through: asked before anything is sent
+          if (draft.unasked) {
+            const before = await addedBefore(draft);
+            store.update(draft.id, { unasked: false });
+            if (before) {
+              announce(draft, generation);
+              return { saved: before };
+            }
+          }
           const attempts = draft.attempts + 1;
           // After an attempt that may have gone through, the add is sent again exactly as it was (its count, place,
           // price and date), whatever the screen holds. A spot refused for sure (409) forgets it (below), so what the
@@ -535,6 +660,9 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
+          // on the device before it goes; a device that cannot does not hold it up: its key adds once
+          await kept?.written();
+          ensureCurrent(draft);
           const imageId = photoIdOf(draft.result);
           const saved = sending
             ? await addBottles(
@@ -555,8 +683,8 @@ export function createScanFlow(deps: {
                 current,
               ).catch((error: unknown) => {
                 // the spot was taken, or its place is gone: this try added nothing (spotRefused), so the next save
-                // sends what is chosen then
-                if (placeRefused(error)) store.update(draft.id, { sent: null });
+                // sends what is chosen then: that place is let go
+                if (placeRefused(error)) store.update(draft.id, { sent: null, place: undefined });
                 throw error;
               })
             : await addBottle(
@@ -584,18 +712,21 @@ export function createScanFlow(deps: {
 
     async leave() {
       if (uncertain(store.get()) || filledIn(store.get())) return true;
-      preparing += 1; // a photo still being taken or prepared is not used
-      const draft = store.get();
-      store.clear();
-      if (draft) await files.forget(draft.photo);
+      await end(); // a photo still being taken or prepared is not used
       return false;
     },
 
-    async discard() {
-      preparing += 1;
-      const draft = store.get();
-      store.clear();
-      if (draft) await files.forget(draft.photo);
+    discard: end,
+
+    kept: async () => (!kept || store.get() ? { status: "none" } : kept.look()),
+    told: async () => kept?.told(),
+    // one at a time: a second tap gets what the first one gets
+    open: () => (opening ??= openKept().finally(() => (opening = null))),
+    discardKept: async () => kept?.discard(),
+
+    async householdGone(householdId) {
+      if (store.get()?.householdId === householdId) await end();
+      await kept?.forget(householdId).catch(() => undefined);
     },
 
     async scopeChanged(userId, householdId) {
@@ -608,11 +739,15 @@ export function createScanFlow(deps: {
         draft.householdId !== householdId;
       if (!draft || (!otherPerson && !otherHousehold)) {
         // No draft of anyone else; a photo still being taken checks the person and household itself (`start`).
+        if (!draft) await kept?.tidy();
         return false;
       }
       preparing += 1;
+      if (!otherPerson) kept?.leave();
       store.clear();
       await files.forget(draft.photo);
+      await kept?.written(); // off the device too
+      await kept?.tidy();
       return true;
     },
   };

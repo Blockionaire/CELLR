@@ -499,6 +499,11 @@ function Value({
               text: valueKnown(m) ? amount(m.cents) : t("mobile.mine.insights.valueUnknown"),
             }))}
           />
+          {months.every(valueKnown) ? null : (
+            <Text tone="ink3" variant="caption">
+              {t("mobile.mine.insights.valueGap")}
+            </Text>
+          )}
           {/* with VoiceOver the chart says itself how it is read */}
           {screenReader ? null : (
             <Text tone="ink3" variant="caption">
