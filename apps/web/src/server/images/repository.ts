@@ -10,10 +10,12 @@ import { allRows } from "@/server/db/paging";
 import type { ImageRepository, ImageRow } from "./types";
 
 export const BUCKET = "bottle-images";
-const COLUMNS = "id, side, original_path, web_path, texture_path, width, height, blur_color";
+const COLUMNS =
+  "id, household_id, side, original_path, web_path, texture_path, width, height, blur_color";
 
 export const toImage = (r: {
   id: string;
+  household_id: string;
   side: string;
   original_path: string;
   web_path: string | null;
@@ -23,6 +25,7 @@ export const toImage = (r: {
   blur_color: string | null;
 }): ImageRow => ({
   id: r.id,
+  householdId: r.household_id,
   side: r.side as ImageSide,
   photoPath: r.original_path,
   thumbPath: r.web_path,
@@ -115,7 +118,16 @@ export function createImageRepository(ctx: RequestContext): ImageRepository {
       );
     },
 
-    photoUse: (householdId) => readHouseholdPhotoUse(householdId),
+    photoUse: (householdId, signal) => readHouseholdPhotoUse(householdId, signal),
+
+    async fileSize(path) {
+      const slash = path.lastIndexOf("/");
+      const name = path.slice(slash + 1);
+      const { data, error } = await files.list(path.slice(0, slash), { search: name, limit: 10 });
+      if (error || !data) return null;
+      const size: unknown = data.find((f) => f.name === name)?.metadata?.size;
+      return typeof size === "number" && Number.isFinite(size) && size >= 0 ? size : null;
+    },
 
     async getImage(id) {
       const { data, error } = await db

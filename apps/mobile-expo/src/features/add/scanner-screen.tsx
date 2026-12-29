@@ -42,6 +42,7 @@ import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
 import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
+import { useRefreshPhotoStorage } from "./photo-storage";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -128,6 +129,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     staleTime: 5 * 60_000,
     retry: false,
   });
+  // Photos were kept (a scan read, a batch photo read): the line asks for a fresh count, throttled.
+  const refreshPhotoStorage = useRefreshPhotoStorage(userId, householdId);
+  const keptInBatch = open.filter((i) => i.read === "read").length;
+  const keptAlone = draft?.result ? draft.id : null;
+  useEffect(() => {
+    if (keptInBatch > 0 || keptAlone !== null) refreshPhotoStorage();
+  }, [keptInBatch, keptAlone, refreshPhotoStorage]);
   const storageLine =
     photoStorage.data?.state === "full" || batch?.stop?.reason === "storage"
       ? t("mobile.add.storage.full")

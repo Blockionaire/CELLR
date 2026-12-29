@@ -2,6 +2,8 @@ import "server-only";
 import type { ImageRef, ImageSide } from "@cellr/domain";
 
 export interface ImageRow extends ImageRef {
+  /** The household the photo belongs to (not always the person's active one). */
+  householdId: string;
   side: ImageSide;
   /** Where the full-size photo lives in storage. */
   photoPath: string;
@@ -62,5 +64,10 @@ export interface ImageRepository {
    * The bytes and files of this household's label photos (0095, service role). "missing" before the migration, null
    * without the service role; throws when the database does not answer.
    */
-  photoUse(householdId: string): Promise<{ bytes: number; files: number } | "missing" | null>;
+  photoUse(
+    householdId: string,
+    signal?: AbortSignal,
+  ): Promise<{ bytes: number; files: number } | "missing" | null>;
+  /** The size Storage recorded for one file, in bytes; null when it is not there or did not say. */
+  fileSize(path: string): Promise<number | null>;
 }

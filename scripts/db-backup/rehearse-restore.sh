@@ -89,10 +89,15 @@ check "${PIPESTATUS[0]}" "schema fingerprint of the restore equals the source (p
 set -e
 
 COUNTS="select format('%s.%s=%s', table_schema, table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text) from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('public', 'private', 'auth', 'storage', 'cron') and table_name <> 'job_run_details' order by 1"
-psql "$SRC_DB" -X -A -t -c "$COUNTS" > "$work/counts-SRC"
-psql "$DST_DB" -X -A -t -c "$COUNTS" > "$work/counts-DST"
-diff "$work/counts-SRC" "$work/counts-DST" > "$work/counts.diff"
-check $? "row counts equal in all $(wc -l < "$work/counts-SRC") tables (cron run history excepted)"
+# Not under set -e: a difference (or a failed count) is a FAIL with the tables named, never a silent end of the script.
+set +e
+psql "$SRC_DB" -X -A -t -v ON_ERROR_STOP=1 -c "$COUNTS" > "$work/counts-SRC"; counts_src=$?
+psql "$DST_DB" -X -A -t -v ON_ERROR_STOP=1 -c "$COUNTS" > "$work/counts-DST"; counts_dst=$?
+diff "$work/counts-SRC" "$work/counts-DST" > "$work/counts.diff"; counts_diff=$?
+set -e
+if [ "$counts_diff" != 0 ]; then echo "      row counts that differ (< source, > restore):"; grep '^[<>]' "$work/counts.diff" | sed 's/^/      /'; fi
+check "$([ "$counts_src" = 0 ] && [ "$counts_dst" = 0 ] && [ "$counts_diff" = 0 ] && echo 0 || echo 1)" \
+  "row counts equal in all $(wc -l < "$work/counts-SRC") tables (cron run history excepted)"
 
 HISTORY="select coalesce(string_agg(version, ',' order by version), '') from supabase_migrations.schema_migrations"
 src_history="$(psql "$SRC_DB" -X -A -t -c "$HISTORY")"

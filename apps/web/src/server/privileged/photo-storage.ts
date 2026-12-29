@@ -13,17 +13,20 @@ const missing = (error: { code?: string }) =>
   error.code === "PGRST202" || error.code === "42883" || error.code === "PGRST205";
 
 /**
- * How many bytes and files of a household's label photos are kept (public.household_photo_use, 0095), with the service
- * role: the function is closed to people. The caller passes the active household of the signed-in person, which the
- * image service has already resolved. "missing" before the migration; null without the service role. Throws when the
- * database does not answer.
+ * How many bytes and files of a household's label photos are kept (public.household_photo_use, 0095: every file of the
+ * household's folder in bottle-images), with the service role: the function is closed to people. The caller passes a
+ * household the signed-in person is in, which the image service has already resolved (the active one, or the one of a
+ * photo the session could read). "missing" before the migration; null without the service role. Throws when the
+ * database does not answer, or when `signal` ends the wait (the service gives up after a few seconds).
  */
 export async function readHouseholdPhotoUse(
   householdId: string,
+  signal?: AbortSignal,
 ): Promise<PhotoUse | "missing" | null> {
   const db = createServiceClient();
   if (!db) return null;
-  const { data, error } = await db.rpc("household_photo_use", { p_household: householdId });
+  const call = db.rpc("household_photo_use", { p_household: householdId });
+  const { data, error } = await (signal ? call.abortSignal(signal) : call);
   if (error) {
     if (missing(error)) return "missing";
     throw Object.assign(new Error("household_photo_use failed"), { code: error.code });

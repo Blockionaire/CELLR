@@ -67,7 +67,7 @@ import {
   type AddedSummary,
   type QueueItem,
 } from "./queue";
-import { usePhotoStorage, usedPercent } from "./photo-storage";
+import { usePhotoStorage, usedPercent, useRefreshPhotoStorage } from "./photo-storage";
 import { ScanReview } from "./scan-review";
 import { NotWriterError, useBulkSession } from "./use-series";
 
@@ -331,6 +331,7 @@ export function ScanScreen({
     [t],
   );
   const photoStorage = usePhotoStorage();
+  const refreshPhotoStorage = useRefreshPhotoStorage();
   const bulk = useBulkSession({
     read: readInBatch,
     describe: describeInBatch,
@@ -615,6 +616,12 @@ export function ScanScreen({
 
   // ---- what the batch says about itself, wherever it is shown ---------------------------------------------------
   const batchOverview = overview(bulk.items);
+  // Photos were kept (a batch photo read, a single scan read): the notice asks for a fresh count, throttled.
+  const keptInBatch = batchOverview.total - batchOverview.processing - batchOverview.paused;
+  const keptAlone = stage.name === "review" && !stage.itemId ? stage.result.image.id : null;
+  useEffect(() => {
+    if (keptInBatch > 0 || keptAlone !== null) refreshPhotoStorage();
+  }, [keptInBatch, keptAlone, refreshPhotoStorage]);
   const reviewed = bulk.items.filter((i) => i.status === "ready" && i.reviewed);
   const left = batchOverview.ready + batchOverview.attention;
   // The capture screen, the workspace and the last screen bring their own heading; a photo of a batch is headed by

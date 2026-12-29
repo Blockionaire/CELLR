@@ -1,12 +1,15 @@
 begin;
 -- 20270114000095: (1) Supabase's RLS helper loses EXECUTE for client roles and its event trigger still turns RLS on
 -- for a new public table; (2) household_photo_use counts a household's label photos, for the service role only;
--- (3) rate_events_purge deletes rate events older than 48 hours, for the service role and the job only.
+-- (3) rate_events_purge deletes rate events older than 48 hours, for the service role and the job only; (4) no rate
+-- limit looks back further than a day, which the 48 hours rest on.
 
 -- ---- 1. the helper, as hosted projects have it --------------------------------------------------------------------
 -- A local or CI Postgres has neither the helper nor its trigger: build an equivalent of what hosted projects have (a
--- function owned by the migration role, EXECUTE for everyone by default privileges, the event trigger on
--- ddl_command_end). Where they exist already (a real Supabase stack), they are used as they are.
+-- function owned by the migration role, the event trigger on ddl_command_end). Where they exist already (a real
+-- Supabase stack), they are used as they are. Either way the starting rights are set here as hosted projects have them
+-- (EXECUTE for PUBLIC, anon and authenticated): the migration already ran before this file, and this test must not
+-- depend on what that left. All of it is rolled back.
 select test.su();
 do $$
 begin
@@ -26,8 +29,8 @@ begin
         end if;
       end loop;
     end $f$;
-    grant execute on function public.rls_auto_enable() to public;
   end if;
+  grant execute on function public.rls_auto_enable() to public, anon, authenticated;
   if not exists (select 1 from pg_event_trigger where evtfoid = 'public.rls_auto_enable()'::regprocedure) then
     create event trigger ensure_rls on ddl_command_end
       when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
@@ -80,9 +83,10 @@ begin
              where evtfoid = 'public.rls_auto_enable()'::regprocedure and evtenabled <> 'D'));
 end $$;
 
+
 -- ---- 2. household_photo_use ---------------------------------------------------------------------------------------
 do $$
-declare h1 uuid; h2 uuid; h3 uuid; i1 uuid; j jsonb; err text;
+declare h1 uuid; h2 uuid; h3 uuid; j jsonb; err text;
 begin
   perform test.mk_users(3);
   perform test.as_user(1); h1 := public.create_household('One');
@@ -90,34 +94,34 @@ begin
   perform test.as_user(3); h3 := public.create_household('Three');
   perform test.su();
 
-  -- household One: a photo with its thumbnail and texture, a second photo, and a row naming the first photo again
-  insert into public.bottle_images (household_id, side, original_path, web_path, texture_path)
-  values (h1, 'front', h1 || '/a/photo.jpg', h1 || '/a/thumb.jpg', h1 || '/a/texture-1.jpg') returning id into i1;
-  insert into public.bottle_images (household_id, side, original_path) values (h1, 'back', h1 || '/b/photo.jpg');
+  -- rows do not decide: household Two has a row whose file is gone, household Three a file whose row was deleted
   insert into public.bottle_images (household_id, side, original_path) values (h1, 'front', h1 || '/a/photo.jpg');
-  -- household Two: one photo whose row exists but whose file does not
   insert into public.bottle_images (household_id, side, original_path) values (h2, 'front', h2 || '/c/photo.jpg');
   insert into storage.objects (bucket_id, name, metadata) values
     ('bottle-images', h1 || '/a/photo.jpg', '{"size": 1000000}'),
     ('bottle-images', h1 || '/a/thumb.jpg', '{"size": 30000}'),
     ('bottle-images', h1 || '/a/texture-1.jpg', '{"size": 200000}'),
-    ('bottle-images', h1 || '/b/photo.jpg', '{"size": "not a number"}'),
-    -- a file of One's folder that no row names (a texture replaced): not counted
+    -- a texture replaced whose clean-up failed: no row names it, and it still takes room
     ('bottle-images', h1 || '/a/texture-0.jpg', '{"size": 5000000}'),
-    -- the same name in another bucket: not counted
-    ('tasting-images', h1 || '/a/photo.jpg', '{"size": 7000000}');
+    ('bottle-images', h1 || '/b/photo.jpg', '{"size": "not a number"}'),
+    -- the same name in another bucket, and a name that only starts like the folder: not counted
+    ('tasting-images', h1 || '/a/photo.jpg', '{"size": 7000000}'),
+    ('bottle-images', h1 || '-not-the-folder/photo.jpg', '{"size": 9000000}'),
+    ('bottle-images', h3 || '/d/photo.jpg', '{"size": 400}');
 
   perform test.as_service();
   j := public.household_photo_use(h1);
-  perform test.rec('the service role reads a household''s bytes and files: each named file once, a size Storage did not record as 0',
-    j = '{"bytes": 1230000, "files": 4}'::jsonb);
-  perform test.rec('...a row without its file counts nothing',
-    public.household_photo_use(h2) = '{"bytes": 0, "files": 0}'::jsonb);
-  perform test.rec('...and a household without photos, or an unknown one, reads zero',
-    public.household_photo_use(h3) = '{"bytes": 0, "files": 0}'::jsonb
-    and public.household_photo_use(gen_random_uuid()) = '{"bytes": 0, "files": 0}'::jsonb);
-  perform test.rec('...and the same again: it changes nothing', public.household_photo_use(h1) = j);
+  perform test.rec('the service role reads every file of the household''s folder in bottle-images, also one no row names; a size Storage did not record counts as 0',
+    j = '{"bytes": 6230000, "files": 5}'::jsonb);
+  perform test.rec('...a row without its file counts nothing, a file without its row counts',
+    public.household_photo_use(h2) = '{"bytes": 0, "files": 0}'::jsonb
+    and public.household_photo_use(h3) = '{"bytes": 400, "files": 1}'::jsonb);
+  perform test.rec('...an unknown household reads zero, and the same again changes nothing',
+    public.household_photo_use(gen_random_uuid()) = '{"bytes": 0, "files": 0}'::jsonb
+    and public.household_photo_use(h1) = j);
+  err := test.error_of('select public.household_photo_use(null)');
   perform test.su();
+  perform test.rec('...and no household at all is refused (22023)', err like '22023:%');
 
   perform test.as_user(1);
   err := test.error_of(format('select public.household_photo_use(%L)', h1));
@@ -127,9 +131,60 @@ begin
   err := test.error_of(format('select public.household_photo_use(%L)', h1));
   perform test.su();
   perform test.rec('...nor anon', err like '42501:%');
-  perform test.rec('it is read-only (stable), runs as its owner with an empty search_path',
-    (select provolatile = 's' and prosecdef and proconfig = array['search_path=""']
+  perform test.rec('it is read-only (stable), runs as its owner with an empty search_path and row security off',
+    (select provolatile = 's' and prosecdef
+            and proconfig @> array['search_path=""', 'row_security=off']
        from pg_proc where oid = 'public.household_photo_use(uuid)'::regprocedure));
+end $$;
+
+-- The folder's prefix is a range of the name index for prefix searches: with sequential scans off, the same query is
+-- answered from an index. Storage has that index (name_prefix_search, text_pattern_ops); the plain-Postgres shim does
+-- not, so it is made here when missing (rolled back).
+do $$
+declare plan text := ''; line text;
+begin
+  perform test.su();
+  if not exists (select 1 from pg_indexes where schemaname = 'storage' and tablename = 'objects'
+                  and indexdef like '%text_pattern_ops%') then
+    create index t95_name_prefix on storage.objects (name text_pattern_ops);
+  end if;
+  set local enable_seqscan = off;
+  for line in execute format(
+    'explain select count(*) from storage.objects o where o.name like %L and o.bucket_id = ''bottle-images''',
+    gen_random_uuid()::text || '/%')
+  loop
+    plan := plan || line || ' ';
+  end loop;
+  reset enable_seqscan;
+  perform test.rec('the count of a folder is an index range of the object names, not a scan of the bucket',
+    plan ~* 'index' and plan !~* 'seq scan');
+end $$;
+
+-- Row security never makes the count silently 0: an owner subject to it gets an error, which the server logs. Needs a
+-- role made here; where this database does not allow that, it is skipped with a notice.
+do $$
+declare err text; ready boolean := false; owner_was name;
+begin
+  perform test.su();
+  select pg_get_userbyid(proowner) into owner_was
+    from pg_proc where oid = 'public.household_photo_use(uuid)'::regprocedure;
+  begin
+    create role t95_owner nologin nobypassrls;
+    grant usage on schema storage to t95_owner;
+    grant select on storage.objects to t95_owner;
+    alter function public.household_photo_use(uuid) owner to t95_owner;
+    ready := true;
+  exception when others then
+    raise notice 'skipped the row-security check of household_photo_use here: %', sqlerrm;
+  end;
+  if ready then
+    perform test.as_service();
+    err := test.error_of(format('select public.household_photo_use(%L)', gen_random_uuid()));
+    perform test.su();
+    perform test.rec('an owner under row-level security on storage.objects gets an error (42501), never a silent 0',
+      (select relrowsecurity from pg_class where oid = 'storage.objects'::regclass) and err like '42501:%');
+    execute format('alter function public.household_photo_use(uuid) owner to %I', owner_was);
+  end if;
 end $$;
 
 -- ---- 3. rate_events_purge ----------------------------------------------------------------------------------------
@@ -202,6 +257,37 @@ begin
       exists (select 1 from cron.job where jobname = 'rate-events-purge' and schedule = '27 3 * * *'
                 and command = 'select public.rate_events_purge()' and active));
   end if;
+end $$;
+
+
+-- ---- 4. no limit looks back further than a day (what the 48 hours of rate_events_purge rest on) ------------------
+-- Every literal window of private.consume_rate_limit in the database's functions, and every app budget. A later limit
+-- with a longer window fails here: then the purge's 48 hours must grow with it first.
+do $$
+declare longest interval; literal int; every int; app_max int; err text;
+begin
+  perform test.su();
+  select max(m[1]::interval), count(*) into longest, literal
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+         regexp_matches(p.prosrc, 'consume_rate_limit\(\s*[^;]*?interval\s+''([^'']+)''', 'g') m
+   where n.nspname in ('public', 'private');
+  select count(*) into every
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+         regexp_matches(p.prosrc, 'consume_rate_limit\(', 'g') m
+   where n.nspname in ('public', 'private');
+  select max(window_seconds) into app_max from private.app_rate_limits();
+  perform test.rec('the longest literal window of a rate limit is a day',
+    literal > 0 and longest = interval '1 day');
+  perform test.rec('...the only window that is not a literal is the app budgets'', and none of those is longer than a day',
+    every - literal = 1
+    and position('consume_rate_limit(' in (select prosrc from pg_proc
+                   where oid = 'public.consume_app_rate_limit(uuid, text, integer)'::regprocedure)) > 0
+    and app_max <= 86400);
+  perform test.as_service();
+  err := test.error_of('select * from public.admin_rate_limit_usage(86401)');
+  perform test.su();
+  perform test.rec('...and the admin overview of the limits looks back at most a day (22023 beyond)',
+    err like '22023:%');
 end $$;
 
 rollback;

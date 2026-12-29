@@ -632,7 +632,7 @@ const components = [
     status: "implemented",
     summary: "Label photos per bottle, textures for 3D",
     responsibility:
-      "Stores and serves the household's own label photos (bottle-images bucket) and the textures the 3D cellar uses. A household keeps at most 1 GiB of them (packages/domain/src/image.ts, HOUSEHOLD_PHOTO_STORAGE): before a photo is stored the server reads what the household's own image rows name in Storage (public.household_photo_use, 0095, service role) and refuses with STORAGE_FULL when the photo would not fit; a new texture for a photo that has one is always allowed. When the use cannot be read (before 0095, or the database does not answer, which is logged) the photo goes through: the hourly upload limit still holds. GET /api/v1/images/storage says the state (ok, notice from 80%, full, unknown) for the scanners' notice.",
+      "Stores and serves the household's own label photos (bottle-images bucket) and the textures the 3D cellar uses. A household keeps at most 1 GiB of them (packages/domain/src/image.ts, HOUSEHOLD_PHOTO_STORAGE): before a photo is stored the server counts every file in that household's folder of the bucket, rows or not (public.household_photo_use, 0095, service role), and refuses with STORAGE_FULL when the photo would not fit; a new texture is checked only for what it adds over the old one (equal or smaller always goes), against the household the photo belongs to. A soft limit: no reservations, so parallel uploads can go a few photos over. When the use cannot be read within 2.5 seconds (before 0095, or the database is slow or does not answer, which is logged) the photo goes through: the hourly upload limit still holds. The scanners refresh their notice after photos are kept, at most every 30 seconds. GET /api/v1/images/storage says the state (ok, notice from 80%, full, unknown) for the scanners' notice.",
     inputs: ["Validated image bytes"],
     outputs: ["bottle_images rows", "Storage objects"],
     sources: [W + "server/images/"],
@@ -3481,17 +3481,18 @@ const edges: SystemEdge[] = [
     "source decisions, provider off switch",
     web("server/privileged/sources-admin.ts", "admin_catalog_provider_disable"),
   ),
-  // Reads only, the service role: the image rows of one household and the sizes Storage recorded for the files they
-  // name (storage.objects by its unique bucket and name), for the per-household limit (0095).
+  // Reads only, the service role: every file in bucket bottle-images under the household's folder ("<household>/"),
+  // with the size Storage recorded, for the per-household limit (0095). A literal prefix, so Storage's own
+  // name_prefix_search index serves it; row security off, so it can never count 0 by being filtered.
   edge(
     "privileged-ops",
-    "data-media",
+    "supabase-storage",
     "data-read",
-    "how many bytes and files of a household's label photos are kept, for the 1 GiB limit (0095)",
+    "how many bytes and files are kept in a household's photo folder, for the 1 GiB limit (0095)",
     web("server/privileged/photo-storage.ts", 'db.rpc("household_photo_use"'),
     ev(
       M + "20270114000095_photo_storage_use_and_rls_helper.sql",
-      "join storage.objects o on o.bucket_id = 'bottle-images' and o.name = n.name",
+      "where o.name like %L and o.bucket_id = ''bottle-images''",
     ),
   ),
   edge(
