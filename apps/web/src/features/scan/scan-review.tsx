@@ -851,15 +851,15 @@ function Candidate({
   selected?: boolean;
   onPick?: () => void;
   art?: BottleArtRef | null | undefined;
-  /** Why this wine is offered (the resolver's reasons, in words). With it, the colour is shown too. */
+  /** Why this wine is offered (the resolver's reasons, in words). With it, or as a choice, the colour is shown too. */
   why?: string | undefined;
 }) {
   const locale = useLocale();
   const tTypes = useTranslations("wineTypes");
   const detail = [
     year,
-    // what tells two candidates apart: with the resolver's reasons the colour is said as well
-    why !== undefined ? tTypes(wine.type) : null,
+    // what tells two candidates apart: they have one name now, so often nothing else does (same-wine.ts)
+    onPick || why !== undefined ? tTypes(wine.type) : null,
     placeLine(wine.region, wine.countryCode, locale),
   ]
     .filter(Boolean)

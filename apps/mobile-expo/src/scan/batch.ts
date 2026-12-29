@@ -5,6 +5,7 @@ import {
   MAX_BOTTLES_PER_ADD,
   normalizeText,
   sameName,
+  saysWhichWine,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
   type AddBottlesResult,
@@ -201,6 +202,8 @@ function confident(item: BatchItem): boolean {
   const r = item.result;
   if (!r || !item.choice || r.outcome === "unread" || r.outcome === "choose") return false;
   if (r.facts && Object.values(r.facts.confidence).includes("low")) return false;
+  // a new wine of which no name was read, only the region that stands in for it
+  if (item.choice.kind === "new" && r.facts && !saysWhichWine(r.facts)) return false;
   // a new wine with something to look at (its country is not where its region is, its producer is a grape), or a very
   // old vintage: somebody looks at it first
   if (checksOf(item).some((c) => c.kind !== "place" || c.issue.kind === "differs")) return false;

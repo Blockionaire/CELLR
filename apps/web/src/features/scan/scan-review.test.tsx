@@ -193,6 +193,32 @@ describe("a wine they have, of another year", () => {
     expect(first).not.toContain("is added beside it");
     expect(second).toContain("from 2016");
   });
+
+  it("of one name in two colours: each says its colour, also when the server gave no reasons", () => {
+    const wines = [barolo("w1"), barolo("w2", "white")];
+    const review = page(
+      { producer: "Cantina Fittizia", name: "Barolo", type: null, countryCode: "IT" },
+      {
+        wines,
+        over: {
+          outcome: "choose",
+          matches: wines.map((wine) => ({ wine, score: 1 })),
+          resolution: undefined,
+        },
+      },
+    );
+    const shown = review.html().split('data-testid="scan-candidate"').slice(1);
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toContain("Red · ");
+    expect(shown[1]).toContain("White · ");
+  });
+});
+
+describe("a label without a wine's name", () => {
+  it("leaves the name empty, to be asked for: the producer does not stand in for it", () => {
+    const review = page({ producer: "Cantina Fittizia", name: null });
+    expect([review.value("Producer"), review.value("Wine name")]).toEqual(["Cantina Fittizia", ""]);
+  });
 });
 
 describe("a record in the review of a scan", () => {

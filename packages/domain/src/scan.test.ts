@@ -5,6 +5,7 @@ import {
   nameSimilarity,
   normalizeExtraction,
   countryRead,
+  saysWhichWine,
   suggestWine,
   type LabelFacts,
   type RawExtraction,
@@ -138,8 +139,10 @@ describe("what the model says is checked before it is believed", () => {
       region: "Bordeaux",
     });
     expect(suggestWine(facts({ name: null }))).toMatchObject({ name: "Margaux" }); // the appellation stands in
+    // no name read at all: asked for, never filled in with the producer's
     expect(suggestWine(facts({ name: null, appellation: null, region: null }))).toMatchObject({
-      name: "Château Margaux",
+      producer: "Château Margaux",
+      name: "",
     });
     // no producer read: asked for, never filled in with the wine's name
     expect(suggestWine(facts({ producer: null }))).toMatchObject({
@@ -147,6 +150,13 @@ describe("what the model says is checked before it is believed", () => {
       name: "Pavillon Rouge",
     });
     expect(suggestWine(facts({ type: null })).type).toBeNull(); // not guessed: the person chooses
+  });
+
+  it("says which wine it is only with a producer, and a name or an appellation", () => {
+    expect(saysWhichWine(facts())).toBe(true);
+    expect(saysWhichWine(facts({ name: null }))).toBe(true);
+    expect(saysWhichWine(facts({ name: null, appellation: null }))).toBe(false); // a region is no name
+    expect(saysWhichWine(facts({ producer: null }))).toBe(false);
   });
 });
 

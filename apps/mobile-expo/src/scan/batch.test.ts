@@ -2042,6 +2042,32 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.item(1).choice).toMatchObject({ kind: "new", wine: { name: "Puligny-Montrachet" } });
   });
 
+  it("a label of which only the producer was read is never taken as a new wine without a look: the name is asked for", async () => {
+    const ctx = setup();
+    const read = async (over: Record<string, unknown>) => {
+      ctx.handlers.scan = async () =>
+        ({ ...unknownWine(), facts: facts({ name: null, ...over }) }) as unknown as ScanResult;
+      await ctx.shoot(1);
+    };
+    await read({ region: null });
+    expect(quickLookOf(ctx.item(1))).toMatchObject({ wine: null, missing: "name" });
+    ctx.flow.confirm(key(1), true);
+    // only the region: it stands in for the name, and the card shows it to be confirmed
+    await read({ region: "Bourgogne" });
+    expect(quickLookOf(ctx.item(2))).toMatchObject({
+      wine: { choice: { kind: "new", wine: { name: "Bourgogne" } } },
+    });
+    // the appellation is what such a wine is called
+    await read({ region: null, appellation: "Puligny-Montrachet" });
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual([
+      "check",
+      "check",
+      "found",
+    ]);
+    ctx.flow.confirm(key(2), true);
+    expect(ctx.batch().items.map((i) => ready(ctx.batch(), i))).toEqual([false, true, true]);
+  });
+
   it("a label named by its appellation still matches the household's wine of that name in one tap", async () => {
     const PULIGNY = { ...WINE, name: "Puligny-Montrachet" };
     const ctx = setup();

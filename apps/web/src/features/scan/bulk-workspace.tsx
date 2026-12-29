@@ -3,7 +3,13 @@
 import { motion } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatVintage, MAX_BOTTLES_PER_ADD, shareWord, type StorageUnitView } from "@cellr/domain";
+import {
+  formatVintage,
+  MAX_BOTTLES_PER_ADD,
+  saysWhichWine,
+  shareWord,
+  type StorageUnitView,
+} from "@cellr/domain";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { useHaveIt } from "@/features/cellar/have-it";
 import { LabelImage } from "@/features/cellar/label-image";
@@ -93,7 +99,9 @@ function detail(item: QueueItem, t: T, have: string | null): string {
       : r.outcome === "choose"
         ? t("series.choose")
         : r.outcome === "new"
-          ? t("series.new")
+          ? r.facts && !saysWhichWine(r.facts)
+            ? t("bulk.checkDetail")
+            : t("series.new")
           : t("series.fillIn");
   return [vintageOf(item) ?? (r.outcome === "unread" ? null : t("bulk.noVintage")), kind]
     .filter(Boolean)

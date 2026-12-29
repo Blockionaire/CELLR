@@ -67,6 +67,7 @@ interface ScanBody {
   matches: Array<{ wine: { id: string } }>;
   resolution?: {
     status: string;
+    reasons?: Record<string, string[]>;
     records?: Array<{ hit: RecordHit; reasons: string[] }>;
   };
 }
@@ -381,13 +382,22 @@ test.describe("scan → an external record → a wine of your own, with where it
     expect(known.outcome).toBe("found");
     expect(known.matches.map((x) => x.wine.id)).toEqual([made.body.id]);
     expect(known.resolution?.records ?? []).toEqual([]);
-    // a Reserva label of that wine, or its white: offered as a choice, never "found" (review of Sprint 004C)
-    for (const over of [{ wine_name: `${shown.name} Reserva` }, { wine_type: "white" }]) {
+    // its white, or the producer written longer: offered as a choice, never "found" (review of Sprint 004C)
+    for (const [over, reason] of [
+      [{ wine_type: "white" }, "type_differs"],
+      [{ producer: `Juana ${shown.producer}` }, "maker_written"],
+    ] as const) {
       const other = await read({ producer: shown.producer, wine_name: shown.name, ...over });
       expect(other.outcome).toBe("choose");
       expect(other.resolution?.status).toBe("ambiguous");
-      expect(other.matches.map((x) => x.wine.id)).toContain(made.body.id);
+      expect(other.matches.map((x) => x.wine.id)).toEqual([made.body.id]);
+      expect(other.resolution?.reasons?.[made.body.id]).toContain(reason);
     }
+    // a Reserva of that name is another wine: neither theirs nor the source's record is offered for it
+    const reserva = await read({ producer: shown.producer, wine_name: `${shown.name} Reserva` });
+    expect(reserva.outcome).toBe("new");
+    expect(reserva.matches).toEqual([]);
+    expect(recordIds(reserva)).toEqual([]);
 
     // a record of a source switched off since it was shown: the wine is still created, no origin is kept
     await disable(shown.provider);
@@ -429,6 +439,7 @@ test.describe("scan → an external record → a wine of your own, with where it
   });
   test("in Dutch, on a dropped connection and with an expired session: nothing half-made, nothing twice", async ({
     page,
+    request,
   }) => {
     const m = marker();
     const ext = await seedSource(m);
@@ -497,12 +508,19 @@ test.describe("scan → an external record → a wine of your own, with where it
     expect(await originsOf(householdId)).toBe(1);
 
     // a second label, and the session runs out before it is confirmed: nothing is created behind the person's back
+    // (the household has the white of it: "is het een van deze?", where the red record is offered beneath their own wine)
+    const { call } = await apiClient(request, email);
+    await call(
+      "post",
+      "/wines",
+      { producer: second.producer, name: second.name, type: "white", countryCode: "ES" },
+      201,
+    );
+    expect(await winesOf(householdId)).toBe(2);
     const again = await uniqueSize();
     await program(again, label({ producer: second.producer, wine_name: second.name }));
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, again));
-    // (the test marker the two wines share makes the one just added look alike: "is het een van deze?", where the
-    // record is offered beneath the household's own wine)
     await expect(page.getByRole("heading", { name: "Is het een van deze?" })).toBeVisible();
     const secondCard = page.locator(
       `[data-testid="record-suggestion"][data-record="${second.recordId}"]`,
@@ -529,7 +547,7 @@ test.describe("scan → an external record → a wine of your own, with where it
       page.getByRole("alert").filter({ hasText: "Log in om verder te gaan." }),
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Toegevoegd aan je kelder." })).toHaveCount(0);
-    expect(await winesOf(householdId)).toBe(1);
+    expect(await winesOf(householdId)).toBe(2);
     expect(await originsOf(householdId)).toBe(1);
   });
 
@@ -555,13 +573,24 @@ test.describe("scan → an external record → a wine of your own, with where it
     await expect(page.getByRole("heading", { name: "Fill it in yourself" })).toBeVisible();
     await expect(page.getByTestId("record-suggestions")).toHaveCount(0);
 
-    // only the producer was read: that producer's record, never another producer's
+    // only the producer was read: none of its wines is suggested, and the name is asked for before anything is added
     await scanWith({ producer: other.producer, wine_name: null });
+    await expect(page.getByRole("heading", { name: "A new wine" })).toBeVisible();
+    await expect(page.getByLabel("Producer")).toHaveValue(other.producer);
+    await expect(page.getByLabel("Wine name")).toHaveValue("");
+    await expect(page.getByTestId("record-suggestions")).toHaveCount(0);
+    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await expect(page.getByTestId("scan-review-error")).toBeVisible();
+    expect(await winesOf(householdId)).toBe(0);
+
+    // the producer and the name: that producer's record, never another producer's
+    await scanWith({ producer: other.producer, wine_name: other.name });
     await expect(page.getByTestId("record-suggestions")).toBeVisible();
-    for (const id of await page
-      .getByTestId("record-suggestion")
-      .evaluateAll((els) => els.map((e) => e.getAttribute("data-record"))))
-      expect(id).toBe(other.recordId);
+    expect(
+      await page
+        .getByTestId("record-suggestion")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-record"))),
+    ).toEqual([other.recordId]);
 
     // a producer nobody knows: no suggestions at all, the form as read
     await scanWith({ producer: `Onbekend Wijnhuis ${m}`, wine_name: `Nergens ${m}` });

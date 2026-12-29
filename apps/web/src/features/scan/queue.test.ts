@@ -608,6 +608,20 @@ describe("approving from the overview", () => {
     expect(needsAttention(q.items[4]!)).toBe(false);
   });
 
+  it("a new wine of which the producer or the name was not read is something to look at, not simply new", async () => {
+    const nameless = { name: null, appellation: null };
+    const { q } = await read([
+      result(),
+      result({ facts: facts({ ...nameless, region: null }) }),
+      result({ facts: facts(nameless) }),
+      result({ facts: facts({ producer: null }) }),
+      // called by its appellation
+      result({ facts: facts({ name: null, appellation: "Margaux" }) }),
+    ]);
+    expect(q.items.map(needsAttention)).toEqual([false, true, true, true, false]);
+    expect(q.items.some(canApproveInline)).toBe(false);
+  });
+
   it("a non-vintage wine, a remembered photo and a wine named by its printed text qualify", async () => {
     const catalog: WineSummary = { ...margaux, id: "wine-catalog", catalog: true };
     const { q } = await read([

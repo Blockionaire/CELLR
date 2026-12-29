@@ -190,9 +190,18 @@ const grapesNamed = (text: string | null): string[] => {
 };
 
 /**
- * What to start the "new wine" form with: the best name the label gives, never an empty one. The producer is empty, and so
- * asked for, when none was read: the wine's name does not stand in for it (owner, 29 December 2026). It is empty as well
- * when what was read as one is a grape or a kind of wine (`producerDoubt`): a "Gewurztraminer" by "Gewurztraminer" can
+ * Whether what was read says which wine this is: a producer, and a name or the appellation it is called by. A new wine of
+ * which it does not is never taken without a look: other wines are not suggested for it either (same-wine.ts), so nothing
+ * else would say that something is missing.
+ */
+export const saysWhichWine = (
+  facts: Pick<LabelFacts, "producer" | "name" | "appellation">,
+): boolean => Boolean(facts.producer && (facts.name || facts.appellation));
+
+/**
+ * What to start the "new wine" form with. The producer is empty, and so asked for, when none was read: the wine's name does
+ * not stand in for it (owner, 29 December 2026), nor the producer for a name that was not read. A wine without a name of
+ * its own is called by its appellation or region. The producer is empty as well when what was read as one is a grape or a kind of wine (`producerDoubt`): a "Gewurztraminer" by "Gewurztraminer" can
  * never be found or priced. A place that was read as the producer stays, for the check at the field (field-checks.ts):
  * estates are called after places.
  */
@@ -222,8 +231,7 @@ export function suggestWine(facts: LabelFacts): {
         ? { value: facts.name, what: named }
         : null;
   const producer = producerDoubt ? "" : (facts.producer ?? "");
-  const name =
-    facts.name ?? producerDoubt?.value ?? facts.appellation ?? facts.region ?? facts.producer ?? "";
+  const name = facts.name ?? producerDoubt?.value ?? facts.appellation ?? facts.region ?? "";
   const inName = facts.grapes.length > 0 ? [] : grapesNamed(facts.name);
   const grapes =
     facts.grapes.length > 0
