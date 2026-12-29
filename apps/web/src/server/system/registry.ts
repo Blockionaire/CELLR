@@ -3152,7 +3152,12 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-community",
     "data-write",
-    "review moderation (admin, service role); how many reviews of their own a member published from a wine about to be merged (only the number)",
+    "review moderation (admin, service role); how many reviews of their own a member published from a wine about to be merged (only the number); correcting who made a wine is refused while a published review rests on it, and detaches a hidden or removed one from its tasting (0100)",
+    web("server/privileged/server-calls.ts", 'writer().rpc("correct_wine_producer"'),
+    ev(
+      M + "20270119000100_correct_wine_producer.sql",
+      "update public.community_reviews r set tasting_id = null",
+    ),
     web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
     web("server/privileged/server-calls.ts", '.from("community_reviews")'),
   ),
