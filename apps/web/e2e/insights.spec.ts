@@ -152,9 +152,9 @@ test.describe("a wine's profile", () => {
     await expect(page.getByText(/Can be looked up again from/)).toBeVisible();
     // The drinking window now comes from the AI, and the page says so
     await expect(page.getByText(/An estimate by the AI/)).toBeVisible();
-    // The layout's default title can appear before the vintage metadata replaces it.
-    // Audit this wine's page only once that replacement has happened.
-    await expect(page.locator("head > title")).toContainText(`Insight Estate Wine ${m}`);
+    // Wait for this wine's metadata before axe runs. Playwright's locator text
+    // matchers ignore the head, so read the actual document title.
+    await expect(page).toHaveTitle(`Insight Estate Wine ${m} · CELLR`);
     await page.screenshot({ path: shot(`insight-${project()}`), fullPage: true });
     expect(await audit(page)).toEqual([]);
 
