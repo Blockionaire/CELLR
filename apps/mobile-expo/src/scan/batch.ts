@@ -6,6 +6,7 @@ import {
   sameName,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
+  type AddBottlesResult,
   type DraftFields,
   type RackUnit,
   type RackView,
