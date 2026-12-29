@@ -2598,6 +2598,128 @@ production, and find out why. Query b again: 0. Query d again: true. Then merge.
 **Back out.** Merge the revert of the code first. The rows do no harm and can stay. Taking them out is a new migration, and
 only for grapes that no wine has (`public.wine_grapes` refuses the others).
 
+## 2p. Release 0095 (the RLS helper closed to client roles, a photo limit per household, old rate events deleted): migration and app in any order
+
+One pull request ("feat/storage-limit-and-rls-helper") with one file, `20270114000095_photo_storage_use_and_rls_helper.sql`,
+applied only with the go of both database reviewers and the owner. Three additive steps, each one that can run again:
+
+1. `revoke execute on function public.rls_auto_enable() from public, anon, authenticated`, guarded: a database without
+   the function (plain Postgres) skips it. The function is Supabase's own helper behind the `ensure_rls` event trigger,
+   which turns RLS on for every new table in `public`; it is **not dropped**. An event trigger runs its function
+   without an EXECUTE check, so new tables keep getting RLS (the test sets the hosted starting rights itself and proves
+   both).
+2. `public.household_photo_use(uuid)`: bytes and files of one household's label photos, read-only, service role only,
+   empty `search_path`, `row_security = off`. It counts **every object of `bottle-images` in the household's folder**
+   (`<household>/…`), not the paths in `bottle_images`: those rows can be changed or deleted by a member, and a failed
+   clean-up leaves files no row names. The folder goes into the query as a literal prefix, which Storage's index for
+   prefix searches on the object name serves as a range: it reads that household's objects, never the bucket. With row
+   security in the way it raises instead of counting 0. The server waits 2.5 s for it; slower, or an error, is logged
+   (`photo_storage_unreadable`) and the photo goes through. A soft limit: nothing is reserved, so uploads at the same
+   moment can end a household a few photos over.
+3. `public.rate_events_purge()` and the daily job `rate-events-purge` (03:27 UTC): rate events older than 48 hours go,
+   10 000 at a time along `rate_events_at_idx` (0080), at most 500 000 a run (the rest the next day), passing over
+   rows another transaction holds. **All batches of a run are one transaction**: the deleted events stay locked until
+   it ends, and a counting call that deletes the same person's old events of the same limit can wait for it. No limit
+   looks back further than a day (the SQL test pins it). Service role only; the job runs as the owner.
+
+**The order with the app is free.** The server of this release asks `household_photo_use` before it keeps a photo;
+without 0095 the answer is "missing" and every photo goes through, as before (the hourly upload limit holds in both
+cases). The server live today never calls the new functions. System › Health shows `cron.rate-events-purge` as
+failed (`not_scheduled`) while 0095 is not applied, and as unknown (`no_runs_recorded`) from the migration until the
+job's first run: neither is readiness.
+
+**Version order.** 0094 (`20270113000094_more_grapes.sql`, its own pull request and runbook) goes first: `db push`
+refuses a version older than the newest applied one. If 0094 is not applied yet, stop, and apply it by its own runbook
+first.
+
+**Before you start, read-only on each target** (SQL Editor, which runs as the migration role).
+`pnpm exec supabase migration list --linked` shows 0094 as the last version applied remotely. A recent backup is
+checked (`BACKUP-RECOVERY.md`). Then:
+
+```sql
+-- the helper and its trigger as the platform made them (expected: one row each; anon_may is t before 0095)
+select p.oid::regprocedure, pg_get_userbyid(p.proowner) as owner,
+       has_function_privilege('anon', p.oid, 'execute') as anon_may
+  from pg_proc p where p.oid = to_regprocedure('public.rls_auto_enable()');
+select evtname, evtevent, evtenabled from pg_event_trigger where evtfoid = to_regprocedure('public.rls_auto_enable()');
+-- the role that will own household_photo_use passes row security (expected t; f: stop, it would raise on every count)
+select rolname, rolbypassrls from pg_roles where rolname = current_user;
+-- Storage has an index a name prefix can use (expected: a row with "(name text_pattern_ops)", Storage's
+-- name_prefix_search, or one that starts with "(name COLLATE "C"" or "(bucket_id, name COLLATE "C""; none: stop)
+select indexname, indexdef from pg_indexes where schemaname = 'storage' and tablename = 'objects';
+-- ...and that index can serve a folder as a range. Read-only, in a transaction that is rolled back. The count WITHOUT
+-- the bucket condition, so that no other index can stand in: good = the NAME range is in the "Index Cond"
+-- (name ~>=~ … AND name ~<~ …, or name >= … AND name < …). Stop when the name appears only under "Filter".
+-- (Where only a (bucket_id, name COLLATE "C") index exists, this count cannot use it; judge that one by the index
+-- list above and the second plan below.)
+begin read only;
+set local enable_seqscan = off;
+explain select count(*) from storage.objects o
+ where o.name like '00000000-0000-0000-0000-000000000000/%';
+-- The function's own query, for the record. While the bucket is small the planner may pick another index here
+-- (the (bucket_id, name) one, with only bucket_id in its condition): every index costs about the same on few rows, so
+-- that is a fine choice and not a reason to stop. With many objects it takes the name range.
+explain select count(*) from storage.objects o
+ where o.name like '00000000-0000-0000-0000-000000000000/%' and o.bucket_id = 'bottle-images';
+rollback;
+-- how many households are near (80%) or over the limit of 1 GiB already: counts only, no household
+select count(*) filter (where bytes >= 0.8 * 1073741824) as near_or_over,
+       count(*) filter (where bytes >= 1073741824)       as over
+  from (select split_part(o.name, '/', 1) as household,
+               sum(case when o.metadata->>'size' ~ '^[0-9]{1,15}$' then (o.metadata->>'size')::bigint else 0 end) as bytes
+          from storage.objects o where o.bucket_id = 'bottle-images' group by 1) t;
+-- how many rate events the first run will look at (it deletes at most 500 000; the rest goes on the next days)
+select count(*) filter (where at < now() - interval '48 hours') as to_go, count(*) as total from private.rate_events;
+-- pg_cron is there, and no job of this name yet
+select count(*) from cron.job where jobname = 'rate-events-purge';
+```
+
+A household over the limit is refused new photos from the moment the server of this release runs with 0095 (it can
+still add wines without one): tell the owner the count of `over` before applying.
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270114000095_photo_storage_use_and_rls_helper.sql`), `db push --linked --skip-vault`, then `migration list`
+again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor,
+       p.proconfig
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and p.proname in ('household_photo_use', 'rate_events_purge');
+-- two rows, each t, f, f; household_photo_use with search_path="" and row_security=off
+select has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')          as anon_may,   -- f
+       has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') as signed_in; -- f
+select evtname, evtenabled from pg_event_trigger where evtfoid = 'public.rls_auto_enable()'::regprocedure; -- as before
+select jobname, schedule, active, command from cron.job where jobname = 'rate-events-purge';
+-- rate-events-purge | 27 3 * * * | t | select public.rate_events_purge()
+```
+
+**After the first run** (the job's own, at 03:27 UTC; nothing needs to run by hand). pg_cron's `return_message` says
+only `1 row`, not what was deleted: count instead.
+
+```sql
+select status, start_time, end_time from cron.job_run_details d join cron.job j using (jobid)
+ where j.jobname = 'rate-events-purge' order by d.runid desc limit 3;   -- succeeded
+select count(*) filter (where at < now() - interval '48 hours') as still_old, count(*) as total
+  from private.rate_events;                                             -- still_old: 0, or what a run of 500 000 left
+```
+
+If a run by hand is wanted after all (for example to see its answer), run it in the SQL Editor, as the migration role,
+which owns the function: `select public.rate_events_purge();` answers `{"deleted": n, "more": false|true}`. It is one
+transaction: on a very large first backlog, at a quiet moment.
+
+**Rolling back.** The app needs nothing back: without the functions the server lets every photo through. The rollback
+in the migration's header removes the job and the two functions; the revoke is not rolled back (granting EXECUTE to
+client roles again has no use). Deleted rate events are not needed by any limit (none looks back further than a day).
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0095 is applied. With
+`canceling statement due to lock timeout` (5 s) something held a lock on one of the functions: rerun at a quieter
+moment. A warning that pg_cron is not available leaves the function without its job: schedule it by hand
+(`select cron.schedule('rate-events-purge', '27 3 * * *', 'select public.rate_events_purge()');`).
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

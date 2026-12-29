@@ -429,6 +429,38 @@ describe("the hourly allowance and the AI budget", () => {
     ]);
   });
 
+  it("stops at the household's full photo storage half way: what was read stays, the rest waits with its photo", async () => {
+    const ctx = setup();
+    let left = 2;
+    ctx.handlers.scan = async () => {
+      if (left-- > 0) return found();
+      throw new ApiError("STORAGE_FULL", "full", false, null, 409);
+    };
+    await ctx.shoot(4);
+    expect(ctx.batch().stop).toEqual({ reason: "storage" });
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual([
+      "found",
+      "found",
+      "paused",
+      "waiting",
+    ]);
+    expect(ctx.scans()).toHaveLength(3); // the fourth was never sent
+    expect(ctx.item(1).result).not.toBeNull();
+    expect(ctx.item(3).photo).not.toBeNull();
+    expect(ctx.item(4).photo).not.toBeNull();
+    // room again (Support raised it, say): a tap reads the rest
+    ctx.handlers.scan = async () => found();
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.batch().stop).toBeNull();
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual([
+      "found",
+      "found",
+      "found",
+      "found",
+    ]);
+  });
+
   it("pauses the batch at the allowance, says until when, and goes on only by a tap", async () => {
     const ctx = setup();
     let left = 1;
