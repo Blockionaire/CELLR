@@ -2544,7 +2544,7 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
 ## 2q. Release 0096 (merging two wines keeps what is known about the wine that goes): after 0089, in any order with the app
 
 One file, `20270115000096_merge_keeps_data.sql`, applied with the owner's go after two reviews. It replaces one function,
-`merge_wines`, with 0089's text and the parts marked `0096`: same signature, answer, refusals, locks and grants. No table,
+`merge_wines`, with 0089's text and the parts marked `0096`: same signature, answer, refusals and grants. No table,
 column, trigger, policy or right changes, and applying it changes no row. It cannot bring back what earlier merges lost.
 
 **What it does.** A merge deletes the wine that goes, and everything that still pointed at it went along. The header of the
@@ -2573,6 +2573,13 @@ year, because each lookup costs money (0090). A merge ends that wait. The wait b
 the producer and name of the wine that goes in it. Under the name of the wine that stays it is another question, and the
 server does not wait for it, so moving the row would change nothing except when both wines have exactly the same names. It
 stays as 0090 decided. The most it can cost is one lookup, and only when a person asks for it.
+
+**Someone else changing the same wines at that moment.** The merge takes the years and the grapes of both wines before the
+wines themselves (0089 took only the wines and their wishes). A correction of a year, its alcohol or the grapes holds just
+that row: without this the merge read the old value and deleted the new one with the wine, or moved what was known about
+2015 to a year that had just become 2016. Taking them first is also the order in which a bottle, a tasting, a value or a
+price is added (year, then wine), so those and a merge no longer wait for each other. One that comes during a merge waits
+for it, and is refused when its wine is gone.
 
 **The order with the app is free.** The old server and apps call the same function and get the same answer. The new ones
 add one sentence before a merge ("If you set your own value on both wines for the same year, the one on … stays and the

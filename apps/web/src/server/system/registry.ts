@@ -3754,7 +3754,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value or a price arrives, which loses none of them and never mixes grapes (0096)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value, a price arrives, or a year, its alcohol or the grapes are being corrected, which loses none of them, never mixes grapes, and never deadlocks with a bottle being added (0096)",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),

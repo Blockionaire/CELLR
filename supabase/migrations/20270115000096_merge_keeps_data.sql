@@ -1,7 +1,8 @@
 -- Merging two wines keeps what the household knows about the wine that goes. merge_wines is replaced with 0089's text and
--- the parts marked 0096: same signature, answer, refusals, locks, settings and grants. No table, column, trigger, policy or
--- right changes, and no row is changed by applying this. The server and the apps from before work with it as they are, and
--- the ones after it work with 0089's (docs/MIGRATIONS.md, "Release 0096").
+-- the parts marked 0096: same signature, answer, refusals, settings and grants; it takes two more kinds of rows before it
+-- begins (years and grapes). No table, column, trigger, policy or right changes, and no row is changed by applying this.
+-- The server and the apps from before work with it as they are, and the ones after it work with 0089's
+-- (docs/MIGRATIONS.md, "Release 0096").
 --
 -- "The extra" is the wine that goes, always the household's own; "the target" the one that stays: the household's own, or
 -- one of the shared catalogue. Every table that points at a wine or a vintage, and what a merge does with it:
@@ -81,11 +82,20 @@ begin
   -- holds anything. Held to the end; the merge's own rows that point at the household need it anyway.
   perform 1 from public.households x where x.id = hid for key share;
   if not found then raise exception 'not_found' using errcode = '22023'; end if;
+  -- 0096: first the years and the grapes of both wines, each in one order. Someone correcting a year, its alcohol or the
+  -- grapes holds only that row, not the wine: they are waited for here, so that what they save is what the merge reads.
+  -- Before the wines, as a bottle, tasting, value or price being added takes its year first and then its wine (0074): in
+  -- the other order that and a merge could each wait for the other.
+  perform 1 from public.wine_vintages v where v.wine_id in (p_source, p_target) order by v.id for update;
+  perform 1 from public.wine_grapes g where g.wine_id in (p_source, p_target) order by g.wine_id, g.grape_id for update;
   -- Both wines are locked (0089), in the order of their ids, so that two merges of the same two wines, in either
   -- direction, wait for each other and never deadlock. A wish being added to either right now holds its wine and
   -- finishes first, so the wishes read below are all of them; one added later waits until the merge has ended. Then
   -- both are read and checked again: one deleted in the meantime is not found, and one that changed must still pass.
   perform 1 from public.wines w where w.id in (p_source, p_target) order by w.id for update;
+  -- 0096: and those that were added while the wines were waited for. No more can come now.
+  perform 1 from public.wine_vintages v where v.wine_id in (p_source, p_target) order by v.id for update;
+  perform 1 from public.wine_grapes g where g.wine_id in (p_source, p_target) order by g.wine_id, g.grape_id for update;
   -- The caller's membership, read again now that the wines are held, and held to the end (0089, key share: a change of
   -- role does not wait for it). A member removed while the merge waited is refused here; one removed from now on waits
   -- until the merge has ended. A removal under way right now is not waited for (skip locked): the merge is undone
@@ -111,8 +121,8 @@ begin
   end if;
 
   -- 0096: the grapes, with their shares, when the wine that stays has none. One that has any keeps its own: never a mix of
-  -- two compositions. The shared catalogue is nobody's to fill from a household's wine. Both wines are held, so no grape
-  -- can be added to either now.
+  -- two compositions. The shared catalogue is nobody's to fill from a household's wine. Both wines and their grapes are
+  -- held, so none can be added, changed or taken off now.
   if tgt.status = 'provisional' and not exists (select 1 from public.wine_grapes g where g.wine_id = p_target) then
     insert into public.wine_grapes (wine_id, grape_id, pct)
       select p_target, g.grape_id, g.pct from public.wine_grapes g where g.wine_id = p_source;
