@@ -203,7 +203,7 @@ describe("a wine they have, of another year", () => {
         over: {
           outcome: "choose",
           matches: wines.map((wine) => ({ wine, score: 1 })),
-          resolution: undefined,
+          resolution: { status: "ambiguous", reasons: {}, records: [] },
         },
       },
     );
