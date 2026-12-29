@@ -64,6 +64,7 @@ import {
 import { createManualAdd, spotTaken, type ManualAddFlow } from "./manual";
 import { nameOfAdd, originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { choose, LET_GO, lookUp, startWhere, type WhereChoice } from "./where";
+import { NearWines } from "./near-wines";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -260,6 +261,7 @@ function AddByHand({
             setProblem(null);
           }}
           onChangeField={() => setStep("new")}
+          onPick={(wine) => flow.chooseWine({ kind: "existing", wine })}
           onChangeWine={() => setStep("choose")}
           own={own}
           onContinue={() => {
@@ -317,6 +319,7 @@ function DetailsStep({
   onChange,
   onChangeField,
   onChangeWine,
+  onPick,
   onContinue,
   problem,
   currency,
@@ -331,6 +334,8 @@ function DetailsStep({
   /** Back to the new wine's fields, with what was typed. */
   onChangeField: () => void;
   onChangeWine: () => void;
+  /** It is this wine of theirs after all, not a new one. */
+  onPick: (wine: WineSummary) => void;
   onContinue: () => void;
   problem: DetailsProblem | null;
   currency: string;
@@ -341,7 +346,7 @@ function DetailsStep({
   const yearInput = useRef<TextInputInstance>(null);
   const year = parseYear(details.year, details.nv);
   const near = useMemo(
-    () => (fields ? nearlyOwn(fields, own.wines, NONE).length : 0),
+    () => (fields ? nearlyOwn(fields, own.wines, NONE) : []),
     [fields, own.wines],
   );
   // the checks are done here and now, on the phone: there is nothing to wait for, and nothing to skip
@@ -349,7 +354,7 @@ function DetailsStep({
     fields,
     label: null,
     year: typedYear(details.year, details.nv),
-    inCellar: inCellarOf({ ...wine, ...("id" in wine ? { id: wine.id } : {}) }, own, near),
+    inCellar: inCellarOf({ ...wine, ...("id" in wine ? { id: wine.id } : {}) }, own, near.length),
   });
   return (
     <View style={styles.step}>
@@ -379,6 +384,7 @@ function DetailsStep({
         problem={problem}
         t={t}
       />
+      <NearWines bottles={own.bottles} near={near} onPick={onPick} t={t} />
       <CheckList
         fields={fields}
         lines={lines}

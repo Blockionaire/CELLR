@@ -2,9 +2,7 @@ import {
   checkListOf,
   countryName,
   inCellarOf,
-  placeLine,
   recordDifferences,
-  type ResolveReason,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
@@ -53,6 +51,7 @@ import {
   type GoTo,
 } from "./fields";
 import { useOwnCellar, type AddScope } from "./hooks";
+import { NearWines, wineDetail, wineLine } from "./near-wines";
 import { OwnWineSearch } from "./own-wine-search";
 import { fieldsAfterSearch, searchStart } from "./own-wines";
 import { RecordSuggestions, RecordUsed } from "./record-suggestions";
@@ -147,20 +146,13 @@ export function ScanReview({
   const used = draft.record;
   const record = recordOf(result, used);
   const origins = newWineOrigins(review, draft.fields, used);
-  const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
-  // what it is; whether it is in the cellar already; and why it is offered
-  const detailOf = (w: WineSummary, why: ResolveReason[] = whyOf(result, w.id)) => {
-    const bottles = own.bottles.get(w.id) ?? 0;
-    return [
-      [t(`wineTypes.${w.type}`), placeLine(w.region, w.countryCode, locale)]
-        .filter(Boolean)
-        .join(" · "),
-      bottles > 0 ? t("addBottle.inCellar", { count: bottles }) : "",
-      why.map((reason) => t(`scan.why.${reason}`)).join(" · "),
-    ]
-      .filter(Boolean)
-      .join("\n");
-  };
+  const detailOf = (w: WineSummary) =>
+    wineDetail(w, {
+      why: whyOf(result, w.id),
+      bottles: own.bottles.get(w.id) ?? 0,
+      locale,
+      t,
+    });
   // compared with the whole cellar: after the key is drawn, never before it
   const typed = useDeferredValue(draft.fields);
   const near = useMemo(
@@ -189,28 +181,14 @@ export function ScanReview({
   // there as it opens (a photo's card led here for it): the first thing to answer. Otherwise it comes and goes with
   // what is typed, and stands under the fields, so that they do not move under the finger.
   const [nearFirst] = useState(near.length > 0);
-  const nearly =
-    near.length > 0 ? (
-      <View style={styles.list}>
-        <View style={styles.near}>
-          <Text accessibilityLiveRegion="polite" variant="title">
-            {t("scan.chooseTitle")}
-          </Text>
-          <Text tone="ink2" variant="small">
-            {t("scan.chooseBody")}
-          </Text>
-        </View>
-        {near.map(({ wine, reasons }) => (
-          <WineOption
-            detail={detailOf(wine, reasons)}
-            key={wine.id}
-            onPress={() => flow.choose({ kind: "existing", wine })}
-            selected={false}
-            title={wineLine(wine)}
-          />
-        ))}
-      </View>
-    ) : null;
+  const nearly = (
+    <NearWines
+      bottles={own.bottles}
+      near={near}
+      onPick={(wine) => flow.choose({ kind: "existing", wine })}
+      t={t}
+    />
+  );
 
   return (
     <View style={styles.review}>
@@ -571,6 +549,5 @@ const useStyles = makeStyles(() => ({
   statusText: { flex: 1, gap: space.xs },
   list: { gap: space.md },
   chosen: { gap: space.xxs },
-  near: { gap: space.xxs },
   sources: { gap: space.xs },
 }));
