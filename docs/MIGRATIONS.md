@@ -2540,6 +2540,52 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
 
+## 2t. Release 0099 (a small version of the library's bottle pictures): after 0098, in any order with the app
+
+**Not applied.** It waits for the owner's go and for both reviewers, and for 0094–0098, which go before it: `db push` refuses
+a version older than the newest applied one. The sections 2o–2s are left free for those.
+
+**What it does.** `20270118000099_bottle_art_small.sql` only adds: one empty column (`wine_bottle_art.small_path`, with a
+check that it lies in its own wine's folder, and a unique index), and the file type WebP in the private bucket
+`bottle-art`. Two functions are replaced so that the second file follows the first: `private.may_read_bottle_art` (whoever
+may read the picture now may read its small version, nobody else) and `private.queue_bottle_art_file` (a deleted picture
+puts both files on the list the server clears). No row, file, policy or size limit changes.
+
+**The order with the server is free.** Without 0099 the server answers a question for the small version with the picture
+itself, an upload keeps only the picture and logs `bottle_art_small_not_kept`, and the button says that the migration is
+missing. The server from before ignores what 0099 adds.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows 0098 as the last version applied remotely. **Anything else:
+stop**, and compare with §5. Push from a checkout of exactly the approved head, with its checks green.
+
+**Step A. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270118000099_bottle_art_small.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select has_column_privilege('authenticated', 'public.wine_bottle_art', 'small_path', 'select') as member_reads,  -- t (RLS)
+       has_column_privilege('authenticated', 'public.wine_bottle_art', 'small_path', 'update') as member_writes, -- f
+       has_column_privilege('anon', 'public.wine_bottle_art', 'small_path', 'select')          as visitor_reads, -- f
+       has_function_privilege('anon', 'private.may_read_bottle_art(text)', 'execute')          as visitor_asks;  -- f
+
+select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'bottle-art';
+-- f, the limit of before, {image/png,image/jpeg,image/webp}
+```
+
+**Step B. Make the small versions of the pictures that are there,** once the server of this release is live: on
+`/admin/bottle-photos`, "Small versions", press the button until it says that was the end of the list. It takes at most 20
+at a time, changes no picture, and can be pressed again at any moment. A picture that could not be made is counted and is
+shown as it is.
+
+**Step C. Only then the first app build that asks for small versions.** A phone that was answered with the original keeps it.
+
+**Rolling back: the server only.** The server from before reads the picture itself. The small files stay behind it, are
+cleared with their picture, and harm nothing. Removing the column is a later forward migration.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0099 is applied. With
+`canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

@@ -7,6 +7,9 @@
 -- the same folder (<wine id>/…). It is the same picture for the same people: whoever may see the one may see the other,
 -- never longer and never sooner, and the two files go together.
 
+-- a busy table: give up and leave everything as it was, rather than hold up those who read it
+set local lock_timeout = '5s';
+
 alter table public.wine_bottle_art add column small_path text;
 -- in its own wine's folder, like the picture itself, and a file of its own
 alter table public.wine_bottle_art add constraint wine_bottle_art_small_check

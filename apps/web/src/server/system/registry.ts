@@ -650,7 +650,7 @@ const components = [
     status: "implemented",
     summary: "Photo contributions, points, published 2D bottle art",
     responsibility:
-      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees. A photo may carry its place (front, back, extra) and is stored with a hash of its bytes (migration 0061). The sender can withdraw a contribution that is still waiting (DELETE /bottle-photos/[submissionId], withdraw_bottle_photos): its rows go and the points it earned are taken back in one database step, then the files are removed with the service role; a published picture is not touched. Maintenance of the raw photos is a script run by hand (scripts/bottle-photo-maintenance.mjs over lib/bottle-photo-maintenance.ts; it reads CELLR_MAINT_SUPABASE_URL and CELLR_MAINT_SERVICE_KEY, names only here): a sweep of files no row names, and a retention purge that does nothing while the periods in private.bottle_photo_settings are unset, as they ship. Nothing schedules it and no route or screen calls it.",
+      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees. Of each picture the server makes a small version once (WebP, 640 px, sharp; server/bottle-library/small.ts), at the upload or for older pictures when an admin presses the button; GET /bottle-art/[id]?size=small serves it by the same rules as the picture, and the picture itself while there is none or migration 0099 is not applied. A photo may carry its place (front, back, extra) and is stored with a hash of its bytes (migration 0061). The sender can withdraw a contribution that is still waiting (DELETE /bottle-photos/[submissionId], withdraw_bottle_photos): its rows go and the points it earned are taken back in one database step, then the files are removed with the service role; a published picture is not touched. Maintenance of the raw photos is a script run by hand (scripts/bottle-photo-maintenance.mjs over lib/bottle-photo-maintenance.ts; it reads CELLR_MAINT_SUPABASE_URL and CELLR_MAINT_SERVICE_KEY, names only here): a sweep of files no row names, and a retention purge that does nothing while the periods in private.bottle_photo_settings are unset, as they ship. Nothing schedules it and no route or screen calls it.",
     inputs: ["Contributed photos", "Published art"],
     outputs: [
       "Submissions and points",
@@ -658,6 +658,7 @@ const components = [
       "Withdrawals: rows, points and files gone",
     ],
     sources: [W + "server/bottle-library/", "scripts/bottle-photo-maintenance.mjs"],
+    packages: ["sharp"],
     routes: [
       "/api/v1/bottle-art/[id]",
       "/api/v1/bottle-photos",
@@ -1510,12 +1511,13 @@ const components = [
     status: "implemented",
     summary: "Label photos, contributions, 2D art, catalogue labels",
     responsibility:
-      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role). Since migration 0085 an account deletion lists every label photo file it frees in private.storage_deletions in the same transaction (removed and crossed off by the server, so a crash forgets none), and private.bottle_art_sources keeps which contributions a published picture was made from, history included.",
+      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role). Since migration 0085 an account deletion lists every label photo file it frees in private.storage_deletions in the same transaction (removed and crossed off by the server, so a crash forgets none), and private.bottle_art_sources keeps which contributions a published picture was made from, history included. Since migration 0099 a finished picture can have a small version (wine_bottle_art.small_path), read by the same people and cleared with it.",
     inputs: [],
     outputs: [],
     sources: [
       M + "20261110000033_bottle_photo_contribution_status.sql",
       M + "20261211000061_bottle_photo_roles.sql",
+      M + "20270118000099_bottle_art_small.sql",
     ],
     tables: [
       "bottle_art_orphans",
@@ -2402,6 +2404,14 @@ const edges: SystemEdge[] = [
     "every admin read and action",
     web("app/admin/page.tsx", "@/server/admin/service"),
   ),
+  edge(
+    "admin-portal",
+    "svc-bottle-library",
+    "request",
+    "make the small version of a picture, at its upload or by the button for older ones",
+    web("app/admin/wines/[id]/art/route.ts", 'from "@/server/bottle-library/small"'),
+    web("app/admin/bottle-photos/small-pictures/route.ts", 'from "@/server/bottle-library/small"'),
+  ),
 
   // Edge → core
   edge(
@@ -2904,6 +2914,10 @@ const edges: SystemEdge[] = [
     "data-read",
     "bottle-art",
     web("server/bottle-library/repository.ts", 'storage.from("bottle-art")'),
+    web(
+      "server/bottle-library/repository.ts",
+      'storage.from("bottle-art").download(data.small_path)',
+    ),
   ),
   edge(
     "svc-bottle-library",
@@ -4441,7 +4455,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.162.0",
+  version: "1.167.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
