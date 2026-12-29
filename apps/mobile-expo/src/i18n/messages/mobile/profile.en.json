@@ -29,8 +29,8 @@
     "down": "Move down"
   },
   "language": {
-    "note": "{app} speaks this language on this iPhone until you sign out, and your profile keeps it for the web.",
-    "notSaved": "The app speaks it now, but your profile didn't get it, so the web may still show the other language."
+    "note": "The language of your account: {app} on your iPhone, the website, and what we write for you, like a wine's profile.",
+    "notSaved": "The app speaks it now, but your account didn't get it yet. We'll try again when you're online. Until then the website and new wine profiles may use the language you had."
   },
   "legal": {
     "privacy": "Privacy policy",

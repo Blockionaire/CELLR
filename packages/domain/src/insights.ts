@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_PRICE_CENTS } from "./cellar";
+import { LOCALES, pickLocale, type Locale } from "./languages";
 
 /**
  * WHAT ONLY THE HOUSEHOLD KNOWS, AND WHAT AN AI CAN ADD. Per bottle: bought or a gift (and from whom), and
@@ -475,9 +476,9 @@ export function profileUpgrade(
 // ---- Shared wine profiles: research a wine once, reuse it in every household --------------------------------
 
 /** The languages profiles are written in; a shared profile is reused only in its own language. */
-export const PROFILE_LANGUAGES = ["en", "nl"] as const;
-export type ProfileLanguage = (typeof PROFILE_LANGUAGES)[number];
-export const profileLanguage = (locale: string): ProfileLanguage => (locale === "nl" ? "nl" : "en");
+export const PROFILE_LANGUAGES = LOCALES;
+export type ProfileLanguage = Locale;
+export const profileLanguage = (locale: string): ProfileLanguage => pickLocale([locale]);
 
 /**
  * Whether a checked profile is good enough to be reused by other households for the same wine and vintage. Strict

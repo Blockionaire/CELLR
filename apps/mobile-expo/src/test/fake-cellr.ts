@@ -266,6 +266,7 @@ export function fakeCellr() {
   const members = new Map<string, string>(); // user id → the active household's id
   const belongs = new Map<string, Set<string>>(); // user id → every household they are in
   const names = new Map<string, string>(); // user id → display name
+  const locales = new Map<string, string>(); // user id → the account's language ("en" until set, as the database has it)
   /** By person, whatever household is active (`taste_preferences` has only a user id): their taste answers. */
   const tastes = new Map<string, TastePreferences>();
   const invites = new Map<string, FakeInvite>(); // code → invite
@@ -509,7 +510,7 @@ export function fakeCellr() {
     email: emails.get(userId) ?? null,
     displayName: names.get(userId) ?? null,
     avatarUrl: avatars.get(userId) ?? null,
-    locale: "en",
+    locale: locales.get(userId) ?? "en",
     activeHouseholdId: activeOf(userId),
     households: [...(belongs.get(userId) ?? [])]
       .filter((id) => households.has(id))
@@ -722,8 +723,9 @@ export function fakeCellr() {
     if (method === "PATCH" && path === "/me") {
       if ((body as Record<string, unknown>).aiConsent !== undefined)
         return changeConsent(userId, body as Record<string, unknown>);
-      const { displayName } = body as { displayName?: string };
+      const { displayName, locale } = body as { displayName?: string; locale?: string };
       if (displayName !== undefined) names.set(userId, displayName.trim());
+      if (locale !== undefined) locales.set(userId, locale);
       return jsonResponse(200, meOf(userId));
     }
     if (method === "PUT" && path === "/me/avatar") {
@@ -1414,6 +1416,10 @@ export function fakeCellr() {
     askConsent() {
       consentOn = true;
     },
+    /** Each account's language, and `set` to change one as the website would. */
+    locales,
+    /** Somebody who finished onboarding: with a name. */
+    named: (userId: string, name: string) => void names.set(userId, name),
     /** The database's consent generation; null: no choice can be recorded yet. */
     setConsentGeneration(generation: string | null) {
       consentGeneration = generation;

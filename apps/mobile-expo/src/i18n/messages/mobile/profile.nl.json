@@ -29,8 +29,8 @@
     "down": "Omlaag"
   },
   "language": {
-    "note": "{app} spreekt deze taal op deze iPhone tot je uitlogt, en je profiel bewaart hem voor het web.",
-    "notSaved": "De app spreekt hem nu, maar je profiel heeft hem niet gekregen, dus het web toont misschien nog de andere taal."
+    "note": "De taal van je account: {app} op je iPhone, de website en wat we voor je schrijven, zoals een wijnprofiel.",
+    "notSaved": "De app spreekt hem nu, maar je account heeft hem nog niet. We proberen het opnieuw zodra je online bent. Tot dan gebruiken de website en nieuwe wijnprofielen misschien nog je vorige taal."
   },
   "legal": {
     "privacy": "Privacybeleid",
