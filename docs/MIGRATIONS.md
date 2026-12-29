@@ -2657,7 +2657,7 @@ select (select count(*) from public.wines) as wines, (select count(*) from publi
 `pnpm db:types:check` (no difference: the signature is the same). Then, read-only:
 
 ```sql
-select md5(replace(p.prosrc, E'\r', '')) = '458bba87de8391ddd167a7da5435974d'         as is_0096,    -- t
+select md5(replace(p.prosrc, E'\r', '')) = 'e15617ce304eb43208b0aed083f38ce0'         as is_0096,    -- t
        p.prosecdef and p.proconfig = array['search_path=""']                           as settings,   -- t
        has_function_privilege('authenticated', p.oid, 'execute')                       as signed_in,  -- f
        has_function_privilege('anon', p.oid, 'execute')                                as visitor,    -- f

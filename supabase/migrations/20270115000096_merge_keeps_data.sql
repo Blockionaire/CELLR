@@ -118,9 +118,9 @@ begin
   -- its year and then its wine (0074). The extra's rows go, so nobody may hold on to them (for update). The target's stay
   -- and are only kept from being edited (for no key update): rows that point at them are added meanwhile as always. Of a
   -- catalogue wine nothing is taken here, since the merge writes neither its alcohol nor its grapes.
-  -- A write that takes the wine first and one of its years later (a bottle photo sent in, bottles of two years of the
-  -- extra added in one go) can still meet a merge head-on. The database then undoes one of the two whole (40P01), and
-  -- trying again works.
+  -- A write that takes the wine first and one of its years later (bottles of two years of the extra added in one go) can
+  -- still meet a merge head-on. The database then undoes one of the two whole (40P01), and trying again works. A bottle
+  -- photo sent in would be one too, but waits at the lock above.
   -- Before those, what else a check below or the merge itself is about: the extra's own pictures and then the photos sent of
   -- it (the order in which a picture is published and an account deletion takes them, 0085), the links to catalogue wines
   -- (a reviewer holds the photo, then the link, then the wines), and its tastings (publishing a review holds its tasting,
