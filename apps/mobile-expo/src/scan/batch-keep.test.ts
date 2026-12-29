@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nodeCipher } from "../test/fake-copy";
 import { bytesOf, fakePhone, photoItem, reading } from "../test/fake-batch";
 import type { KeptHead } from "./batch-format";
+import { BATCH_LIMIT } from "./batch-item";
 import {
   CLOCK_BACK_MS,
   createBatchKeep,
@@ -383,7 +384,7 @@ describe("what is not opened", () => {
         touchedAt: now,
         sessionId: undefined,
         counter: 2,
-        limit: 20,
+        limit: BATCH_LIMIT,
         stop: null,
         photos: 2,
         bottles: 7,
@@ -424,7 +425,7 @@ describe("what is not opened", () => {
     onlyNoted(phone, "damaged");
   });
 
-  it("one that is open for longer than two weeks ends there and then", async () => {
+  it("one that is open never goes by its age or the clock: only the next look says so", async () => {
     const phone = fakePhone();
     let now = T;
     const keep = createBatchKeep({
@@ -435,13 +436,17 @@ describe("what is not opened", () => {
       now: () => now,
     });
     const batch = (await keep.begin(OWNER, T, HEAD))!;
-    now = T + KEEP_AT_MOST_MS;
     expect(await batch.add(photoItem("a", 1), picture("a"))).toBe("done");
-    now += 1;
-    expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
-    expect(phone.empty).toBe(true);
-    expect(await batch.add(photoItem("b", 2), picture("b"))).toBe("gone");
-    expect(phone.empty).toBe(true);
+    for (const at of [T + KEEP_AT_MOST_MS + 1, T - CLOCK_BACK_MS - 1]) {
+      now = at;
+      expect(await batch.writeItem(photoItem("a", 1))).toBe("done");
+      expect(await batch.picture("a", "full")).toEqual(picture("a").full);
+    }
+    now = T + KEEP_AT_MOST_MS + 1;
+    expect(await batch.add(photoItem("b", 2), picture("b"))).toBe("done");
+    expect(await batch.writeHead({ ...HEAD, touchedAt: now, photos: 2 })).toBe("done");
+    expect(await launch(phone, now).look(A)).toEqual({ status: "gone", why: "old" });
+    onlyNoted(phone, "old");
   });
 
   it("when the Keychain or the disk does not answer nothing is known, and nothing is deleted", async () => {
