@@ -54,6 +54,11 @@ export interface SpotMapProps {
    * Absent where nothing is being chosen (a place that is only looked at).
    */
   chosen?: Chosen | null | undefined;
+  /**
+   * The empty spot whose sheet is open (place-screen.tsx): ringed as "this spot", and nothing more, for which bottle
+   * comes there is what the sheet asks.
+   */
+  asking?: { row: number; col: number } | null;
   /** Bottles can be held and dragged to another spot (drag.tsx); without it a spot is only tapped. */
   drag?: RackDrag;
 }
@@ -88,6 +93,7 @@ export function SpotMap({
   freeHint = hint,
   disabled = false,
   chosen,
+  asking = null,
   drag,
 }: SpotMapProps) {
   const styles = useStyles();
@@ -108,9 +114,7 @@ export function SpotMap({
   const [motion] = useState(() => new RackMotion(unit));
   const moment = useSyncExternalStore(motion.subscribe, motion.current);
   const order = orderIn(chosen, unit.id);
-  const choosing = chosen !== undefined && !chosen?.asked;
-  // The spots that showed the bottle before this reading: one that comes to lie there was seen and felt already. Not
-  // for a spot that was only asked about: that bottle still settles in.
+  // The spots that showed the bottle before this reading: one that comes to lie there was seen and felt already.
   const seen = useRef(NO_ORDER);
   useLayoutEffect(() => {
     const next = motion.read(unit, {
@@ -122,7 +126,7 @@ export function SpotMap({
   }, [motion, unit, focused, drag]);
   useLayoutEffect(() => {
     // after the reading above, so that it still knows what was shown before it
-    seen.current = chosen?.asked ? NO_ORDER : orderIn(chosen, unit.id);
+    seen.current = orderIn(chosen, unit.id);
   }, [chosen, unit]);
   useEffect(() => {
     if (moment.what === NO_CHANGE) return;
@@ -171,9 +175,10 @@ export function SpotMap({
                 return (
                   <Spot
                     arrived={marks?.what.arrived.has(at) ? marks.turn : 0}
+                    asked={!cell.bottle && asking?.row === cell.row && asking.col === cell.col}
                     cell={cell}
-                    choosing={choosing}
-                    chosenOf={nth > 0 ? order.size : 0}
+                    choosing={Boolean(chosen)}
+                    chosenOf={nth > 0 ? (chosen?.of ?? 0) : 0}
                     chosenType={nth > 0 ? (chosen?.type ?? null) : null}
                     current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
                     disabled={disabled}
@@ -239,8 +244,10 @@ interface SpotProps {
   /** The wine that just left this spot, and which change took it (0: none): it lifts away once. */
   left: WineType | null;
   leftTurn: number;
-  /** A spot is being chosen on this map: each one says whether it is. */
+  /** A spot is chosen, here or in another place: from then on each one says whether it is. */
   choosing: boolean;
+  /** Its sheet is open: ringed, still empty. */
+  asked: boolean;
   /** Which of the bottles being placed goes here, from 1 (0: none), of how many, and the wine's colour. */
   nth: number;
   chosenOf: number;
@@ -260,6 +267,7 @@ const sameSpot = (a: SpotProps, b: SpotProps): boolean =>
   a.left === b.left &&
   a.leftTurn === b.leftTurn &&
   a.choosing === b.choosing &&
+  a.asked === b.asked &&
   a.nth === b.nth &&
   a.chosenOf === b.chosenOf &&
   a.chosenType === b.chosenType;
@@ -276,6 +284,7 @@ const Spot = memo(function Spot({
   left,
   leftTurn,
   choosing,
+  asked,
   nth,
   chosenOf,
   chosenType,
@@ -313,10 +322,11 @@ const Spot = memo(function Spot({
       +
     </Text>
   ) : null;
-  const ring = chosen ? (
+  const lit = chosen || asked;
+  const ring = lit ? (
     <Appear still={reduced} style={styles.over}>
       <View style={styles.chosenRing} />
-      <ChosenBadge nth={nth} of={chosenOf} style={styles.badgeAt} />
+      {chosen ? <ChosenBadge nth={nth} of={chosenOf} style={styles.badgeAt} /> : null}
     </Appear>
   ) : current ? (
     <View pointerEvents="none" style={styles.ring} />
@@ -324,7 +334,7 @@ const Spot = memo(function Spot({
   const away = left && leftTurn > 0 && !reduced ? <LiftAway key={leftTurn} type={left} /> : null;
   if (!onTap)
     return (
-      <View style={[styles.cell, chosen ? styles.above : null]}>
+      <View style={[styles.cell, lit ? styles.above : null]}>
         <View
           accessibilityLabel={label}
           accessibilityState={chosen ? { selected: true } : undefined}
@@ -338,7 +348,7 @@ const Spot = memo(function Spot({
       </View>
     );
   return (
-    <View style={[styles.cell, chosen ? styles.above : null]}>
+    <View style={[styles.cell, lit ? styles.above : null]}>
       <Pressable
         accessibilityHint={chosen ? undefined : hint}
         accessibilityLabel={label}

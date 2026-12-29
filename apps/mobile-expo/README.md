@@ -326,10 +326,12 @@ messages); what only the app says is in `mobile/places.*.json`.
   always seen. The bottle lies in its spot in the wine's colour, in a thick glowing ring with a check mark, or with its
   number when several go together (the tapped spot first, then the next free ones by the server's own rule, `slotsFor`);
   the list's button shows the same. Where a tap moves a bottle at once, its spot is lit while the move is on its way.
-  The empty spot whose "place a bottle here" sheet is open is lit too, on the place's map, in Racks and in 3D.
+  A chosen spot that the places read later show as taken, or whose place is gone, is let go and the screen asks for
+  another. The empty spot whose "place a bottle here" sheet is open is ringed, still empty, on the place's map and in
+  Racks, and lit in 3D.
 - **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
   list reads free spots as runs ("Free: 1–4, 6–8") where they cannot be tapped, and as buttons where they can; targets are 44 points or more; text follows Dynamic Type (the
-  spot numbers are capped so they stay inside their spot). While a spot is being chosen each free one is read as selected
+  spot numbers are capped so they stay inside their spot). Once a spot is chosen each free one is read as selected
   or not selected. A chosen spot, and a bottle that comes or goes, moves softly; under Reduce Motion nothing does.
 - **Not used**: Shared Racks, the website's Rack Builder screens and every other Smart Cellar write
   (`/smart-cellar/*`), gated server features. Used where it is open (`src/api/smart-places.ts`):

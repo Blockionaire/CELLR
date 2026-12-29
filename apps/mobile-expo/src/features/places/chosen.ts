@@ -10,13 +10,10 @@ export interface Chosen {
   locationId: string;
   /** The wine's colour; null when it is not known (yet). */
   type: WineType | null;
-  /** In the order the bottles go: the spot that was tapped first. */
+  /** In the order the bottles go: the spot that was tapped first. Fewer than `of` when the place has no room for all. */
   slots: readonly Slot[];
-  /**
-   * An empty spot whose sheet is open (place-screen.tsx): it is lit while the sheet asks which bottle comes there, but
-   * nothing is selected on the map itself, and the bottle that comes still settles in.
-   */
-  asked?: true;
+  /** How many bottles are being placed, with the ones there is no room for: "bottle 2 of 5". */
+  of: number;
 }
 
 const takenIn = (unit: RackUnit): Slot[] =>
@@ -37,12 +34,17 @@ export function chosenFrom(
 ): Chosen | null {
   const unit = first ? units.find((u) => u.id === first.locationId) : undefined;
   if (!first || !unit) return null;
-  const slots = slotsFor(unit, takenIn(unit), Math.max(1, count), {
-    row: first.row,
-    col: first.col,
-  });
-  return slots && { locationId: unit.id, type, slots };
+  const of = Math.max(1, count);
+  const slots = slotsFor(unit, takenIn(unit), of, { row: first.row, col: first.col });
+  return slots && { locationId: unit.id, type, slots, of };
 }
+
+/**
+ * Whether a spot that was chosen is no longer free in the places as they are now (taken meanwhile, or its place is
+ * gone): the screen lets it go, so that nothing goes on saying that the bottle goes there.
+ */
+export const spotGone = (units: readonly RackUnit[], spot: Spot | null | undefined): boolean =>
+  Boolean(spot) && chosenFrom(units, spot, 1, null) === null;
 
 /** Which bottle goes on each spot of this place, from 1, by "row:col"; empty when it is another place. */
 export const orderIn = (

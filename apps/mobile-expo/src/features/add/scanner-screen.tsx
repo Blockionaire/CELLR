@@ -34,7 +34,7 @@ import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
 import { useNow } from "../home/hooks";
-import { chosenFrom } from "../places/chosen";
+import { chosenFrom, spotGone } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
@@ -851,6 +851,18 @@ function SpotChoice({
 
   const units: RackView["units"] = racks.data?.units ?? [];
   const unit = place ? (units.find((u) => u.id === place.spot.locationId) ?? null) : null;
+  // The places as read now have something else there: the spot is let go, and that is said. Not once a save may have
+  // gone through (`placeOpen`): then it is this very bottle that lies there, and the same add is sent again.
+  const gone =
+    racks.data !== undefined &&
+    placeOpen(draft) &&
+    draft.saved === null &&
+    spotGone(units, place?.spot);
+  const [lost, setLost] = useState(false);
+  if (gone && !lost) setLost(true);
+  useEffect(() => {
+    if (gone) onPlace(undefined);
+  }, [gone, onPlace]);
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" variant="title">
@@ -896,7 +908,7 @@ function SpotChoice({
         />
       ) : null}
       <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
-      {place !== undefined ? (
+      {place !== undefined && !gone ? (
         <View style={styles.saved}>
           <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {
@@ -917,8 +929,8 @@ function SpotChoice({
           ) : null}
         </View>
       ) : null}
-      {taken ? (
-        <Text tone="ink2" variant="small">
+      {taken || (lost && place === undefined) ? (
+        <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
           {t("mobile.add.where.reloaded")}
         </Text>
       ) : null}

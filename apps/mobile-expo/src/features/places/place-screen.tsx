@@ -306,12 +306,8 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         <View style={styles.map}>
           <SpotMap
             canTap={(cell) => cell.bottle !== null || fill !== undefined}
-            // the spot whose sheet is open is lit, as in 3D; which wine comes there is what the sheet asks
-            chosen={
-              asking?.unitId === unit.id
-                ? { locationId: unit.id, type: null, slots: [asking], asked: true }
-                : undefined
-            }
+            // the spot whose sheet is open is ringed; which wine comes there is what the sheet asks
+            asking={asking?.unitId === unit.id ? asking : null}
             drag={drag}
             freeHint={t("mobile.places.fill.hint")}
             hint={t("mobile.places.list.takenHint")}

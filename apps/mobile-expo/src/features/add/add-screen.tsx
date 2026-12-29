@@ -31,7 +31,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
-import { chosenFrom } from "../places/chosen";
+import { chosenFrom, spotGone } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import type { Target } from "../places/fill-spot";
 import { useRacks, useText } from "../places/hooks";
@@ -460,6 +460,16 @@ function Where({
   const quantity = details.quantity;
   const units = racks.data?.units ?? [];
   const unit = place ? (units.find((u) => u.id === place.locationId) ?? null) : null;
+  const spot = place?.slot ? { locationId: place.locationId, ...place.slot } : null;
+  // The places as read now have something else there: the spot is let go, and that is said. Not once a save may have
+  // gone through: then it is this very bottle that lies there, and the same add is sent again.
+  const settled = add.busy || add.uncertain || add.saved !== null;
+  const gone = view !== undefined && !settled && spotGone(units, spot);
+  const [lost, setLost] = useState(false);
+  if (gone && !lost) setLost(true);
+  useEffect(() => {
+    if (gone) onChoice(LET_GO);
+  }, [gone, onChoice]);
 
   const refetch = racks.refetch;
 
@@ -496,12 +506,7 @@ function Where({
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
-        chosen={chosenFrom(
-          units,
-          place ? { locationId: place.locationId, ...place.slot! } : null,
-          quantity,
-          add.wine?.wine.type ?? null,
-        )}
+        chosen={chosenFrom(units, spot, quantity, add.wine?.wine.type ?? null)}
         onPick={(spot, label) =>
           onChoice(
             choose({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label }),
@@ -521,7 +526,12 @@ function Where({
         />
       ) : null}
       <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
-      {place !== undefined ? (
+      {lost && place === undefined && !(add.error && reloaded) ? (
+        <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
+          {t("mobile.add.where.reloaded")}
+        </Text>
+      ) : null}
+      {place !== undefined && !gone ? (
         <View style={styles.chosen}>
           <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {

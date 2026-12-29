@@ -114,16 +114,14 @@ export function SpotList({
                       run
                         ? t("mobile.places.list.runLabel", run)
                         : isChosen
-                          ? chosenLabel(t, cell, nth, order.size)
+                          ? chosenLabel(t, cell, nth, chosen?.of ?? 1)
                           : spotLabel(t, cell)
                     }
                     accessibilityRole="button"
-                    accessibilityState={
-                      chosen === undefined ? { disabled } : { disabled, selected: isChosen }
-                    }
-                    // as on the map: iOS says "selected" by itself, and nothing for a spot that is not
+                    accessibilityState={chosen ? { disabled, selected: isChosen } : { disabled }}
+                    // as on the map, once something is chosen: iOS says "selected" by itself, and nothing for the rest
                     accessibilityValue={
-                      chosen !== undefined && !isChosen
+                      chosen && !isChosen
                         ? { text: t("mobile.places.picker.notSelected") }
                         : undefined
                     }
@@ -138,7 +136,7 @@ export function SpotList({
                   >
                     {isChosen ? (
                       <>
-                        <ChosenBadge nth={nth} of={order.size} />
+                        <ChosenBadge nth={nth} of={chosen?.of ?? 1} />
                         <FlatBottle height={26} type={chosen?.type ?? null} />
                       </>
                     ) : null}

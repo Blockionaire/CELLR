@@ -143,7 +143,7 @@ export function MoveMany({
     setAt({ done: 0, count: steps.length });
     // the spots are lit by the run that is sent: a second tap in the same moment sends nothing and lights nothing
     const result = await write.run(async () => {
-      setGoing(chosenOf(steps, first.bottle.type));
+      setGoing(chosenOf(steps, first.bottle.type, asked.length));
       const run = await moveEach(steps, {
         send: (step) => sendStep(scope.api, step),
         reread: () => fetchRacks(scope.api).catch(() => undefined),

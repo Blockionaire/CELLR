@@ -66,8 +66,11 @@ export function planInto(
   };
 }
 
-/** Where a run of moves goes, for the picker to show; null when the bottles only come off their spots. */
-export function chosenOf(steps: readonly Step[], type: WineType): Chosen | null {
+/**
+ * Where a run of moves goes, for the picker to show; null when the bottles only come off their spots. `of`: how many it
+ * was asked for, with the ones there is no room for.
+ */
+export function chosenOf(steps: readonly Step[], type: WineType, of: number): Chosen | null {
   const slots = steps.flatMap(({ to }) => (to.locationId === null ? [] : [to]));
   const [first] = slots;
   if (!first) return null;
@@ -75,6 +78,7 @@ export function chosenOf(steps: readonly Step[], type: WineType): Chosen | null 
     locationId: first.locationId,
     type,
     slots: slots.map(({ row, col }) => ({ row, col })),
+    of,
   };
 }
 

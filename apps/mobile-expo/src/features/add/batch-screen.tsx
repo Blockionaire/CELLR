@@ -1239,6 +1239,7 @@ function PlaceLine({
                         locationId: planned.locationId,
                         type: item.choice?.wine.type ?? item.fields.type,
                         slots: planned.slots,
+                        of: planned.slots.length + planned.unplaced,
                       }
                     : null
                 }

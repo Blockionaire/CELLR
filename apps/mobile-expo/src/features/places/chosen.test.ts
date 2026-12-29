@@ -2,7 +2,7 @@ import type { PlacedBottle, RackUnit } from "@cellr/domain";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chosenFrom, onChosen, orderIn } from "./chosen";
+import { chosenFrom, onChosen, orderIn, spotGone } from "./chosen";
 import { chosenOf, planInto } from "./move-many";
 
 const bottle = (bottleId: string, row: number, col: number): PlacedBottle => ({
@@ -39,6 +39,7 @@ describe("the spots chosen for an add", () => {
       locationId: "fridge",
       type: "rose",
       slots: [{ row: 2, col: 2 }],
+      of: 1,
     });
   });
 
@@ -57,8 +58,19 @@ describe("the spots chosen for an add", () => {
     ]);
   });
 
-  it("are only as many as there is room for", () => {
-    expect(chosenFrom([fridge], at(2, 2), 40, "red")?.slots).toHaveLength(5);
+  it("are only as many as there is room for, and are still counted out of all the bottles", () => {
+    const many = chosenFrom([fridge], at(2, 2), 40, "red");
+    expect(many?.slots).toHaveLength(5);
+    expect(many?.of).toBe(40);
+  });
+
+  it("are gone once something else lies there or the place is gone, and not before", () => {
+    expect(spotGone([fridge], at(2, 2))).toBe(false);
+    expect(spotGone([fridge], at(1, 2))).toBe(true);
+    expect(spotGone([rack], at(2, 2))).toBe(true);
+    // nothing was chosen, or "not placed yet"
+    expect(spotGone([fridge], undefined)).toBe(false);
+    expect(spotGone([fridge], null)).toBe(false);
   });
 
   it("are none before a tap, for a spot that was taken meanwhile, and for a place that is gone", () => {
@@ -73,6 +85,7 @@ describe("the spots chosen for an add", () => {
       locationId: "fridge",
       type: null,
       slots: [{ row: 2, col: 2 }],
+      of: 1,
     });
   });
 });
@@ -84,19 +97,21 @@ describe("the spots several bottles are moved to", () => {
       row: 2,
       col: 3,
     });
-    expect(chosenOf(plan!.steps, "white")).toEqual({
+    // four were asked for: two of them have no room
+    expect(chosenOf(plan!.steps, "white", 4)).toEqual({
       locationId: "fridge",
       type: "white",
       slots: [
         { row: 2, col: 3 },
         { row: 1, col: 1 },
       ],
+      of: 4,
     });
   });
 
   it("are none when the bottles only come off their spots", () => {
     const none = { locationId: null, row: null, col: null };
-    expect(chosenOf([{ bottleId: "b1", from: at(1, 2), to: none }], "white")).toBeNull();
+    expect(chosenOf([{ bottleId: "b1", from: at(1, 2), to: none }], "white", 1)).toBeNull();
   });
 });
 
@@ -146,11 +161,32 @@ describe("a tapped spot is seen", () => {
     expect(map).toMatch(/of > 1 \? \( <Text .*?\{nth\} <\/Text> \) : \( <Icon .*?name="checkmark"/);
   });
 
-  it("by VoiceOver too, which hears which spot is selected and which is not", () => {
-    expect(map).toContain("{ disabled, selected: chosen }");
-    expect(list).toContain("{ disabled, selected: isChosen }");
-    for (const source of [map, list])
-      expect(source).toContain('t("mobile.places.picker.notSelected")');
+  it("by VoiceOver too, which hears which spot is selected and which is not, once one is", () => {
+    expect(map).toContain("choosing={Boolean(chosen)}");
+    expect(map).toContain("choosing ? { disabled, selected: chosen } : { disabled }");
+    expect(map).toContain('choosing && !chosen ? { text: t("mobile.places.picker.notSelected") }');
+    expect(list).toContain("chosen ? { disabled, selected: isChosen } : { disabled }");
+    expect(list).toContain('chosen && !isChosen ? { text: t("mobile.places.picker.notSelected") }');
+  });
+
+  it("with its number out of all the bottles, also when there is no room for some", () => {
+    expect(map).toContain("chosenOf={nth > 0 ? (chosen?.of ?? 0) : 0}");
+    expect(list).toContain("chosenLabel(t, cell, nth, chosen?.of ?? 1)");
+    expect(list).toContain("of={chosen?.of ?? 1}");
+  });
+
+  it("and let go once it is taken meanwhile, but not after a save that may have gone through", () => {
+    const add = read("add", "add-screen.tsx");
+    expect(add).toContain(
+      "const settled = add.busy || add.uncertain || add.saved !== null; const gone = view !== undefined && !settled && spotGone(units, spot);",
+    );
+    expect(add).toContain("if (gone) onChoice(LET_GO);");
+    const scan = read("add", "scanner-screen.tsx");
+    expect(scan).toContain(
+      "placeOpen(draft) && draft.saved === null && spotGone(units, place?.spot);",
+    );
+    expect(scan).toContain("if (gone) onPlace(undefined);");
+    for (const source of [add, scan]) expect(source).toContain("{place !== undefined && !gone ? (");
   });
 
   it("softly, and at once under Reduce Motion", () => {
@@ -160,7 +196,12 @@ describe("a tapped spot is seen", () => {
   });
 
   it("while the sheet of an empty spot is open: in the place, in the racks view and in 3D", () => {
-    expect(read("places", "place-screen.tsx")).toContain("slots: [asking], asked: true }");
+    // only ringed: no bottle, no check mark, and still read as free
+    expect(read("places", "place-screen.tsx")).toMatch(
+      /<SpotMap (?:(?!chosen=|\/>).)*asking=\{asking\?\.unitId === unit\.id \? asking : null\}(?:(?!chosen=|\/>).)*\/>/,
+    );
+    expect(map).toContain("const lit = chosen || asked;");
+    expect(map).toContain("{chosen ? <ChosenBadge");
     for (const file of ["cellar-racks.tsx", "cellar-3d.tsx"])
       expect(read("cellar", file)).toContain("asking={asking?.unitId === unit.id ? asking : null}");
     expect(read("places", "floor-plan.tsx")).toContain("asked ? styles.asked : null");
