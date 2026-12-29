@@ -1,7 +1,8 @@
 import { checkFields, checkListOf, type CheckedFields, type CheckInput } from "@cellr/domain";
 import { createTranslator, type IntlError } from "use-intl/core";
 import { describe, expect, it, vi } from "vitest";
-import { catalog, type Locale } from "../../i18n/catalog";
+import { catalog } from "../../i18n/catalog";
+import type { Locale } from "../../i18n/locale";
 import type { Translate } from "./copy";
 
 /** What the check list and a field's note say and do, with the native parts read off the element tree. */
@@ -94,6 +95,21 @@ describe("the check list", () => {
     for (const row of rows) (row.props["onPress"] as () => void)();
     expect(onGo.mock.calls).toEqual([["producer"], ["countryCode"], ["year"]]);
     expect(list(look, onGo, true).filter((n) => n.type === "Pressable")).toEqual([]);
+  });
+
+  it("puts the kind right on its own line, as the form has no field to lead to", () => {
+    const fields = wine({ type: "red" });
+    const lines = checkListOf({ fields, label: null, year: 2017, inCellar: null }, NOW);
+    const onFix = vi.fn();
+    const nodes = shown(CheckList({ lines, fields, onGo: vi.fn(), onFix, t }));
+    expect(nodes.filter((n) => n.type === "Pressable")).toEqual([]);
+    const button = nodes.find((n) => n.type === "Button")!;
+    expect(button.props["label"]).toBe("Choose White");
+    (button.props["onPress"] as () => void)();
+    expect(onFix).toHaveBeenCalledWith({ type: "white" });
+    // by hand the fields are a step back: there the line leads to them
+    const back = shown(CheckList({ lines, fields, onGo: vi.fn(), t }));
+    expect(back.filter((n) => n.type === "Pressable")).toHaveLength(1);
   });
 
   it("does not tick a grape or a region it does not know", () => {

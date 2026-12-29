@@ -140,12 +140,18 @@ export function CheckList({
   lines,
   fields,
   onGo,
+  onFix,
   t,
   disabled = false,
 }: {
   lines: readonly CheckLine[];
   fields: Pick<DraftFields, "type"> | null;
   onGo: (field: NonNullable<CheckLine["field"]>) => void;
+  /**
+   * On the same page as the fields: the kind is a row of chips and no field to bring the keyboard up on, so its line
+   * leads nowhere and is put right here.
+   */
+  onFix?: (patch: Partial<DraftFields>) => void;
   t: Translate;
   disabled?: boolean;
 }) {
@@ -164,7 +170,10 @@ export function CheckList({
       <View style={styles.lines}>
         {lines.map((line) => {
           const text = lineText(line, fields, locale, t);
-          const field = line.state === "ok" || disabled ? null : line.field;
+          const here = onFix !== undefined && line.field === "type";
+          const field = line.state === "ok" || disabled || here ? null : line.field;
+          const check = here && "check" in line.says ? line.says.check : null;
+          const fix = check && fixText(check, t);
           const words = (
             <>
               <Icon size={18} {...LOOK[line.state]} />
@@ -190,8 +199,18 @@ export function CheckList({
               {words}
             </Pressable>
           ) : (
-            <View accessibilityLabel={label} accessible key={line.key} style={styles.line}>
-              {words}
+            <View key={line.key}>
+              <View accessibilityLabel={label} accessible style={styles.line}>
+                {words}
+              </View>
+              {fix ? (
+                <Button
+                  disabled={disabled}
+                  kind="secondary"
+                  label={fix}
+                  onPress={() => onFix!(check!.fix!)}
+                />
+              ) : null}
             </View>
           );
         })}

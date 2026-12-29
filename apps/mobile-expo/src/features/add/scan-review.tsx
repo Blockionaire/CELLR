@@ -222,6 +222,7 @@ export function ScanReview({
             disabled={locked}
             fields={draft.editingNew ? draft.fields : null}
             lines={lines}
+            onFix={(patch) => flow.editNew({ ...draft.fields, ...patch })}
             onGo={(field) => {
               if (field === "year") yearInput.current?.focus();
               else setGoTo((was) => ({ field, n: (was?.n ?? 0) + 1 }));

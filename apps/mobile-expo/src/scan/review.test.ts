@@ -317,8 +317,14 @@ describe("the kind, when the label does not name it (wine-type-hint)", () => {
     expect(barolo.typeNote).toEqual({ kind: "suggested", type: "red", from: "appellation" });
     expect(newWineOrigins(review, review.start).type.source).toBe("suggested");
     // the label says another country than Barolo's: its rules say nothing about this wine
-    const elsewhere = facts({ type: null, grapes: [], region: null, appellation: "Barolo" });
-    expect(reviewOf(result({ facts: { ...elsewhere, countryCode: "FR" } })).start.type).toBeNull();
+    const elsewhere = facts({
+      type: null,
+      grapes: [],
+      countryCode: "FR",
+      region: null,
+      appellation: "Barolo",
+    });
+    expect(reviewOf(result({ facts: elsewhere })).start.type).toBeNull();
   });
 
   it("a grape read as the producer is asked about, never filled in (ALSACE … GEWURZTRAMINER, no maker read)", () => {
