@@ -295,22 +295,23 @@ function AddByHand({
         />
       ) : null}
       {step === "done" && add.saved ? (
-        <WishesAfterAdd
-          asked={
-            wish && bought && add.saved === bought && boughtTheWish(wish, bought) ? wish : null
-          }
-          saved={[add.saved]}
-          scope={scope}
-          t={t}
-        />
-      ) : null}
-      {step === "done" && add.saved ? (
         <AddedDone
           anotherLabel={t("addBottle.addAnother")}
           onAnother={another}
           onCellar={() => router.dismissTo("/cellar")}
           {...(origin.kind === "wine" ? { onClose: () => router.back() } : {})}
           saved={add.saved}
+          t={t}
+        />
+      ) : null}
+      {/* under the buttons: it comes once the list is read, and may not move what a finger is on its way to */}
+      {step === "done" && add.saved ? (
+        <WishesAfterAdd
+          asked={
+            wish && bought && add.saved === bought && boughtTheWish(wish, bought) ? wish : null
+          }
+          saved={[add.saved]}
+          scope={scope}
           t={t}
         />
       ) : null}

@@ -11,8 +11,11 @@ import { wishFor } from "./after-add";
 
 /**
  * "WANT AGAIN" ON A WINE'S PAGE, also of one that is finished (History opens it): the wishlist's own add with this wine
- * chosen, for any vintage unless the person types one. When there is a wish for it already, the way to that wish. Until
- * the list is read, or when it cannot be, it offers to add: the server refuses a second wish for the same wine.
+ * chosen, for any vintage unless the person types one. When there is a wish for it already (this vintage, or any), the
+ * way to that wish; one for another year is another wish, and a new one is offered beside it.
+ *
+ * Offered only once the list is read: the server refuses a second wish for the same wine and vintage, but would take one
+ * for any vintage beside one for this year. While it is read the button is there, off; when that fails there is none.
  */
 export function WantAgain({ context, detail }: { context: CellarContext; detail: VintageDetail }) {
   const t = useText();
@@ -35,9 +38,11 @@ export function WantAgain({ context, detail }: { context: CellarContext; detail:
         }
       />
     );
+  if (list.isError || list.data?.ready === false) return null;
   return (
     <Button
       accessibilityHint={t("mobile.mine.wishlist.againHint")}
+      disabled={list.data === undefined}
       icon="heart"
       kind="secondary"
       label={t("mobile.mine.wishlist.again")}
