@@ -741,8 +741,8 @@ function Draft(props: {
 
 /**
  * Before the save: where the bottles go, on the real PlacePicker (the first on the spot tapped, the others on the
- * place's next free spots), or "Not placed yet". A spot taken meanwhile (409) is certain: nothing was added; the
- * places are reloaded and the spot let go, so another is picked.
+ * place's next free spots), or "Not placed yet", with "New place" under it. A spot taken meanwhile (409), or a place that
+ * is gone: this try added nothing; the places are reloaded and the spot let go, so another is picked.
  */
 function SpotChoice({
   draft,
@@ -799,27 +799,13 @@ function SpotChoice({
         ) : (
           <Loading label={t("mobile.add.where.loading")} shape="lines" />
         )
-      ) : units.length === 0 ? (
-        <Card>
-          <Text tone="ink2">{t("moveBottle.noPlaces")}</Text>
-          <Button
-            needsConnection
-            // as the picker below: what may have been sent already is sent again as it was
-            disabled={!placeOpen(draft)}
-            kind="secondary"
-            label={t("moveBottle.createPlace")}
-            onPress={() => setMaking(true)}
-          />
-        </Card>
       ) : (
         <Text tone="ink2" variant="small">
-          {t("addBottle.spotPickBody")}
+          {units.length === 0 ? t("moveBottle.noPlaces") : t("addBottle.spotPickBody")}
         </Text>
       )}
-      <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
       <PlacePicker
-        // locked once a save may have gone through (it is sent again as it was); a spot taken (409) is certain:
-        // nothing was added, so another place may be chosen
+        // locked once a save may have gone through (it is sent again as it was), not after one refused for its place
         disabled={!placeOpen(draft)}
         notPlaced={{
           onPick: () => onPlace(null),
@@ -830,6 +816,17 @@ function SpotChoice({
         turnTo={madeId}
         units={units}
       />
+      {racks.data !== undefined ? (
+        <Button
+          needsConnection
+          disabled={!placeOpen(draft)}
+          icon="plus"
+          kind={units.length === 0 ? "secondary" : "quiet"}
+          label={t("racks.newPlace")}
+          onPress={() => setMaking(true)}
+        />
+      ) : null}
+      <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
       {place !== undefined ? (
         <View style={styles.saved}>
           <Text accessibilityLiveRegion="polite" weight="medium">

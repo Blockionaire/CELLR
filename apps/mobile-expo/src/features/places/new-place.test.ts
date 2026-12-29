@@ -58,10 +58,25 @@ describe("a new place halfway through adding a bottle", () => {
     const scan = readFileSync(join(__dirname, "..", "add", "scanner-screen.tsx"), "utf8");
     expect(scan).not.toContain('push("/places/new")');
     const step = scan.indexOf("function SpotChoice(");
-    // the form is the whole scan's; the step only shows it, outside the "no places yet" card that goes with the first
+    // the form is the whole scan's; the step only shows it
     expect(scan.indexOf("useNewPlace(")).toBeLessThan(step);
     expect(scan.indexOf("<NewPlaceSheet form={newPlace}")).toBeGreaterThan(step);
     expect(scan).toContain("turnTo={madeId}");
+  });
+  it("is offered under the picker by hand and after a scan, also when there are places or they are full", () => {
+    const screens = { "add-screen.tsx": "add.busy", "scanner-screen.tsx": "!placeOpen(draft)" };
+    for (const [file, disabled] of Object.entries(screens)) {
+      const source = readFileSync(join(__dirname, "..", "add", file), "utf8").replace(/\s+/g, " ");
+      const under = source.slice(source.indexOf("<PlacePicker"));
+      const picker = under.slice(under.indexOf("units={units} />") + "units={units} />".length);
+      // the only condition is that the places are known: not how many there are, nor how full
+      expect(picker, file).toMatch(/^ \{racks\.data !== undefined \? \( <Button needsConnection /);
+      const button = picker.slice(0, picker.indexOf("/> ) : null}"));
+      expect(button, file).toContain(`disabled={${disabled}}`);
+      expect(button, file).toContain('label={t("racks.newPlace")} onPress={() => setMaking(true)}');
+      // and it is the one way there: nothing offers it only when there is no place
+      expect(source.split("setMaking(true)"), file).toHaveLength(2);
+    }
   });
 });
 

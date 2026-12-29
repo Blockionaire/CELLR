@@ -77,13 +77,14 @@ export interface NewBottles {
 
 /**
  * Whether `addBottles` was refused for where the bottles were to go, as someone else changed it meanwhile: the spot was
- * taken (409), the place was deleted (404), or it has fewer shelves now (422). Nothing was added, and another place
- * may be chosen for the same key: an earlier try that did go through is then still answered from that key.
+ * taken (409), the place was deleted (404), or it has fewer shelves now (422). This try added nothing, and another place
+ * may be chosen for the same key: an earlier try that did go through is then still answered from that key. Not the 409
+ * that says these bottles were added before and have left the cellar since: no other place changes that.
  */
 export const placeRefused = (error: unknown): boolean => {
   if (!(error instanceof ApiError)) return false;
-  if (error.code === "CONFLICT") return true;
   const why = knownMessage(error.serverMessage);
+  if (error.code === "CONFLICT") return why !== "addedAndGone";
   return why === "placeMissing" || why === "spotMissing";
 };
 

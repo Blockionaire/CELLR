@@ -155,8 +155,10 @@ function Navigation({
       <View style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Stack
           // a page opened over the scanner stands in a sheet: iOS gives it no back button (ui/sheet-page.tsx)
-          screenLayout={({ route, children }) => (
-            <SheetPage routeKey={route.key}>{children}</SheetPage>
+          screenLayout={({ route, options, children }) => (
+            <SheetPage options={options} routeKey={route.key}>
+              {children}
+            </SheetPage>
           )}
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
         >

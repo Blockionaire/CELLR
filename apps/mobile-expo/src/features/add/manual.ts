@@ -76,7 +76,7 @@ class AddGoneError extends Error {
 /** Whether a failed save may have gone through: the next attempt must carry the same key. */
 export const saveMayHaveHappened = mayHaveHappened;
 
-/** Whether the spot asked for was taken, or its place deleted, meanwhile: nothing added; pick another one. */
+/** Whether the spot asked for was taken, or its place deleted, meanwhile: this try added nothing; pick another one. */
 export const spotTaken = placeRefused;
 
 export function createManualAdd(deps: {

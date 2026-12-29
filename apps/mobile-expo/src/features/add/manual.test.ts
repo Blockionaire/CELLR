@@ -173,6 +173,12 @@ describe("adding bottles by hand", () => {
     expect(refused("VALIDATION", "Give it a name.")).toBe(false);
     expect(refused("NOT_FOUND", "We couldn't find that wine.")).toBe(false);
     expect(spotTaken(new Error("no answer"))).toBe(false);
+    // added before, and gone from the cellar since: another place would be asked for again and again
+    const conflict = (words: string) => spotTaken(new ApiError("CONFLICT", words, false));
+    expect(conflict("That spot was just taken. Pick another.")).toBe(true);
+    expect(
+      conflict("These bottles were already added, and they are no longer in the cellar."),
+    ).toBe(false);
   });
 
   it("one attempt at a time", async () => {

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { inSheet, SHEET_PAGES } from "../ui/sheet-page-model";
+import { inSheet, mayClose, SHEET_PAGES } from "../ui/sheet-page-model";
 import { coldStart, realRouter } from "./real-router";
 
 /**
@@ -99,7 +99,18 @@ describe("a page that stands in a sheet", () => {
       .filter(([, , rest]) => rest!.includes('presentation: "modal"'))
       .map(([, name]) => name);
     expect(modal).toEqual([...SHEET_PAGES]);
-    expect(layout).toContain("<SheetPage routeKey={route.key}>{children}</SheetPage>");
+    expect(layout).toMatch(
+      /<SheetPage options=\{options\} routeKey=\{route\.key\}>\s*\{children\}\s*<\/SheetPage>/,
+    );
+  });
+
+  it("has no Close button while the page is busy and hides its back button, as the import does", () => {
+    expect(mayClose({})).toBe(true);
+    expect(mayClose({ headerBackVisible: true })).toBe(true);
+    expect(mayClose({ headerBackVisible: false })).toBe(false);
+    const source = (path: string) => readFileSync(join(__dirname, "..", path), "utf8");
+    expect(source("ui/sheet-page.tsx")).toContain("mayClose(options) ? IN_SHEET : BUSY");
+    expect(source("features/import/import-screen.tsx")).toContain("headerBackVisible: !locked");
   });
 
   it("gets a Close button: iOS draws no back button there, and VoiceOver cannot swipe it down", () => {
