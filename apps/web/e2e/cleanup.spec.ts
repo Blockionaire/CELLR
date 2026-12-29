@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions } from "@playwright/test";
-import { api, apiClient, arrive, audit, sessionToken, sql, wineBody } from "./helpers";
+import { api, apiClient, arrive, audit, sessionToken, settled, sql, wineBody } from "./helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -70,7 +70,11 @@ test.describe("several bottles at once", () => {
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toContainText("Remove 2 bottles?");
+    await settled(sheet);
     await sheet.getByRole("button", { name: "Remove", exact: true }).click();
+    // BulkBar closes the sheet after the sequential writes and their cellar refreshes.
+    // Only then is the result message due.
+    await sheet.waitFor({ state: "hidden" });
     await expect(page.getByText("2 bottles removed.")).toBeVisible();
     await expect(page.getByTestId("bottle-count")).toHaveText("2");
     expect((await statusOf(bottleIds[0]!)).status).toBe("removed");
@@ -127,10 +131,10 @@ test.describe("several bottles at once", () => {
     await page.getByRole("button", { name: "Select all" }).click();
     await expect(page.getByText("4 bottles selected")).toBeVisible();
     await page.getByRole("button", { name: "Move to…" }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: /Cabinet/ })
-      .click();
+    const sheet = page.getByRole("dialog");
+    await settled(sheet);
+    await sheet.getByRole("button", { name: /Cabinet/ }).click();
+    await sheet.waitFor({ state: "hidden" });
     await expect(
       page.getByText(/2 moved to Cabinet\. 2 bottles stayed where they were: no room\./),
     ).toBeVisible();

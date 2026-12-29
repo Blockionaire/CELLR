@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chooseFile, makeJpeg, sql } from "./helpers";
-import { choosePhotos, programModel, workspaceRow, type PhotoSize } from "./scan-helpers";
+import {
+  addFromReview,
+  choosePhotos,
+  programModel,
+  workspaceRow,
+  type PhotoSize,
+} from "./scan-helpers";
 import {
   addReviewed,
   approve,
@@ -92,7 +98,9 @@ test.describe("a single scan started from a rack spot", () => {
     await scanSingle(page, size);
     await expect(place(page, "Wine fridge")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("add-spot")).toContainText("Wine fridge · Shelf 2 · Position 3");
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }),
+    );
     await expect(page.getByText("In Wine fridge · Shelf 2 · Position 3.")).toBeVisible();
     expect(await spots(householdId)).toEqual([`${MARGAUX} @ Wine fridge 2:3`]);
     const [bottle] = await sql<{ id: string }>(
@@ -135,7 +143,9 @@ test.describe("a single scan started from a rack spot", () => {
     await expect(page.getByTestId("add-spot")).toContainText(
       "The first bottle goes here; the other 2 take the next free spots.",
     );
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 3 bottles" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 3 bottles" }),
+    );
     await expect(
       page.getByText("In Wine fridge. The first is on Shelf 2 · Position 3."),
     ).toBeVisible();
@@ -193,7 +203,9 @@ test.describe("a single scan started from a rack spot", () => {
     await expect(
       page.getByText("Only 2 spots are free there. The other 1 will be added without a place."),
     ).toBeVisible();
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 3 bottles" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 3 bottles" }),
+    );
     await expect(page.getByText("2 in Wine fridge, 1 without a place yet.")).toBeVisible();
     await expect(page.getByText("The first is on Shelf 1 · Position 3.")).toBeVisible();
     expect(await spots(householdId)).toEqual([

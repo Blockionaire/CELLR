@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type BrowserContextOptions } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import {
   api,
   apiClient,
@@ -16,9 +17,6 @@ import {
  * confirmations become one candidate (counted per household); the admin reviews and publishes it; then the next
  * households find the catalogue wine and reuse its researched profile. No extra AI call anywhere.
  */
-
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 const marker = () =>
   `${test.info().parallelIndex}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -93,10 +91,7 @@ test.describe("catalogue learning", () => {
     const visionCalls = () => calls(`size=${size.width}x${size.height}`);
 
     // ---- the admin switches learning on (opt-out), after updating the privacy text ----
-    await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-      ADMIN_ID,
-      ADMIN_EMAIL,
-    ]);
+    await ensureAdmin();
     const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const admin = await adminContext.newPage();
     await signIn(admin, ADMIN_EMAIL);

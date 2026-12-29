@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
+import { ADMIN_ID, ensureAdmin } from "./admin-session";
 import {
   apiClient,
   arrive,
@@ -21,8 +22,6 @@ import { uniqueSize, type ApiRequest } from "./scanner2-kit";
  * The screen's side (the three places, the same file refused on the device, "Withdraw my photos" on the wine's page,
  * no invitation for a wine with a picture) is in e2e/scan-photo-invite.spec.ts; here only where the invitation sits.
  */
-
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
 
 type Photo = { name: string; mimeType: string; buffer: Buffer };
 const photo = async (page: Page, words: string, width = 900): Promise<Photo> => ({
@@ -215,10 +214,7 @@ test.describe("bottle photos, as the server keeps them", () => {
     const first = await send(request, me.token, me.vintageId, [blurry], ["front"]);
     expect(first.status, String(first.code)).toBeLessThan(300);
     const [sub] = await submissions(me.userId);
-    await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-      ADMIN_ID,
-      "feedback-admin@cellr.invalid",
-    ]);
+    await ensureAdmin();
     await sql("select public.admin_review_bottle_photo($1, 'rejected', null, 'blurry', $2)", [
       sub!.id,
       ADMIN_ID,

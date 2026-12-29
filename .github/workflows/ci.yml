@@ -32,7 +32,13 @@ permissions:
 
 env:
   # The local stack (Postgres + PostgREST + fake Auth) needs no secrets; these are its throwaway keys.
-  NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+  # Keep all four listeners below Linux's ephemeral range. An outgoing connection
+  # made during setup can otherwise hold one of the local defaults in TIME_WAIT.
+  LOCAL_STACK_PG_PORT: "26997"
+  POSTGREST_PORT: "26320"
+  MOCK_PORT: "26321"
+  PUSH_PORT: "26331"
+  NEXT_PUBLIC_SUPABASE_URL: http://localhost:26321
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_localstack_0000000000
 
 jobs:
