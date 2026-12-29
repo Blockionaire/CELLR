@@ -2,12 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GRAPE_ALIASES, normalizeText, RED_GRAPES, WHITE_GRAPES } from "@cellr/domain";
 
-/** The reference table as the database is filled: the one place a grape is really saved in. */
-const seed = (() => {
-  const sql = readFileSync(
-    new URL("../../../../../supabase/seed/001_grapes.sql", import.meta.url),
-    "utf8",
-  );
+const rowsOf = (file: string) => {
+  const sql = readFileSync(new URL(`../../../../../supabase/${file}`, import.meta.url), "utf8");
   const text = "'((?:[^']|'')*)'";
   return [
     ...sql.matchAll(new RegExp(`\\(${text}, '(red|white)', (?:'\\{\\}'|array\\[(.*?)\\])\\)`, "g")),
@@ -18,7 +14,12 @@ const seed = (() => {
       a[1]!.replaceAll("''", "'"),
     ),
   }));
-})();
+};
+
+/** The reference table as a new database is filled: the one place a grape is really saved in. */
+const seed = rowsOf("seed/001_grapes.sql");
+/** The rows a database that was filled before gets (the seed only fills a new one). */
+const added = rowsOf("migrations/20270113000094_more_grapes.sql");
 
 describe("the grapes and the database's own table", () => {
   it("are the same names and colours", () => {
@@ -35,6 +36,24 @@ describe("the grapes and the database's own table", () => {
     ]);
     expect([...ours].sort()).toEqual([...rows].sort());
     expect(ours.size).toBe(RED_GRAPES.length + WHITE_GRAPES.length);
+  });
+
+  it("are in the databases that were there before, too: 0094 has the seed's later rows, the same ones", () => {
+    expect(added.length).toBeGreaterThan(300);
+    expect(seed.slice(-added.length)).toEqual(added);
+  });
+
+  it("have one grape per name: no other name is a grape of its own, or another grape's", () => {
+    const owner = new Map<string, string>();
+    const twice: string[] = [];
+    for (const { name, aliases } of seed) {
+      const grape = normalizeText(name);
+      for (const called of [name, ...aliases].map(normalizeText)) {
+        if ((owner.get(called) ?? grape) !== grape) twice.push(called);
+        owner.set(called, grape);
+      }
+    }
+    expect(twice).toEqual([]);
   });
 
   it("have the same other names", () => {

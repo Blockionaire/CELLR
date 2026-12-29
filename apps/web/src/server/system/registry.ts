@@ -637,11 +637,16 @@ const components = [
     status: "implemented",
     summary: "Label photos per bottle, textures for 3D",
     responsibility:
-      "Stores and serves the household's own label photos (bottle-images bucket) and the textures the 3D cellar uses.",
+      "Stores and serves the household's own label photos (bottle-images bucket) and the textures the 3D cellar uses. A household keeps at most 1 GiB of them (packages/domain/src/image.ts, HOUSEHOLD_PHOTO_STORAGE): before a photo is stored the server counts every file in that household's folder of the bucket, rows or not (public.household_photo_use, 0095, service role), and refuses with STORAGE_FULL when the photo would not fit; a new texture is checked only for what it adds over the old one (equal or smaller always goes), against the household the photo belongs to. A soft limit: no reservations, so parallel uploads can go a few photos over. When the use cannot be read within 2.5 seconds (before 0095, or the database is slow or does not answer, which is logged) the photo goes through: the hourly upload limit still holds. The scanners refresh their notice after photos are kept, at most every 30 seconds. GET /api/v1/images/storage says the state (ok, notice from 80%, full, unknown) for the scanners' notice.",
     inputs: ["Validated image bytes"],
     outputs: ["bottle_images rows", "Storage objects"],
     sources: [W + "server/images/"],
-    routes: ["/api/v1/images", "/api/v1/images/[id]", "/api/v1/images/[id]/texture"],
+    routes: [
+      "/api/v1/images",
+      "/api/v1/images/[id]",
+      "/api/v1/images/[id]/texture",
+      "/api/v1/images/storage",
+    ],
   },
   {
     id: "svc-bottle-library",
@@ -1765,7 +1770,7 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary:
-      "Purges: scan reads, conversations, health history, scan sessions, PIN and sign-in counts, old reports, unfinished accounts",
+      "Purges: scan reads, conversations, health history, scan sessions, PIN and sign-in counts, rate events, old reports, unfinished accounts",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1779,12 +1784,14 @@ const components = [
       M + "20270107000088_deleted_people_in_feedback_reports.sql",
       M + "20270111000092_open_signup_guards.sql",
       M + "20270112000093_unfinished_accounts_purge.sql",
+      M + "20270114000095_photo_storage_use_and_rls_helper.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "content-reports-purge",
       "health-samples-purge",
       "pin-attempts-purge",
+      "rate-events-purge",
       "scan-sessions-purge",
       "sign-in-counts-purge",
       "sommelier-conversations-purge",
@@ -2314,9 +2321,9 @@ const edges: SystemEdge[] = [
     expo("scan/review.ts", "typeHint({ ...facts, grapes: [...read.grapes] })"),
     expo("features/add/scan-review.tsx", "checkListOf({"),
     expo("scan/batch.ts", "return checkFields({"),
-    expo("scan/review.ts", "fillFromRecord(fields, review.start, result.facts, hit)"),
+    expo("scan/review.ts", "fillRecord(fields, review.start, result.facts, hit)"),
     expo("scan/review.ts", "existingWineOrigins(wine, result.facts, pathOf(result))"),
-    expo("scan/review.ts", "resolveWine("),
+    expo("features/add/scan-review.tsx", "nearlyOwn(typed, known, offeredBy(review))"),
     expo("features/add/search.ts", "searchableQuery(state.input)"),
     expo("features/add/details.ts", "parseMoneyToCents(text.price)"),
     expo("scan/flow.ts", "CreateWineSchema.safeParse("),
@@ -2745,9 +2752,10 @@ const edges: SystemEdge[] = [
     "svc-images",
     "privileged-ops",
     "data-write",
-    "store processed photos in a member folder, and what the server measured of a scan photo (0078)",
+    "store processed photos in a member folder, what the server measured of a scan photo (0078), and read how much a photo's household keeps (0095)",
     web("server/images/repository.ts", "uploadProcessedImage(ctx,"),
     web("server/images/repository.ts", "recordImageMeasurements(ctx.userId,"),
+    web("server/images/repository.ts", "readHouseholdPhotoUse(householdId, signal)"),
   ),
   edge(
     "svc-push",
@@ -3534,6 +3542,20 @@ const edges: SystemEdge[] = [
     "source decisions, provider off switch",
     web("server/privileged/sources-admin.ts", "admin_catalog_provider_disable"),
   ),
+  // Reads only, the service role: every file in bucket bottle-images under the household's folder ("<household>/"),
+  // with the size Storage recorded, for the per-household limit (0095). A literal prefix, so Storage's own
+  // name_prefix_search index serves it; row security off, so it can never count 0 by being filtered.
+  edge(
+    "privileged-ops",
+    "supabase-storage",
+    "data-read",
+    "how many bytes and files are kept in a household's photo folder, for the 1 GiB limit (0095)",
+    web("server/privileged/photo-storage.ts", 'db.rpc("household_photo_use"'),
+    ev(
+      M + "20270114000095_photo_storage_use_and_rls_helper.sql",
+      "where o.name like %L and o.bucket_id = ''bottle-images''",
+    ),
+  ),
   edge(
     "privileged-ops",
     "data-media",
@@ -3745,12 +3767,20 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget and sign-in code counts a day old, the salts of past days and expired proofs (hourly); runs a check job of the purge of unfinished accounts that fails when a run had a failure, when the purge is switched on and no run was recorded, or when accounts that may go wait more than a day behind runs that all stop at a limit (hourly); and, once that purge is switched on by hand (a runbook step, not a migration: not visible here), deletes accounts whose sign-in code was sent and never entered (never confirmed, never signed in, not invited, no administrative state, the app metadata of an e-mail sign-up, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly)",
+    "deletes PIN budget and sign-in code counts a day old, the salts of past days and expired proofs (hourly); deletes rate-limit events older than 48 hours, in batches of 10 000 and at most 500 000 a run, the rest the next day (daily, 0095: no limit looks back further than a day); runs a check job of the purge of unfinished accounts that fails when a run had a failure, when the purge is switched on and no run was recorded, or when accounts that may go wait more than a day behind runs that all stop at a limit (hourly); and, once that purge is switched on by hand (a runbook step, not a migration: not visible here), deletes accounts whose sign-in code was sent and never entered (never confirmed, never signed in, not invited, no administrative state, the app metadata of an e-mail sign-up, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
     ev(
       M + "20270111000092_open_signup_guards.sql",
       "cron.schedule('sign-in-counts-purge', '12 * * * *'",
+    ),
+    ev(
+      M + "20270114000095_photo_storage_use_and_rls_helper.sql",
+      "cron.schedule('rate-events-purge', '27 3 * * *'",
+    ),
+    ev(
+      M + "20270114000095_photo_storage_use_and_rls_helper.sql",
+      "delete from private.rate_events e",
     ),
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
@@ -4444,7 +4474,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.168.0",
+  version: "1.176.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

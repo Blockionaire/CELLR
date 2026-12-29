@@ -128,7 +128,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("addBottle.fieldCheck.makerKeep")',
   ],
   // what one tap puts right in a field of the form; and a label the person looked at, said on the phone only
-  "add/check-list.tsx": ["fix", 't("addBottle.checkList.labelSeen")'],
+  "add/check-list.tsx": ["fix", 't("bottleCheck.labelSeen")'],
   "add/kept-batch.tsx": [
     't("mobile.batch.kept.notNow")',
     't("mobile.batch.kept.open")',
@@ -148,7 +148,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   // fill in, keep or take back the fields of this form, on the phone only; and open the licence's own page
   "add/record-suggestions.tsx": [
     "`${hit.producer} · ${hit.name}`",
-    't("mobile.add.record.without", { provider: provider.name })',
+    't("bottleCheck.record.without", { provider: provider.name })',
     't("addBottle.placeCheck.use", { value: said })',
     't("scan.records.licenseLink", { license: provider.license })',
   ],

@@ -124,12 +124,12 @@ describe.each<Locale>(["en", "nl"])("the suggestions of an external source (%s)"
     expect(onWithout).toHaveBeenCalledOnce();
   });
 
-  it("with nothing filled in: says so, and credits nobody", () => {
+  it("with nothing filled in: says so, and still credits the source it is compared with", () => {
     const nodes = inLocale(() =>
       shown(RecordUsed({ hit, filled: false, onWithout: vi.fn(), disabled: false, t })),
     );
-    expect(words(nodes)).toEqual([t("mobile.add.record.nothing", { provider: "A source" })]);
-    expect(of(nodes, "Button")).toHaveLength(1);
+    expect(words(nodes)[0]).toBe(t("bottleCheck.record.nothing", { provider: "A source" }));
+    expect(words(nodes).filter((w) => w.includes("By A source"))).toHaveLength(1);
   });
 
   it.each([
@@ -150,7 +150,7 @@ describe.each<Locale>(["en", "nl"])("the suggestions of an external source (%s)"
       ),
     );
     expect(words(nodes)).toEqual([
-      t("mobile.add.record.differs", { provider: "A source", value: said[locale] }),
+      t("bottleCheck.record.differs", { provider: "A source", value: said[locale] }),
     ]);
     // several can come at once: none of them talks over the others
     expect(live(nodes)).toEqual([]);

@@ -7,6 +7,7 @@
     "choose": "Kies een wijn"
   },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "nearTyped": "Je hebt wijnen die lijken op wat je hebt ingevuld.",
   "fillIn": "Wijn zelf invullen",
   "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
   "fillInOffline": "Je bent offline. Je kunt de wijn nu invullen; voor het toevoegen van de fles is verbinding nodig. Wat je invult, blijft op deze iPhone bewaard.",
@@ -52,11 +53,6 @@
     "interrupted": "{app} werd gesloten voordat het etiket was gelezen. Je foto is er nog.",
     "asking": "Kijken of de fles al was toegevoegd…"
   },
-  "record": {
-    "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
-    "nothing": "Hier is niets ingevuld uit {provider}: het stond al op het etiket of je vulde het zelf in. Zegt {provider} iets anders, dan zie je dat bij het veld.",
-    "without": "Ga verder zonder {provider}"
-  },
   "read": {
     "uncertain": "De foto is misschien al bij {app} aangekomen. Opnieuw lezen kan als extra scan tellen en de foto twee keer bewaren.",
     "again": "Opnieuw lezen",
@@ -77,6 +73,10 @@
     "placed": "Neergezet in {where}.",
     "reloaded": "De plekken zijn opnieuw geladen: kies een andere vrije plek.",
     "placeUncertain": "Misschien staat hij er al. Tik nog eens op dezelfde plek: twee keer neerzetten kan geen kwaad."
+  },
+  "storage": {
+    "notice": "De etiketfoto's van je huishouden gebruiken {percent}% van hun 1 GB. Is dat vol, dan kunnen nieuwe foto's niet worden bewaard, maar je kunt wijnen dan nog wel met de hand toevoegen.",
+    "full": "De etiketfoto's van je huishouden hebben hun limiet van 1 GB bereikt, dus nieuwe foto's kunnen niet worden bewaard. Je kunt wijnen nog wel met de hand toevoegen. Meer ruimte nodig? Vraag het ons via Support."
   },
   "limit": {
     "until": "Dat is veel in korte tijd. Je kunt het om {time} opnieuw proberen. Er gaat niets verloren.",

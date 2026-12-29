@@ -4122,6 +4122,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      household_photo_use: { Args: { p_household: string }; Returns: Json };
       import_wijnkelder_once: {
         Args: {
           p_file_hash: string;
@@ -4246,6 +4247,7 @@ export type Database = {
         Returns: boolean;
       };
       purge_bottle_photo_raws: { Args: { p_limit: number }; Returns: Json };
+      rate_events_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       recall_confirmed_scan: {
         Args: { p_fingerprint: string; p_household_id: string };
         Returns: {

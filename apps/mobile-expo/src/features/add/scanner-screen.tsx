@@ -7,7 +7,8 @@ import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
 import type { WriteFaults } from "../../api/faults";
-import { scanAccessKey } from "../../api/keys";
+import { photoStorageKey, scanAccessKey } from "../../api/keys";
+import { fetchPhotoStorage, usedPercent } from "../../api/photos";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
@@ -47,6 +48,7 @@ import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
 import { KeptBatchCard, KeptScanCard, NotKept, useKept } from "./kept-batch";
+import { useRefreshPhotoStorage } from "./photo-storage";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -130,6 +132,28 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     queryFn: ({ signal }) => fetchScanAccess(scope.api, signal),
     enabled: householdId !== null && mode === "bulk",
   });
+
+  // The household's label photos: a line from 80%, and when they are full (the server checks every photo itself).
+  const photoStorage = useQuery({
+    queryKey: photoStorageKey(userId, householdId ?? "none"),
+    queryFn: ({ signal }) => fetchPhotoStorage(scope.api, signal),
+    enabled: householdId !== null && !readOnly,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  // Photos were kept (a scan read, a batch photo read): the line asks for a fresh count, throttled.
+  const refreshPhotoStorage = useRefreshPhotoStorage(userId, householdId);
+  const keptInBatch = open.filter((i) => i.read === "read").length;
+  const keptAlone = draft?.result ? draft.id : null;
+  useEffect(() => {
+    if (keptInBatch > 0 || keptAlone !== null) refreshPhotoStorage();
+  }, [keptInBatch, keptAlone, refreshPhotoStorage]);
+  const storageLine =
+    photoStorage.data?.state === "full" || batch?.stop?.reason === "storage"
+      ? t("mobile.add.storage.full")
+      : photoStorage.data?.state === "notice" && usedPercent(photoStorage.data) !== null
+        ? t("mobile.add.storage.notice", { percent: usedPercent(photoStorage.data)! })
+        : null;
 
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
   const kept = useKept(runtime.batch, scope.me.data !== undefined, readOnly);
@@ -338,6 +362,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         keyboardShouldPersistTaps="handled"
       >
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
+        {storageLine && !(listed && batch?.stop?.reason === "storage") ? (
+          <Text accessibilityLiveRegion="polite" tone="ink2">
+            {storageLine}
+          </Text>
+        ) : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
         {/* said by whichever way the scanner was opened, until it was read */}

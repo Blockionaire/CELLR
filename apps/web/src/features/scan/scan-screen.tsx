@@ -67,6 +67,7 @@ import {
   type AddedSummary,
   type QueueItem,
 } from "./queue";
+import { usePhotoStorage, usedPercent, useRefreshPhotoStorage } from "./photo-storage";
 import { ScanReview } from "./scan-review";
 import { NotWriterError, useBulkSession } from "./use-series";
 
@@ -333,6 +334,8 @@ export function ScanScreen({
         : t("bulk.addedRemoved"),
     [t],
   );
+  const photoStorage = usePhotoStorage();
+  const refreshPhotoStorage = useRefreshPhotoStorage();
   const bulk = useBulkSession({
     read: readInBatch,
     describe: describeInBatch,
@@ -605,8 +608,24 @@ export function ScanScreen({
     setStage({ name: "capture", error: null, retry: null });
   };
 
+  // ---- the household's photo storage: a notice from 80%, and when it is full (the server checks every photo) ----
+  const storageNotice: ReactNode =
+    photoStorage.data?.state === "full" || bulk.storageFull ? (
+      <Notice testid="photo-storage-full">{t("bulk.storageFull")}</Notice>
+    ) : photoStorage.data?.state === "notice" && usedPercent(photoStorage.data) !== null ? (
+      <Notice testid="photo-storage-notice">
+        {t("bulk.storageNotice", { percent: usedPercent(photoStorage.data)! })}
+      </Notice>
+    ) : null;
+
   // ---- what the batch says about itself, wherever it is shown ---------------------------------------------------
   const batchOverview = overview(bulk.items);
+  // Photos were kept (a batch photo read, a single scan read): the notice asks for a fresh count, throttled.
+  const keptInBatch = batchOverview.total - batchOverview.processing - batchOverview.paused;
+  const keptAlone = stage.name === "review" && !stage.itemId ? stage.result.image.id : null;
+  useEffect(() => {
+    if (keptInBatch > 0 || keptAlone !== null) refreshPhotoStorage();
+  }, [keptInBatch, keptAlone, refreshPhotoStorage]);
   const reviewed = bulk.items.filter((i) => i.status === "ready" && i.reviewed);
   const left = batchOverview.ready + batchOverview.attention;
   // The capture screen, the workspace and the last screen bring their own heading; a photo of a batch is headed by
@@ -631,6 +650,7 @@ export function ScanScreen({
   const notices: ReactNode = (
     <>
       {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+      {storageNotice}
       {readerNotice}
       {bulk.recovered && bulk.recovered.readings + bulk.recovered.adds > 0 && (
         <Notice testid="batch-recovered">
@@ -703,6 +723,7 @@ export function ScanScreen({
             notice={
               <>
                 {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+                {storageNotice}
                 {mode === "batch" && readerNotice}
                 {/* A batch left unfinished is one tap away, and never in the way of a single scan. */}
                 {mode === "single" &&
@@ -733,6 +754,7 @@ export function ScanScreen({
               items={bulk.items}
               paused={bulk.paused}
               resumeAt={bulk.resumeAt}
+              storageFull={bulk.storageFull}
               notices={notices}
               adding={adding}
               actions={{

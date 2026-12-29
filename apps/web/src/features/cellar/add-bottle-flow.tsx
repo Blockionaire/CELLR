@@ -1,12 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
-import type {
-  AddBottlesResult,
-  CatalogRecordPage,
-  CatalogSearchHit,
-  WineSummary,
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  checkListOf,
+  type AddBottlesResult,
+  type CatalogRecordPage,
+  type CatalogSearchHit,
+  type WineSummary,
 } from "@cellr/domain";
 import { Button } from "@/ui/button";
 import { ChevronRightIcon } from "@/ui/icons";
@@ -15,6 +16,7 @@ import { AddedDone } from "./added-done";
 import { addHref, back3dHref, type AddOrigin, type PreferredSpot } from "./add-spot";
 import { CatalogNote } from "@/features/account/catalog-note";
 import { BottleDetails } from "./bottle-details";
+import { CheckList, useInCellar } from "./check-list";
 import { ChooseWine } from "./choose-wine";
 import { useForgetWish } from "@/features/wishlist/hooks";
 import { useWines } from "./hooks";
@@ -80,6 +82,14 @@ export function AddBottleFlow({
     initialRecord
       ? { draft: draftOfRecordPage(initialRecord), credit: creditOfRecordPage(initialRecord) }
       : null,
+  );
+  const { inCellar } = useInCellar(wine);
+  /** The vintage as typed in the details, for the check list: also one that is still to come. */
+  const [typedYear, setTypedYear] = useState<number | null | undefined>(undefined);
+  const onYear = useCallback(
+    (_: number | null | undefined, look: { typed: number | null | undefined }) =>
+      setTypedYear(look.typed),
+    [],
   );
   const [result, setResult] = useState<AddBottlesResult | null>(null);
   const [lastPlace, setLastPlace] = useState<string | null | undefined>(initialSpot?.locationId);
@@ -181,6 +191,13 @@ export function AddBottleFlow({
         {step === "details" && wine && (
           <BottleDetails
             wine={wine}
+            checks={
+              <CheckList
+                fields={null}
+                lines={checkListOf({ fields: null, label: null, year: typedYear, inCellar })}
+              />
+            }
+            onYearChange={onYear}
             currency={currency}
             preferredPlaceId={lastPlace}
             spot={spot}

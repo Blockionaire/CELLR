@@ -7,6 +7,7 @@
     "choose": "Choose a wine"
   },
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
+  "nearTyped": "You have wines that look like what you filled in.",
   "fillIn": "Fill in the wine myself",
   "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
   "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. What you fill in is kept on this iPhone.",
@@ -52,11 +53,6 @@
     "interrupted": "{app} was closed before the label was read. Your photo is still here.",
     "asking": "Checking whether the bottle was already added…"
   },
-  "record": {
-    "differs": "{provider} says “{value}”. Check it.",
-    "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
-    "without": "Go on without {provider}"
-  },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
     "again": "Read it again",
@@ -77,6 +73,10 @@
     "placed": "Placed in {where}.",
     "reloaded": "The places were reloaded: pick another free spot.",
     "placeUncertain": "It may have been placed already. Tap the same spot again: placing a bottle twice is harmless."
+  },
+  "storage": {
+    "notice": "Your household's label photos use {percent}% of their 1 GB. When that is full, new photos can't be kept, but you can still add wines by hand.",
+    "full": "Your household's label photos have reached their limit of 1 GB, so new photos can't be kept. You can still add wines by hand. Need more room? Ask us through Support."
   },
   "limit": {
     "until": "That is a lot in a short time. You can try again at {time}. Nothing you did is lost.",

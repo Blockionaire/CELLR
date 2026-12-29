@@ -39,6 +39,10 @@ test.describe("the cellar loop", () => {
     await expect(page.getByRole("heading", { level: 1, name: "A new wine" })).toBeVisible();
     await expect(page.getByLabel("Wine name")).toHaveValue("Pavillon Rouge");
     await page.getByLabel("Producer").fill("Château Margaux");
+    await page
+      .getByRole("group", { name: "Colour or style" })
+      .getByRole("button", { name: "Red" })
+      .click();
     await page.getByLabel("Country").selectOption({ label: "France" });
     await page.getByLabel("Region").fill("Bordeaux");
     await page.screenshot({ path: shot(`add-new-wine-${project()}`), fullPage: true });

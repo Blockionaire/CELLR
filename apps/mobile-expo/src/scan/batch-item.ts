@@ -144,6 +144,8 @@ export type BatchStop =
   | { reason: "resumed" }
   /** This household may not scan a batch (the server refused the batch). */
   | { reason: "refused" }
+  /** The household's label photos are full (STORAGE_FULL): no photo can be kept, so none is read. */
+  | { reason: "storage" }
   /** The device could not note that a photo is being read (it is full), so it was not sent (scan/batch-kept.ts). */
   | { reason: "device" }
   /** The batch could not be started, or an answer was lost: the connection, probably. */

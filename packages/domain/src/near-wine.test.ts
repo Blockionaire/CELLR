@@ -1,6 +1,6 @@
-import { MATCH, scoreWine, type LabelFacts, type WineSummary } from "@cellr/domain";
+import { MATCH, scoreWine, type LabelFacts, type WineSummary } from "./index";
 import { describe, expect, it } from "vitest";
-import { mayBeStrong } from "./wine-text";
+import { mayBeStrong } from "./near-wine";
 
 const ESTATES = ["Domaine", "Château", "Bodegas", "Weingut"];
 const HOUSES = [
