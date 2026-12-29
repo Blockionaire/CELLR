@@ -1,5 +1,5 @@
 import { DEFAULT_SCAN_ALLOWANCE } from "@cellr/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRateLimiter, LIMITS, rateLimitSettings, scanLimitOf } from "./service";
 import type { RateLimitRepository } from "./repository";
 
@@ -36,6 +36,26 @@ describe("rate limiter", () => {
         code: "RATE_LIMITED",
         limit: { name: "scans", retryAfterSeconds: null },
       });
+    }
+  });
+  it("a failed look at the time is logged with its code only, never the error's words", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failure = Object.assign(new Error("secret words from the database"), { code: "57014" });
+      const { r } = repo(false, async () => Promise.reject(failure));
+      await expect(createRateLimiter(r).enforce(LIMITS.scans)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+      const lines = error.mock.calls.map((c) => String(c[0]));
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({
+        event: "rate_limit_retry_unknown",
+        bucket: "scans",
+        error: { code: "57014" },
+      });
+      expect(lines[0]).not.toContain("secret");
+    } finally {
+      error.mockRestore();
     }
   });
 });

@@ -5,7 +5,7 @@ import {
   type RateLimitSetting,
   type ScanAllowanceOverrides,
 } from "@cellr/domain";
-import { logWarn } from "@/server/log";
+import { logError } from "@/server/log";
 import type { RateLimitRepository } from "./repository";
 
 export interface RateLimit {
@@ -77,7 +77,8 @@ export function createRateLimiter(repo: RateLimitRepository) {
     try {
       return await repo.retryAfter(bucket, limit, windowSeconds);
     } catch (error) {
-      logWarn("rate_limit_retry_unknown", { bucket, reason: String(error) });
+      // the error's code and name only, never its message
+      logError("rate_limit_retry_unknown", error, { bucket });
       return null;
     }
   };

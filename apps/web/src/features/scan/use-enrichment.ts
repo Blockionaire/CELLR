@@ -11,9 +11,7 @@ import {
   reuseInsight,
 } from "@/features/insights/hooks";
 import { ApiError } from "@/lib/api";
-import { serverWritesProfiles } from "@/lib/server-profiles";
 import {
-  AUTO_ENRICH_MAX,
   BatchEnrichment,
   type AddedWine,
   type EnrichmentDeps,
@@ -145,8 +143,8 @@ function queueFor(scope: string, queryClient: QueryClient): Kept {
         save: store.save,
         exclusive: exclusiveFor(scope),
         onSettled: () => written.forEach((listener) => listener()),
-        // The server writes new wines' profiles itself (CELLR_AUTO_PROFILE): nothing is paid here unasked.
-        autoMax: () => (serverWritesProfiles() ? 0 : AUTO_ENRICH_MAX),
+        // A wine the server profiles itself (CELLR_AUTO_PROFILE) is never paid for here unasked: each added wine
+        // carries that (`serverProfiles`, enrichment.ts), also after a reload.
       }),
     };
     queues.set(scope, found);
@@ -194,9 +192,12 @@ export function useBatchEnrichment({
   // Drinking windows on the cellar, home and stats come from the server's render: ask for it again.
   useEffect(() => onWritten(kept, () => router.refresh()), [kept, router]);
 
-  // The batch as far as the queue cares: which vintages, under which names.
+  // The batch as far as the queue cares: which vintages, under which names, and whether the server profiles them.
   const signature = added
-    .map((a) => `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}`)
+    .map(
+      (a) =>
+        `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}\u0000${a.serverProfiles ?? ""}\u0000${a.serverWriting ?? ""}`,
+    )
     .join("\n");
   useEffect(() => {
     void queue.sync(added);
@@ -216,6 +217,30 @@ export function useBatchEnrichment({
       window.removeEventListener("storage", stored);
     };
   }, [queue, scope]);
+
+  // While the server writes profiles of this batch itself: read them again for free on the shared schedule
+  // (@cellr/domain serverProfileWaitMs), only while this screen is open. Once its wait is over, what it did not write
+  // can be asked for.
+  const waiting = view.serverWriting > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      const wait = queue.nextRecheckMs();
+      if (!live || wait === null) return;
+      // the next read is planned whether or not this one has answered: a read that hangs never keeps the wait open
+      timer = setTimeout(() => {
+        void queue.recheck();
+        next();
+      }, wait);
+    };
+    next();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [queue, waiting]);
 
   return useMemo(
     () => ({

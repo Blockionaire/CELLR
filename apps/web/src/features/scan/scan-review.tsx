@@ -58,6 +58,9 @@ import { ScanPhotoInvite, type InviteStep } from "./photo-invite";
 import { RecordSuggestions } from "./record-suggestions";
 import type { ScanMode } from "./modes";
 
+/** The sentence for a name that is no producer's, by what it is. */
+const MAKER = { grape: "makerGrape", place: "makerPlace", type: "makerType" } as const;
+
 /**
  * Which wine the bottles are of: one of the person's (or the catalogue's) wines, a new one from the fields, or not
  * chosen yet (several candidates and none picked: never guessed for them, two cuvées of a producer look alike).
@@ -185,6 +188,8 @@ export function ScanReview({
   });
   // The country or region that follows from an appellation on the label: worked out, and marked so.
   const [derived] = useState(() => (facts ? suggestWine(facts).derived : []));
+  // The producer starts empty although a name was read: what that is instead is said above the fields.
+  const [producerDoubt] = useState(() => (facts ? suggestWine(facts).producerDoubt : null));
   // What the person has in the new-wine fields: kept while another wine is tried, so nothing typed is lost.
   const [fields, setFields] = useState<WineFieldsValue>(read);
   // What the fields were started from (the label's reading, or a record): a field still as started says so.
@@ -571,6 +576,11 @@ export function ScanReview({
                           type: tTypes(hint.type),
                         })
                       : t("typeUnclear")}
+                  </p>
+                )}
+                {producerDoubt && !fields.producer.trim() && (
+                  <p className="text-small text-ink" data-testid="scan-producer-note">
+                    {tAdd(`fieldCheck.${MAKER[producerDoubt.what]}`, { name: producerDoubt.value })}
                   </p>
                 )}
                 <WineFields
