@@ -655,6 +655,12 @@ export function createInsightsService(deps: InsightsDeps) {
       const language = foreign && (upgrade === "fill" || !mayTurn) ? written : mine;
       const wine = { year: detail.year, countryCode: detail.wine.countryCode };
       /**
+       * Read again right before a save that takes the other language's text away: an answer takes a minute, and somebody
+       * who joined meanwhile may be reading it. Then it stays, and only this answer has the new one (`unkept`).
+       */
+      const mayReplace = async () => !foreign || language === written || (await alone());
+      let unkept: VintageInsightView["insight"] = null;
+      /**
        * Keeps the shared profile for this household, if there is a good one. `eligible`: whether this vintage's
        * profile can be shared at all; null when that could not be read just now.
        */
@@ -666,6 +672,8 @@ export function createInsightsService(deps: InsightsDeps) {
         const profile = shared?.profile ? reusableInsight(shared.profile.output, wine) : null;
         if (!shared?.profile || !profile)
           return { taken: false, eligible: shared?.eligible === true };
+        // not kept: the page shows the shared one all the same (`inTheirLanguage`)
+        if (!(await mayReplace())) return { taken: true, eligible: true };
         const saved = await deps.repo.saveInsight(id, vintageId, {
           output:
             stored && upgrade === "fill"
@@ -735,7 +743,8 @@ export function createInsightsService(deps: InsightsDeps) {
         { wait: !automatic, ...(deadline !== undefined ? { deadline } : {}) },
       );
       // read again: the profile may have filled in the wine's region or country, which a value lookup asks with
-      return view(id, currency, vintageId, await deps.vintage(vintageId));
+      const after = await view(id, currency, vintageId, await deps.vintage(vintageId));
+      return unkept ? { ...after, insight: unkept } : after;
 
       async function research(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
@@ -822,13 +831,17 @@ export function createInsightsService(deps: InsightsDeps) {
         const generatedAt = new Date().toISOString();
         // Paid for; kept only for the household it was asked for, while the person is still in it.
         await stillThere();
-        const saved = await deps.repo.saveInsight(id, vintageId, {
-          output,
-          model: result.usage.model,
-          generatedAt,
-          ...(shareable ? { cacheResult: "miss" as const } : {}),
-        });
-        if (!saved) throw new DomainError("INTERNAL", NOT_READY);
+        if (await mayReplace()) {
+          const saved = await deps.repo.saveInsight(id, vintageId, {
+            output,
+            model: result.usage.model,
+            generatedAt,
+            ...(shareable ? { cacheResult: "miss" as const } : {}),
+          });
+          if (!saved) throw new DomainError("INTERNAL", NOT_READY);
+        } else {
+          unkept = { output, model: result.usage.model, generatedAt, language, rewriteIn: null };
+        }
 
         // Offer it to every household when it is this exact wine, researched and sure, and agrees with the wine.
         // The fresh profile itself is offered (never one merged with this household's older text or value).

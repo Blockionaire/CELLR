@@ -26,6 +26,7 @@ import {
   type ValuationSource,
   type VintageInsightView,
   type WineSummary,
+  type WriteProfile,
 } from "@cellr/domain";
 import {
   useGenerateInsight,
@@ -81,7 +82,8 @@ export function AboutSection({
   const busy = generate.isPending || automatic === true;
   const [failure, setFailure] = useState<string | null>(null);
   // the person has not allowed the AI for wine information: asked here, and the profile is asked again once allowed
-  const [needsConsent, setNeedsConsent] = useState(false);
+  // (what was asked for, so that the same is asked then)
+  const [needsConsent, setNeedsConsent] = useState<WriteProfile | null>(null);
 
   const view: VintageInsightView | undefined = data;
   const out = view?.insight?.output ?? null;
@@ -93,14 +95,14 @@ export function AboutSection({
   const serverWriting = useServerWriting(vintageId, out !== null);
 
   // The consent card stays while the profile is asked again after "Allow" (it says the choice is saved), and after
-  // "Not now" (it offers to allow it); it goes once the profile came.
-  async function ask() {
+  // "Not now" (it offers to allow it); it goes once the profile came. Only the rewrite button names a language.
+  async function ask(write: WriteProfile = {}) {
     setFailure(null);
     try {
-      await generate.mutateAsync(rewriteIn ? { rewriteIn } : undefined);
-      setNeedsConsent(false);
+      await generate.mutateAsync(write);
+      setNeedsConsent(null);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") setNeedsConsent(true);
+      if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") setNeedsConsent(write);
       else setFailure(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
     }
   }
@@ -122,7 +124,12 @@ export function AboutSection({
                     {t("writtenIn", { language: t(`languages.${foreign}`) })}
                   </p>
                   {rewriteIn && (
-                    <Button size="sm" variant="secondary" loading={busy} onClick={ask}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={busy}
+                      onClick={() => ask({ rewriteIn })}
+                    >
                       {t("rewriteIn", { language: t(`languages.${rewriteIn}`) })}
                     </Button>
                   )}
@@ -131,7 +138,7 @@ export function AboutSection({
               {action && (
                 <div className="flex flex-col items-start gap-2 rounded-[16px] bg-raised p-3">
                   <p className="text-small text-ink-2">{t(`${action}Hint`)}</p>
-                  <Button size="sm" variant="secondary" loading={busy} onClick={ask}>
+                  <Button size="sm" variant="secondary" loading={busy} onClick={() => ask()}>
                     {t(action)}
                   </Button>
                 </div>
@@ -166,7 +173,7 @@ export function AboutSection({
           ) : (
             <div className="flex flex-col items-start gap-3">
               <p className="text-body text-ink-2">{t("intro")}</p>
-              <Button variant="secondary" loading={busy} onClick={ask}>
+              <Button variant="secondary" loading={busy} onClick={() => ask()}>
                 {busy ? t("thinking") : t("ask")}
               </Button>
             </div>
@@ -180,7 +187,7 @@ export function AboutSection({
             <WineConsentCard
               refused
               onAnswer={(given) => {
-                if (given) void ask();
+                if (given) void ask(needsConsent);
               }}
             />
           )}

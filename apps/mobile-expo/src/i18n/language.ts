@@ -95,6 +95,16 @@ export function createLanguage(file: TextFile, device: () => Locale, began: Text
   } catch {
     // a file that cannot be read: the account's answer decides again
   }
+  // A record without the marker is from the app version before the marker. Written now: while no language changes, nothing
+  // else would, and a record lost later on would then pass for the first start after the update.
+  if (kept && first) {
+    first = false;
+    try {
+      began.write("");
+    } catch {
+      // the next start tries again
+    }
+  }
 
   const keep = (next: KeptLanguage) => {
     const accountChanged =

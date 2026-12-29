@@ -85,7 +85,7 @@ export function WineProfile({
                   busy={ask.busy}
                   kind="secondary"
                   label={t("rewriteIn", { language: t(`languages.${rewriteIn}`) })}
-                  onPress={ask.ask}
+                  onPress={() => ask.rewrite(rewriteIn)}
                 />
               ) : null}
             </View>

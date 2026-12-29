@@ -78,7 +78,7 @@ function cellar({
 }: {
   stored: InsightOutput | null;
   shared?: Partial<Record<Locale, InsightOutput>>;
-  alone?: boolean | "unknown";
+  alone?: boolean | "unknown" | (() => boolean);
 }) {
   const at = "2026-12-01T10:00:00.000Z";
   let row: InsightRow | null = stored
@@ -131,7 +131,7 @@ function cellar({
       locale: async () => locale,
       alone: async () => {
         if (alone === "unknown") throw new Error("database unavailable");
-        return alone;
+        return typeof alone === "function" ? alone() : alone;
       },
       llm,
       spendClaims: memorySpendClaims().claims,
@@ -212,6 +212,34 @@ describe("a stored profile in another language than the person's", () => {
       expect(w.stored()).toEqual(profile("nl"));
     },
   );
+
+  it("somebody joined while it was written: the household's text stays, and the reader gets the new one", async () => {
+    let asked = 0;
+    // alone when the page is opened for it, and no longer when the answer is there
+    const w = cellar({ stored: profile("nl"), alone: () => (asked += 1) === 1 });
+    const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(w.calls).toHaveLength(1);
+    expect(insight).toMatchObject({
+      language: "en",
+      rewriteIn: null,
+      output: { summary: WORDS.en.summary },
+    });
+    expect(w.saves).toEqual([]);
+    expect(w.stored()).toEqual(profile("nl"));
+  });
+
+  it("and so with a shared one that came meanwhile: shown, not stored", async () => {
+    let asked = 0;
+    const w = cellar({
+      stored: profile("nl"),
+      shared: { en: profile("en") },
+      alone: () => (asked += 1) === 1,
+    });
+    const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(insight).toMatchObject({ language: "en", output: { summary: WORDS.en.summary } });
+    expect(w.calls).toHaveLength(0);
+    expect(w.saves).toEqual([]);
+  });
 
   it("an older profile is filled in in the language it is in, never two in one text", async () => {
     const w = cellar({ stored: profile("nl", { version: 1, flavors: [] }) });

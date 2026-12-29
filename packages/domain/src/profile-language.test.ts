@@ -42,7 +42,39 @@ describe("the language a profile is written in", () => {
     ).toBe("nl");
   });
 
+  it("a short Dutch one with the words it shares with English", () => {
+    expect(
+      languageOfProfile(
+        profile(
+          "Soepele rode wijn uit de Languedoc, met rijp fruit door de warme zomer.",
+          "Kersen, pruimen of bramen, en een zachte afdronk.",
+          "Drink hem nu of bewaar hem nog een jaar of drie.",
+        ),
+      ),
+    ).toBe("nl");
+    // few words, of which most are "of", "drink" and "door"
+    expect(
+      languageOfText(
+        "Drink nu of later, bij lam of wild. Zacht door rijping op hout, met wat kruiden, nog jong.",
+      ),
+    ).toBe("nl");
+  });
+
+  it("a short English one, also with a word that is Dutch as well, or a French place in it", () => {
+    expect(
+      languageOfProfile(
+        profile(
+          "A supple red of the Languedoc that met with praise, from the lieu-dit Les Fictions.",
+          "Cherry, plum or blackberry, with a soft finish.",
+          "Drink now, or keep it for a year or three.",
+        ),
+      ),
+    ).toBe("en");
+  });
+
   it.each([
+    ["a place, not a sentence", "Lieu-dit Le Clos, lieu-dit La Porte, lieu-dit Les Fictions"],
+    ["words of both languages only", "Drink of drink. Door of door, of drink."],
     ["names only", "Château de la Fiction, Pauillac, Bordeaux, Cabernet Sauvignon, Merlot"],
     ["nothing", ""],
     ["one word that could be either", "Drink now."],

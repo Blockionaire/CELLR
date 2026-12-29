@@ -38,6 +38,7 @@ import {
   markOf,
   offersAgain,
   settledAsk,
+  type AskFor,
   type AskKind,
 } from "./insight-ask";
 import { askKey, createInsightAsks } from "./insight-asks";
@@ -206,24 +207,27 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
       leave,
       state: () => asks.state(name),
       dismiss: () => asks.dismiss(name),
-      ask: () =>
-        asks.ask(name, (links) =>
-          createInsightAsk({
-            links,
-            kind: id.kind,
-            api,
-            gate,
-            userId: id.userId,
-            vintageId: id.vintageId,
-            stillHere: () => {
-              const now = scopeOf(currentUser(), queryClient);
-              return now.userId === id.userId && now.householdId === id.householdId;
-            },
-            shown: () => queryClient.getQueryData(own),
-            keep: (view) => queryClient.setQueryData(own, view),
-            refresh: createCellarWrites({ api, queryClient, userId: id.userId }).refresh,
-            sleep,
-          }),
+      ask: (what?: AskFor) =>
+        asks.ask(
+          name,
+          (links) =>
+            createInsightAsk({
+              links,
+              kind: id.kind,
+              api,
+              gate,
+              userId: id.userId,
+              vintageId: id.vintageId,
+              stillHere: () => {
+                const now = scopeOf(currentUser(), queryClient);
+                return now.userId === id.userId && now.householdId === id.householdId;
+              },
+              shown: () => queryClient.getQueryData(own),
+              keep: (view) => queryClient.setQueryData(own, view),
+              refresh: createCellarWrites({ api, queryClient, userId: id.userId }).refresh,
+              sleep,
+            }),
+          what,
         ),
     };
   };
@@ -284,16 +288,27 @@ describe("asking the AI about a wine", () => {
     },
   );
 
-  it("a profile in another language is asked for in the person's; every other ask names no language", async () => {
+  it("only the rewrite button names a language, not another tap on a page that offers it", async () => {
     const s = await stack("profile");
-    await s.ask.ask();
-    expect(s.posts().at(-1)!.body).toEqual({});
-
     s.queryClient.setQueryData<VintageInsightView>(s.key, (view) => ({
       ...view!,
       insight: { ...PROFILE.insight!, language: "nl", rewriteIn: "en" },
     }));
     await s.ask.ask();
+    expect(s.posts().at(-1)!.body).toEqual({});
+    await s.ask.ask({ rewriteIn: "en" });
+    expect(s.posts().at(-1)!.body).toEqual({ rewriteIn: "en" });
+    // the next plain tap is a plain one again
+    await s.ask.ask();
+    expect(s.posts().at(-1)!.body).toEqual({});
+  });
+
+  it("trying again, also after the consent was given, asks what the tap before asked", async () => {
+    const s = await stack("profile", { consent: "none" });
+    expect(await s.ask.ask({ rewriteIn: "en" })).toEqual({ step: "consent" });
+    expect(s.posts()).toEqual([]);
+    s.server.setConsent(ANN, CURRENT);
+    await s.ask.ask("again");
     expect(s.posts().at(-1)!.body).toEqual({ rewriteIn: "en" });
   });
 

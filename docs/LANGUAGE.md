@@ -59,7 +59,8 @@ language than the person's (`server/insights/service.ts`):
    and it replaces the text. It never happens by itself, for one wine or for many.
 
 With more people in the household there is no button: it would take the text away from whoever reads the other language,
-and they would then pay to have it back. A place per language for a household's own profiles needs a database step.
+and they would then pay to have it back. That is checked again right before the text is replaced: when somebody joined
+while it was being written, the stored text stays, and only the answer to that tap shows the new one. A place per language for a household's own profiles needs a database step.
 
 An older profile that is only filled in stays in the language it is in, so one text is never in two.
 

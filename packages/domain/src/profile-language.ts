@@ -7,13 +7,15 @@ import { LOCALES, type Locale } from "./languages";
  * profiles too, also when the model once answered in another language than it was asked for.
  *
  * Only words that are common in one language and are no word in any other here, nor in the French, Italian, Spanish or
- * German names a profile is full of ("de", "en", "is", "in", "die", "on" and "van" are not in it for that reason).
+ * German names a profile is full of. Left out for that reason: "de", "en", "is", "in", "die", "on", "van"; "of", "drink"
+ * and "door", which are words of both English and Dutch; "dit" ("lieu-dit"). One exception: "met" is an English word too,
+ * but a rare one in a profile, and in Dutch often the only small word of a short sentence.
  */
 const SMALL_WORDS: Record<Locale, readonly string[]> = {
-  en: "the and with of this from its that are it by for has which often well when than drink now".split(
+  en: "the and with this from its that are it by for has which often well when than now into these while".split(
     " ",
   ),
-  nl: "het een met dit uit zijn voor deze maar ook bij niet wordt heeft naar aan door vaak jaar goed nu".split(
+  nl: "het een met uit zijn voor deze dat maar ook bij niet nog geen wordt heeft naar aan vanaf vaak jaar goed wijn".split(
     " ",
   ),
 };

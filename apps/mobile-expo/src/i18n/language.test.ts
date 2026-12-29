@@ -169,6 +169,23 @@ describe("the app and the account speak one language", () => {
     },
   );
 
+  it("a record from the version before the marker gets it at the start, though no language changes", async () => {
+    const server = accounts({ a: { locale: "nl" } });
+    const before = launch(server);
+    before.signIn("a");
+    await before.ask("a");
+    before.began.remove(); // that version never wrote it
+    const updated = launch(server, before.file, "en", before.began);
+    expect(updated.began.read()).not.toBeNull();
+    // the record is lost later on: the account's language wins, not the phone's
+    updated.file.remove();
+    const later = launch(server, updated.file, "en", updated.began);
+    later.restore("a");
+    await later.ask("a");
+    expect(later.shown()).toBe("nl");
+    expect(later.patch).not.toHaveBeenCalled();
+  });
+
   it("when it cannot be told whether one was kept before, the account's wins too", async () => {
     const began = {
       ...fakeTextFile(),
