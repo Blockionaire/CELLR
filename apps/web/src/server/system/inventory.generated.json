@@ -1201,6 +1201,7 @@
     { "from": "server/catalog/", "to": "server/db/" },
     { "from": "server/cellar/", "to": "server/db/" },
     { "from": "server/cellar/", "to": "server/log.ts" },
+    { "from": "server/cellar/", "to": "server/privileged/" },
     { "from": "server/context.ts", "to": "server/db/" },
     { "from": "server/db/", "to": "lib/session-cookies.ts" },
     { "from": "server/db/", "to": "server/env.ts" },
