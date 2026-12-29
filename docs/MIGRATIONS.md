@@ -2540,14 +2540,17 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
 
-## 2t. Release 0099 (a small version of the library's bottle pictures): after 0098, in any order with the app
+## 2t. Release 0099 (a small version of the library's bottle pictures): after 0098, in any order with the server; the app build last
 
 **Not applied.** It waits for the owner's go and for both reviewers, and for 0094–0098, which go before it: `db push` refuses
-a version older than the newest applied one. The sections 2o–2s are left free for those.
+a version older than the newest applied one. The sections 2o–2s are left free for those. **Its pull request (#482) is merged
+only after 0094–0098 are applied** on staging and production: a checkout of `main` that has this file would list it in their
+dry runs too, and each of those must name exactly one file.
 
 **What it does.** `20270118000099_bottle_art_small.sql` only adds: one empty column (`wine_bottle_art.small_path`, with a
-check that it lies in its own wine's folder, and a unique index), and the file type WebP in the private bucket
-`bottle-art`. Two functions are replaced so that the second file follows the first: `private.may_read_bottle_art` (whoever
+unique index), and the file type WebP in the private bucket `bottle-art`. Two checks keep a file one picture's: a small
+version is called `<wine id>/<picture id>-small.webp` and nothing else, and no picture itself may end in `-small.webp`.
+The second one looks at the pictures that are there: the server has only ever written `.png` and `.jpg`. Two functions are replaced so that the second file follows the first: `private.may_read_bottle_art` (whoever
 may read the picture now may read its small version, nobody else) and `private.queue_bottle_art_file` (a deleted picture
 puts both files on the list the server clears). No row, file, policy or size limit changes.
 
@@ -2557,7 +2560,18 @@ missing. The server from before ignores what 0099 adds.
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
 target `pnpm exec supabase migration list --linked` shows 0098 as the last version applied remotely. **Anything else:
-stop**, and compare with §5. Push from a checkout of exactly the approved head, with its checks green.
+stop**, and compare with §5. Push from a checkout of exactly the approved head, with its checks green. Then, read-only, on
+each target:
+
+```sql
+select count(*) as already_there from information_schema.columns
+ where table_schema = 'public' and table_name = 'wine_bottle_art' and column_name = 'small_path'; -- 0
+select count(*) as in_the_way from public.wine_bottle_art where path like '%-small.webp';         -- 0
+select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'bottle-art';
+-- f, a limit (write it down), and exactly {image/png,image/jpeg}: 0099 replaces this list, so another type would be lost
+```
+
+**Anything else: stop.**
 
 **Step A. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
 (exactly `20270118000099_bottle_art_small.sql`), `db push --linked --skip-vault`, then `migration list` again and
@@ -2571,12 +2585,34 @@ select has_column_privilege('authenticated', 'public.wine_bottle_art', 'small_pa
 
 select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'bottle-art';
 -- f, the limit of before, {image/png,image/jpeg,image/webp}
+
+select conname, convalidated, pg_get_constraintdef(oid) from pg_constraint
+ where conrelid = 'public.wine_bottle_art'::regclass
+   and conname in ('wine_bottle_art_check', 'wine_bottle_art_small_check', 'wine_bottle_art_original_check') order by 1;
+-- three rows, each t: path in its wine's folder (as before); path not ending in -small.webp;
+-- small_path = wine_id || '/' || id || '-small.webp'
+
+select i.indisunique, i.indisvalid, pg_get_indexdef(i.indexrelid) from pg_index i
+ where i.indexrelid = 'public.wine_bottle_art_small_path_key'::regclass; -- t, t, on (small_path)
+
+select p.proname, p.prosecdef, p.proconfig, md5(replace(p.prosrc, chr(13), '')) from pg_proc p
+ where p.oid in ('private.may_read_bottle_art(text)'::regprocedure, 'private.queue_bottle_art_file()'::regprocedure) order by 1;
+-- may_read_bottle_art,   t, {search_path=""}, 2027f73f934bec7ee8180b2847da4a41
+-- queue_bottle_art_file, t, {search_path=""}, a8557bf343ab36d4260333494b86f923
+
+select tgenabled, pg_get_triggerdef(oid) from pg_trigger
+ where tgrelid = 'public.wine_bottle_art'::regclass and tgname = 'wine_bottle_art_file_gone';
+-- O, AFTER DELETE ... FOR EACH ROW EXECUTE FUNCTION private.queue_bottle_art_file()
 ```
 
-**Step B. Make the small versions of the pictures that are there,** once the server of this release is live: on
+**Step B. Make the small versions of the pictures that are there,** once the server of this release is live. **On staging
+first, once:** press the button on a deployment that runs on staging, and see that it says at least one was made (upload a
+picture there first when there is none). CI proves that sharp's Linux binary is among the files of the two functions and
+starts (`apps/web/scripts/sharp-trace-check.mjs`), not that it does on Vercel itself. Then on production: on
 `/admin/bottle-photos`, "Small versions", press the button until it says that was the end of the list. It takes at most 20
 at a time, changes no picture, and can be pressed again at any moment. A picture that could not be made is counted and is
-shown as it is.
+shown as it is. A file that was stored just before the function was stopped is written over by the next press; only when
+its picture is removed before that, the small file stays behind: private, under 150 kB, and shown nowhere.
 
 **Step C. Only then the first app build that asks for small versions.** A phone that was answered with the original keeps it.
 
@@ -2584,7 +2620,8 @@ shown as it is.
 cleared with their picture, and harm nothing. Removing the column is a later forward migration.
 
 **If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0099 is applied. With
-`canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment.
+`canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment. With `violates check
+constraint "wine_bottle_art_original_check"` a picture has a name the server never gave: stop, and look at that row.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

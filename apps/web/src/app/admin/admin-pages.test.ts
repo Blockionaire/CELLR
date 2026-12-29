@@ -205,7 +205,7 @@ describe("the admin boundary", () => {
     expect(routes.length).toBe(7);
     for (const r of routes)
       expect(readFileSync(r, "utf8"), r).toMatch(
-        /const session = await getAdminSession\(\);[\s\S]*?if \(!session(?: \|\| [^)]*)?\) return new Response\(null, \{ status: 404 \}\);/,
+        /const session = await getAdminSession\(\);[\s\S]*?if \(!session \|\| [^)]*\) return new Response\(null, \{ status: 404 \}\);/,
       );
   });
 });

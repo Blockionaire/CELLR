@@ -318,19 +318,23 @@ export async function addBottleArt(
 }
 
 /**
- * Stores a picture's small version and records it, once: false when it could not be, or when there is one already (the
- * file is then removed again). It never throws, and leaves the picture itself as it is.
+ * Stores a picture's small version and records it, once: "failed" when it could not be, "not-needed" when another admin
+ * was first or the picture is gone by now. It never throws, and leaves the picture itself as it is.
+ *
+ * The file has one name, after the picture's id (the database allows no other): one that was stored and never recorded
+ * is written over by the next try, and two admins at once write the same file. So it is only removed when its picture
+ * is gone, never because recording it failed: then it may be in use.
  */
 async function keepSmallArt(
   db: NonNullable<ReturnType<typeof createServiceClient>>,
   art: { id: string; wineId: string },
   bytes: Uint8Array,
-): Promise<boolean> {
-  const path = `${art.wineId}/${randomUUID()}-small.webp`;
+): Promise<"kept" | "not-needed" | "failed"> {
+  const path = `${art.wineId}/${art.id}-small.webp`;
   try {
     const { error } = await db.storage
       .from(ART)
-      .upload(path, bytes, { contentType: "image/webp", upsert: false });
+      .upload(path, bytes, { contentType: "image/webp", upsert: true });
     if (error) throw new Error(`small bottle art upload failed: ${error.message}`);
     const { data, error: refused } = await db
       .from("wine_bottle_art")
@@ -338,13 +342,20 @@ async function keepSmallArt(
       .eq("id", art.id)
       .is("small_path", null)
       .select("id");
-    if (!refused && data.length > 0) return true;
-    await db.storage.from(ART).remove([path]);
     if (refused) throw refused;
+    if (data.length > 0) return "kept";
+    const { data: there, error: unread } = await db
+      .from("wine_bottle_art")
+      .select("id")
+      .eq("id", art.id)
+      .maybeSingle();
+    if (unread) throw unread;
+    if (!there) await db.storage.from(ART).remove([path]);
+    return "not-needed";
   } catch (error) {
     logError("bottle_art_small_not_kept", error);
+    return "failed";
   }
-  return false;
 }
 
 export interface SmallArtRun {
@@ -358,7 +369,8 @@ export interface SmallArtRun {
 
 /**
  * Makes the small version of pictures that have none, a few at a time and one after another, until `deadline`. It only
- * adds files. One that cannot be made is counted and passed by: `next` goes on after it.
+ * adds files. One that cannot be made is counted and passed by: `next` goes on after it. One that another admin made in
+ * the meantime counts for neither.
  */
 export async function makeMissingSmallArt(
   session: AdminSession,
@@ -384,10 +396,11 @@ export async function makeMissingSmallArt(
     if (Date.now() >= deadline) break;
     const file = await db.storage.from(ART).download(art.path);
     const small = file.data ? await make(new Uint8Array(await file.data.arrayBuffer())) : null;
-    const kept =
-      small !== null && (await keepSmallArt(db, { id: art.id, wineId: art.wine_id }, small));
-    if (kept) run.made += 1;
-    else run.failed += 1;
+    const kept = small
+      ? await keepSmallArt(db, { id: art.id, wineId: art.wine_id }, small)
+      : "failed";
+    if (kept === "kept") run.made += 1;
+    if (kept === "failed") run.failed += 1;
     run.left -= 1;
     run.next = art.id;
   }

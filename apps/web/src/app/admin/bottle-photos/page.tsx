@@ -303,12 +303,12 @@ function SmallPictures({
         </Notice>
       )}
       <form
-        action="/admin/bottle-photos/small-pictures"
+        action={`/admin/bottle-photos/small-pictures${
+          after ? `?after=${encodeURIComponent(after)}` : ""
+        }`}
         method="post"
-        encType="multipart/form-data"
         className="mt-3"
       >
-        <input type="hidden" name="after" value={after ?? ""} />
         <button className={quiet}>
           {after ? "Go on with the next ones" : "Make missing ones"}
         </button>

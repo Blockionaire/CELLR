@@ -40,6 +40,7 @@ export default async function ScanPage({ searchParams }: Props) {
   return (
     <ClientMessages
       namespaces={[
+        "addBottle",
         "bulkProfiles",
         "prices",
         "profile.catalog",

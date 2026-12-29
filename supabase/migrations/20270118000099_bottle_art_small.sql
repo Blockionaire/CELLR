@@ -11,9 +11,13 @@
 set local lock_timeout = '5s';
 
 alter table public.wine_bottle_art add column small_path text;
--- in its own wine's folder, like the picture itself, and a file of its own
+-- One name only: in its own wine's folder, after the picture's own id. So no row can name another picture's file.
 alter table public.wine_bottle_art add constraint wine_bottle_art_small_check
-  check (small_path like wine_id::text || '/%' and small_path <> path);
+  check (small_path = wine_id::text || '/' || id::text || '-small.webp');
+-- ...and no picture itself can have such a name: the server only ever wrote <wine id>/<random id>.png or .jpg. Together
+-- they make sure that a file is one picture's, as itself or as its small version, never both.
+alter table public.wine_bottle_art add constraint wine_bottle_art_original_check
+  check (path not like '%-small.webp');
 create unique index wine_bottle_art_small_path_key on public.wine_bottle_art (small_path);
 -- a signed-in person reads it like the other columns the server serves the file by; row security is unchanged
 grant select (small_path) on public.wine_bottle_art to authenticated;
