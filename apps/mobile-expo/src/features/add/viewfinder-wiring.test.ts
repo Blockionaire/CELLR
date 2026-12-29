@@ -19,13 +19,13 @@ describe("a batch the phone keeps", () => {
     expect(read("..", "..", "app", "_layout.tsx")).toContain("<KeptQuestion />");
     expect(question).toContain("aSheetIsOpen() || Keyboard.isVisible()");
     // the scanner is a sheet itself: only once this one has gone
-    expect(question).toMatch(/onGone=\{[^]*?router\.push\("\/scan-batch"\)/);
+    expect(question).toMatch(/onGone=\{[^]*?router\.push\(ofScan \? "\/scan" : "\/scan-batch"\)/);
     expect(read("..", "..", "app", "scan-batch.tsx")).not.toContain("useLocalSearchParams");
     expect(screen).toContain("if (runtime.batchStart.mayOpen(userId, kept.answer))");
   });
 
   it("that is gone is said until OK is tapped: a swipe or the cross is not reading it", () => {
-    expect(read("kept-batch.tsx")).toMatch(/dismiss\(\) \{[^}]*batch\.told\(\)/);
+    expect(read("kept-batch.tsx")).toMatch(/dismiss\(\) \{[^}]*source\.told\(\)/);
     const question = read("kept-question.tsx");
     expect(question).toContain("onPress={read}");
     expect(question).toContain("onClose={close}");
@@ -35,6 +35,24 @@ describe("a batch the phone keeps", () => {
   it("that is gone is said in the single scanner too", () => {
     expect(screen).toContain('{!bulk && found?.status === "gone" ? keptCard : null}');
     expect(screen).toContain("keptCard ? (\n      keptCard\n");
+  });
+
+  it("and one scan: offered after the batch, never under its sheet, and opened by a tap alone", () => {
+    const question = read("kept-question.tsx");
+    expect(question).toContain("asked === null ? onDone?.() : undefined");
+    expect(question).toContain('{batchDone ? <Question scope={scope} what="scan" /> : null}');
+    expect(screen).toContain("const keptScan = useKept(runtime.scan,");
+    expect(screen).toContain("if (runtime.scanStart.mayOpen(userId, keptScan.answer))");
+    // before the camera runs, a kept one is looked for: a new photo would take its place
+    expect(screen).toMatch(/!bulk \? \(\s*keptScan\.answer === null \? \(\s*<Loading/);
+    // what is chosen is the scan's own, so that it is kept with it
+    expect(screen).toContain("const { place } = draft;");
+    expect(screen).toContain("onPlace={flow.setPlace}");
+    expect(screen).toContain("flow.setBottles({ quantity, priceCents, purchasedAt });");
+    // both wait for a look at the household: the kept scan of one that was left goes with it
+    expect(read("..", "account", "household-screen.tsx").split("scan.householdGone(")).toHaveLength(
+      3,
+    );
   });
 
   it("or cannot keep has a line of its own, on both screens, whatever else is said there", () => {

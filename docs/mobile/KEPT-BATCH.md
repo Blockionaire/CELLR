@@ -180,6 +180,34 @@ it and nothing is done to it: "not known yet" and "none" are different answers i
 
 When the Keychain or the disk does not answer, nothing is known, and nothing is deleted.
 
+## One scan
+
+A single scan that is not saved yet is kept the same way, by the same code: to the store it is a batch of one photo
+(`scan/kept-scan.ts`), in a folder of its own (`SingleScan`) and with a Keychain item of its own. So it can be there beside
+a batch. What is stored, how it is protected, the 7 and 14 days, the note, a newer version's and every wipe are as above.
+The differences:
+
+- **At the next start** the app asks "You were adding a bottle", after the question about a batch, if there is one: one
+  question at a time. The single scanner asks it too, where the viewfinder would be. Going on puts the photo, the reading,
+  the corrections, the number, price, date and place, and the key back on the review.
+- **No second reading by itself.** A photo that was not sent yet waits for a tap. One that was being read is a lost answer,
+  and here the server cannot be asked for it: a single scan is in none of its batches (register risk `R-NAT-6`). So the app
+  says that it was closed before the label was read, and reads again only after the person confirmed that it can count twice.
+  **Fill in the wine myself** costs nothing.
+- **No second bottle.** A save that was tried is asked about by its key (`POST /bottles/lookup`) as soon as the scan is
+  opened. Went it through, the screen says that it was added. Is there no answer, it is asked again before the next try sends
+  anything; and that try has the same key. Were the bottles removed since, that is said, and nothing is added.
+- **It goes** when it is saved, put on the wishlist, or thrown away; closing the scanner throws it away as it always did,
+  unless a save may have gone through or the wine was filled in by hand.
+- **Another household is active:** nothing is said of it there. It waits, and is offered again in its own household. A new
+  scan in the other one takes its place. Leaving or deleting its household in the app deletes it, without a warning of its
+  own: it is one bottle that was not in the cellar.
+- **It is never in the way.** Without room on the phone, or with a newer version's scan there, the new scan works and is
+  only not kept; no line says so.
+- Its working files stay in the temporary folder while it is open, as the photo is on the screen.
+
+`scan/kept-scan.test.ts` closes the app at every single change on the phone.
+
 ## Versions of the app
 
 There is one version number, in the Keychain item and in every record.

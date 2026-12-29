@@ -54,7 +54,7 @@
     "tapHint": "Tap a bottle to move it or to see the wine.",
     "empty": "Nothing in it yet. A bottle you place here shows on its spot.",
     "goneTitle": "This place is no longer there",
-    "goneBody": "It may have been deleted, here or on the web."
+    "goneBody": "It may have been deleted, here or on the web, or it belongs to another household than the one you have open."
   },
   "new": {
     "title": "New place",

@@ -45,7 +45,8 @@ import type { ScanStore } from "./scan/store";
  *     next person is shown them too;
  * 14. the look-ups of missing prices, going on or stopped, and which wines nothing was found for: in memory and their
  *     file (features/insights/price-rounds.ts);
- * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts).
+ * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts), and
+ *     the one scan that was not saved, the same way (scan/kept-scan.ts).
  * 16. that whoever was in onboarding has a list to bring over, in memory (features/onboarding/list-wish.ts).
  * 17. what counts towards asking for a rating: how often something went well, since when, and when something went wrong
  *     (features/review). The date of the last ask stays, and is all that stays: Apple counts its prompts for the phone,
@@ -82,6 +83,7 @@ export interface WipeParts {
   turnHint: Pick<Hint, "clear">;
   priceRounds: Pick<PriceRoundsStore, "clear">;
   keptBatch: Pick<BatchKeep, "clear">;
+  keptScan: Pick<BatchKeep, "clear">;
   listWish: Pick<ListWish, "clear">;
   review: Pick<ReviewPrompt, "forget">;
 }
@@ -105,6 +107,7 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.turnHint.clear(),
     () => parts.priceRounds.clear(),
     () => parts.keptBatch.clear(),
+    () => parts.keptScan.clear(),
     () => parts.listWish.clear(),
     () => parts.review.forget(),
   ];

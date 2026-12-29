@@ -163,6 +163,7 @@ function Details({
         member.isYou
           ? async () => {
               await batch?.gone();
+              await scope.runtime.scan.householdGone(detail.id);
               await settleActive({ api: scope.api, client: members.client, userId: scope.userId });
             }
           : undefined,
@@ -211,6 +212,7 @@ function Details({
         () => deleteHousehold(scope.api, detail.id),
         async () => {
           await batch.gone();
+          await scope.runtime.scan.householdGone(detail.id);
           await settleActive({ api: scope.api, client: removal.client, userId: scope.userId });
         },
       ),

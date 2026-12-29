@@ -33,7 +33,7 @@ import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
 import { keepAwake } from "./device/awake";
-import { batchFiles, showSmall } from "./device/batch-files";
+import { batchFiles, ONE_SCAN_FOLDER, showPicture } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
@@ -48,7 +48,7 @@ import { reviewDevice } from "./device/review-device";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { awakeWhileBusy } from "./scan/batch-awake";
-import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { createBatchKeep, keptBatchKey, keptScanKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
 import { createBatchStart, type BatchStart } from "./scan/batch-start";
 import {
@@ -58,6 +58,7 @@ import {
   type AiConsentGate,
 } from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
+import { createKeptScans, oneScanKeep } from "./scan/kept-scan";
 import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
@@ -83,6 +84,8 @@ export interface Runtime {
   batch: BatchFlow;
   /** What was asked about a kept batch since the app started. */
   batchStart: BatchStart;
+  /** And about the one scan that was not saved (scan/kept-scan.ts). */
+  scanStart: BatchStart;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
   /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
@@ -155,6 +158,14 @@ export function createRuntime(config: AppConfig): Runtime {
     files: batchFiles(config.environment),
     cipher: copyCipher,
   });
+  const keptScan = oneScanKeep(
+    createBatchKeep({
+      storage: keychainStorage,
+      key: keptScanKey(config.environment),
+      files: batchFiles(config.environment, ONE_SCAN_FOLDER),
+      cipher: copyCipher,
+    }),
+  );
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
   const swipeHint = createHint(swipeHintMarkerFile);
   const turnHint = createHint(turnHintMarkerFile);
@@ -183,6 +194,7 @@ export function createRuntime(config: AppConfig): Runtime {
       turnHint,
       priceRounds,
       keptBatch,
+      keptScan,
       listWish,
       review,
     }),
@@ -242,7 +254,23 @@ export function createRuntime(config: AppConfig): Runtime {
   const currentHousehold = () => scopeOf(session.getSnapshot().userId, queryClient).householdId;
   // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
   const changed = (userId: string) => void refreshAfterChange(queryClient, userId);
+  // Who may go on with what this iPhone kept. A saved copy names a household, but not for sure.
+  const who = () => {
+    const userId = currentUser();
+    const id = currentHousehold();
+    if (userId === null) return null;
+    const unsure = connection.get().copy === "shown";
+    return { userId, household: id === undefined ? ("unknown" as const) : { id }, unsure };
+  };
+  const keptScans = createKeptScans({
+    keep: keptScan,
+    store: scans,
+    readFile: (uri) => photoFiles.read(uri),
+    show: showPicture(photoFiles),
+    who,
+  });
   const scan = createScanFlow({
+    kept: keptScans,
     api,
     store: scans,
     camera,
@@ -253,22 +281,17 @@ export function createRuntime(config: AppConfig): Runtime {
     consent: consentGate,
     changed,
   });
-  // The batch goes on after the app was closed (scan/batch-kept.ts). A saved copy names a household, but not for sure.
+  // The batch goes on after the app was closed (scan/batch-kept.ts).
   const kept = createKeptBatches({
     keep: keptBatch,
     store: batches,
     readFile: (uri) => photoFiles.read(uri),
     forgetFile: (uri) => photoFiles.forget([uri]),
-    show: showSmall(photoFiles),
-    who: () => {
-      const userId = currentUser();
-      const id = currentHousehold();
-      if (userId === null) return null;
-      const unsure = connection.get().copy === "shown";
-      return { userId, household: id === undefined ? "unknown" : { id }, unsure };
-    },
+    show: showPicture(photoFiles),
+    who,
   });
   const batchStart = createBatchStart();
+  const scanStart = createBatchStart();
   const batch = createBatchFlow({
     waits: batchStart.again,
     offline: connection.readOnly,
@@ -312,7 +335,10 @@ export function createRuntime(config: AppConfig): Runtime {
     dropPress: () => heldPress.drop(),
   });
   limitPictures();
-  watchPhone(connection, savedCopies, kept, batch, heldPress);
+  const everythingKept = {
+    written: async () => void (await Promise.all([kept.written(), keptScans.written()])),
+  };
+  watchPhone(connection, savedCopies, everythingKept, batch, heldPress);
   awakeWhileBusy(batches, keepAwake);
   // a batch that stopped without a connection goes on when there is one
   let mayWrite = !connection.readOnly();
@@ -339,7 +365,7 @@ export function createRuntime(config: AppConfig): Runtime {
   // The photo files a killed launch left behind go now, before the first screen, in the background: the list is
   // taken at once (nothing of this launch has a photo yet), what cannot go stays for the next start, and every file
   // a keeper names is left (scan/photo-files.ts; a registry user that keeps files across a restart calls `keep`
-  // above this line). The batch scan needs none of them: what it keeps is sealed, in a folder of its own.
+  // above this line). A batch and a scan that are kept need none of them: they are sealed, in folders of their own.
   void photoFiles.sweep();
   return {
     config,
@@ -353,6 +379,7 @@ export function createRuntime(config: AppConfig): Runtime {
     batches,
     batch,
     batchStart,
+    scanStart,
     unsureWithdrawals,
     consentGate,
     insightAsks,

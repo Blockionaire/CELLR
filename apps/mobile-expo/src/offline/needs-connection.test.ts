@@ -129,11 +129,13 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.kept.delete")',
     't("mobile.batch.kept.read")',
     't("mobile.batch.kept.startNew")',
+    't("mobile.add.kept.open")',
+    't("mobile.add.kept.delete")',
   ],
   "add/kept-question.tsx": [
     't("mobile.batch.kept.read")',
-    't("mobile.batch.kept.open")',
-    't("mobile.batch.kept.delete")',
+    't(ofScan ? "mobile.add.kept.open" : "mobile.batch.kept.open")',
+    't(ofScan ? "mobile.add.kept.delete" : "mobile.batch.kept.delete")',
     't("mobile.batch.kept.notNow")',
   ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
@@ -413,7 +415,9 @@ describe("a press on a page that waits in silence", () => {
 
   it("ends with the session and when the app leaves the front", () => {
     const runtime = read("runtime.ts");
-    expect(runtime).toContain("watchPhone(connection, savedCopies, kept, batch, heldPress);");
+    expect(runtime).toContain(
+      "watchPhone(connection, savedCopies, everythingKept, batch, heldPress);",
+    );
     expect(runtime).toContain("dropPress: () => heldPress.drop(),");
   });
 
@@ -553,7 +557,7 @@ describe("the shell", () => {
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
     expect(read("runtime.ts")).toContain(
-      "watchPhone(connection, savedCopies, kept, batch, heldPress)",
+      "watchPhone(connection, savedCopies, everythingKept, batch, heldPress)",
     );
   });
 });

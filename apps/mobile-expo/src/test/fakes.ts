@@ -124,7 +124,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs, copy: fakeCopyFiles(), batch: fakePhone() };
+  return { files, failing, fs, copy: fakeCopyFiles(), batch: fakePhone(), scan: fakePhone() };
 }
 
 /** A small text file of the app's own (device/price-rounds-file.ts), in memory. */
@@ -175,6 +175,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
+    keptScan: { clear: async () => undefined },
     listWish: new ListWish(),
     review,
   };

@@ -18,12 +18,20 @@ iPhone at hand.
 
 ## 2. Places
 
-| Do                                                               | Should happen                                                    |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Hold a bottle on the map, drag it, let go on a free spot         | It lifts with a tap in the hand, follows the finger, and settles |
-| Scroll and swipe back with a finger that starts on a bottle      | The page scrolls or goes back; no bottle lifts                   |
-| Fill a spot on the website, then tap that spot on the phone      | "That spot was just taken…", and the map shows the other bottle  |
-| Delete an empty place on the website while the phone has it open | The phone says that it is gone, with a way back to the list      |
+| Do                                                                | Should happen                                                    |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Hold a bottle on the map, drag it, let go on a free spot          | It lifts with a tap in the hand, follows the finger, and settles |
+| Scroll and swipe back with a finger that starts on a bottle       | The page scrolls or goes back; no bottle lifts                   |
+| Fill a spot on the website, then tap that spot on the phone       | "That spot was just taken…", and the map shows the other bottle  |
+| Delete an empty place on the website while the phone has it open  | The phone says that it is gone, with a way back to the list      |
+| With the app closed, open a link to a place of yours (below)      | The app opens on that place; Back leads to **Places**            |
+| The same, signed out                                              | Sign-in first, then that place                                   |
+| The same, with a place that was deleted or is another household's | "This place is no longer there", with a way back to the list     |
+
+The link is `<the app's scheme>://places/<the place's id>`: the scheme is the bundle id of the build, and the id is
+what the website has after `place=` in its address when you tap an empty spot of that place and add a bottle there. Put
+the link in Notes and tap it. In Expo Go it is
+`exp://<the computer's address>/--/places/<id>`.
 
 ## 3. The cellar
 
@@ -44,14 +52,18 @@ iPhone at hand.
 
 ## 5. Adding a bottle
 
-| Do                                                               | Should happen                                                                            |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Refuse the camera, tap **Open Settings**, allow it, come back    | It films. iOS may close the app when you change this: then open it and the scanner again |
-| After a scan, under "Where does it go?", **New place**, make one | A sheet opens and closes; you are back at the same scan with the new place in the picker |
-| Scan a wine that is on your wishlist, tap **See your wishlist**  | A cross at the top left (VoiceOver: "Close") brings you back to the scan                 |
-| Choose a place, delete that place on the website, then add       | It says that the place is gone; you choose another one and add; the bottle is there once |
-| Airplane mode on while the label is being read                   | The photo stays, with trying again and **Fill in the wine myself**                       |
-| Close the app from the app switcher halfway through one scan     | The scan is gone (known; only Bulk is kept), and nothing was added                       |
+| Do                                                                | Should happen                                                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Refuse the camera, tap **Open Settings**, allow it, come back     | It films. iOS may close the app when you change this: then open it and the scanner again               |
+| After a scan, under "Where does it go?", **New place**, make one  | A sheet opens and closes; you are back at the same scan with the new place in the picker               |
+| Scan a wine that is on your wishlist, tap **See your wishlist**   | A cross at the top left (VoiceOver: "Close") brings you back to the scan                               |
+| Choose a place, delete that place on the website, then add        | It says that the place is gone; you choose another one and add; the bottle is there once               |
+| Airplane mode on while the label is being read                    | The photo stays, with trying again and **Fill in the wine myself**                                     |
+| Close the app from the app switcher while the label is being read | "You were adding a bottle". **Go on**: the photo is there, and it is read again only after you confirm |
+| Change the year, number, price and place, then close the app      | **Go on** brings all of it back; nothing was added; no second reading                                  |
+| Tap **Add** and close the app at once, open it, **Go on**         | It says that the bottle was added, or lets you try again; the cellar has it once                       |
+| The same, but sign out and sign in as someone else                | They are asked nothing                                                                                 |
+| Close the app halfway, and tap **Throw away** at the next start   | It asks once more; after that nothing comes back, also not at the start after                          |
 
 ## 6. Several bottles in a row
 
@@ -97,7 +109,7 @@ iPhone at hand.
 
 ## Known, and not fixed here
 
-- A place deleted by someone else while a **batch** is being added: the batch keeps sending that bottle to the place that
-  is gone. The single scan and adding by hand let you choose another place.
-- One scan that is not saved lives only in memory: closing the app loses it. A batch is kept.
-- A link to a place that starts the app ends on Home instead of on that place. The app itself sends no such links.
+- One scan whose label was being read when the app was closed: the server cannot say what it read, so reading it again
+  counts as another scan. The app asks first ([KEPT-BATCH.md](KEPT-BATCH.md), "One scan").
+- A link to another page than a place (a wine, the wishlist) that starts the app ends on Home. The app itself sends no
+  links.

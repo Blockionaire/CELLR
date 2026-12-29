@@ -54,7 +54,7 @@
     "tapHint": "Tik op een fles om hem te verplaatsen of de wijn te bekijken.",
     "empty": "Er ligt nog niets in. Een fles die je hier neerlegt, zie je op zijn plek.",
     "goneTitle": "Deze plek is er niet meer",
-    "goneBody": "Misschien is hij verwijderd, hier of op het web."
+    "goneBody": "Misschien is hij verwijderd, hier of op het web, of hoort hij bij een ander huishouden dan het huishouden dat je open hebt."
   },
   "new": {
     "title": "Nieuwe plek",

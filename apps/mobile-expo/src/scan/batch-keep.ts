@@ -151,6 +151,8 @@ export interface BatchKeep {
 
 /** The Keychain item's name, per environment as every other item (auth/token-store.ts). */
 export const keptBatchKey = (environment: string): string => `cellr.batch.${environment}`;
+/** The one scan that is not saved (scan/kept-scan.ts). */
+export const keptScanKey = (environment: string): string => `cellr.scan.${environment}`;
 
 const HEAD = "batch";
 const RECORD = ".photo";

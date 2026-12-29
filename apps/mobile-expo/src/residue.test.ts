@@ -112,7 +112,8 @@ import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createConnection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
-import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { createBatchKeep, keptBatchKey, keptScanKey } from "./scan/batch-keep";
+import { createKeptScans, oneScanKeep } from "./scan/kept-scan";
 import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
@@ -216,6 +217,14 @@ function launch(
     files: disk.batch.batchFiles,
     cipher: nodeCipher,
   });
+  const keptScan = oneScanKeep(
+    createBatchKeep({
+      storage: keychain,
+      key: keptScanKey("local"),
+      files: disk.scan.batchFiles,
+      cipher: nodeCipher,
+    }),
+  );
   const session = createSessionManager({
     store,
     refresh,
@@ -238,6 +247,7 @@ function launch(
       turnHint: createHint(fakeHintMarker()),
       priceRounds,
       keptBatch,
+      keptScan,
       listWish: new ListWish(),
       review: { forget: () => undefined },
     }),
@@ -421,6 +431,7 @@ function launch(
     connection,
     savedCopies,
     keptBatch,
+    keptScan,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -714,6 +725,28 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     // what was still at work for it writes nothing any more
     expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
     expect(app.disk.batch.files.size).toBe(0);
+  });
+
+  it("a scan kept on the device goes at sign-out, and B is offered nothing", async () => {
+    const { app, keychain } = await aWithEverything();
+    const kept = (userId: string, householdId: string) =>
+      createKeptScans({
+        keep: app.keptScan,
+        store: app.scans,
+        readFile: (uri) => app.photoFiles.read(uri),
+        show: async () => "file:///shown.jpg",
+        who: () => ({ userId, household: { id: householdId } }),
+      });
+    const ofA = kept("user-a", "household-a");
+    app.scans.start({ ...app.scans.get()!, householdId: "household-a", saved: null });
+    await ofA.written();
+    expect(keychain.items.has(keptScanKey("local"))).toBe(true);
+    expect(app.disk.scan.files.size).toBeGreaterThan(1);
+    await app.signOut();
+    await ofA.written();
+    expect(keychain.items.size).toBe(0);
+    expect(app.disk.scan.files.size).toBe(0);
+    expect(await kept("user-b", "household-b").look()).toEqual({ status: "none" });
   });
 
   it("a kept batch whose photos could not be deleted keeps B out until they are", async () => {
