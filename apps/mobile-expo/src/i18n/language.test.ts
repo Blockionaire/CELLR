@@ -152,19 +152,22 @@ describe("the app and the account speak one language", () => {
   it.each<[string, (file: ReturnType<typeof fakeTextFile>) => void]>([
     ["lost, or cleaned up at launch", (file) => file.remove()],
     ["unreadable", (file) => file.write("not json")],
-  ])("a record that is %s later on: the account's wins, nothing is written over it", async (_, hurt) => {
-    const server = accounts({ a: { locale: "nl" } });
-    const first = launch(server);
-    first.signIn("a");
-    await first.ask("a");
-    hurt(first.file);
-    const second = launch(server, first.file, "en", first.began);
-    second.restore("a");
-    await second.ask("a");
-    expect(second.shown()).toBe("nl");
-    expect(second.patch).not.toHaveBeenCalled();
-    expect(server.all.get("a")!.locale).toBe("nl");
-  });
+  ])(
+    "a record that is %s later on: the account's wins, nothing is written over it",
+    async (_, hurt) => {
+      const server = accounts({ a: { locale: "nl" } });
+      const first = launch(server);
+      first.signIn("a");
+      await first.ask("a");
+      hurt(first.file);
+      const second = launch(server, first.file, "en", first.began);
+      second.restore("a");
+      await second.ask("a");
+      expect(second.shown()).toBe("nl");
+      expect(second.patch).not.toHaveBeenCalled();
+      expect(server.all.get("a")!.locale).toBe("nl");
+    },
+  );
 
   it("when it cannot be told whether one was kept before, the account's wins too", async () => {
     const began = {

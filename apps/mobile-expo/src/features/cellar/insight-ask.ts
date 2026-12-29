@@ -1,11 +1,6 @@
 import type { VintageInsightView } from "@cellr/domain";
 import { fetchInsight } from "../../api/cellar";
-import {
-  ApiError,
-  householdChanged,
-  type ApiClient,
-  type RequestOptions,
-} from "../../api/client";
+import { ApiError, householdChanged, type ApiClient, type RequestOptions } from "../../api/client";
 import { askProfile, askValue } from "../../api/insight";
 import { createWrite, mayHaveHappened, sessionGone } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";

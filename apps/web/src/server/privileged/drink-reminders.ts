@@ -1,7 +1,6 @@
 import "server-only";
 import { createTranslator } from "next-intl";
 import { dueNotices, noticeKey, type DrinkNotice, type DrinkNoticeKind } from "@cellr/domain";
-import { messagesFor } from "@/i18n/server-messages";
 import { createCellarRepository } from "@/server/cellar/repository";
 import { toNoticeWines } from "@/server/cellar/service";
 import { isMissingTable } from "@/server/db/errors";
@@ -9,6 +8,7 @@ import { allRows } from "@/server/db/paging";
 import { getPushEnv } from "@/server/env";
 import { createInsightsRepository } from "@/server/insights/repository";
 import { logError } from "@/server/log";
+import { messagesFor } from "@/server/messages";
 import { sendPush, type PushMessage } from "@/server/push/send";
 import { createServiceClient } from "./client";
 

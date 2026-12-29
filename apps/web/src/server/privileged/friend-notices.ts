@@ -1,9 +1,9 @@
 import "server-only";
 import { createTranslator } from "next-intl";
-import { messagesFor } from "@/i18n/server-messages";
 import { getPushEnv } from "@/server/env";
 import { logError } from "@/server/log";
 import type { FriendNotice } from "@/server/friends/service";
+import { messagesFor } from "@/server/messages";
 import { sendPush, type PushMessage } from "@/server/push/send";
 import { createServiceClient } from "./client";
 

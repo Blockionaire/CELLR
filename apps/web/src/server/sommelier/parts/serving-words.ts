@@ -1,5 +1,5 @@
 import "server-only";
-import { messagesFor } from "@/i18n/server-messages";
+import { messagesFor } from "@/server/messages";
 
 /**
  * SOMMELIER V1+ PART `annotate` (P4): the one sentence an answer carries when every sentence of the model's words

@@ -47,7 +47,10 @@ describe("the language a profile is written in", () => {
     ["nothing", ""],
     ["one word that could be either", "Drink now."],
     ["both at once", "The wine is good with lamb and the like. Het is een wijn met dit en dat."],
-    ["a language CELLR does not write", "Un vin de garde aux tanins fermes, avec une belle longueur."],
+    [
+      "a language CELLR does not write",
+      "Un vin de garde aux tanins fermes, avec une belle longueur.",
+    ],
     ["German", "Ein kräftiger Wein mit festen Tanninen, der noch zehn Jahre reifen kann."],
   ])("is not guessed: %s", (_, text) => {
     expect(languageOfText(text)).toBeNull();

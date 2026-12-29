@@ -1,6 +1,6 @@
 import "server-only";
 import { wineLabel, type PairingVerdict, type SommelierBottle } from "@cellr/domain";
-import { messagesFor } from "@/i18n/server-messages";
+import { messagesFor } from "@/server/messages";
 
 /**
  * SOMMELIER V1+ PART `check` (P3): the words an answer carries when the check took the model's own away. One plain
