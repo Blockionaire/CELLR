@@ -7,6 +7,8 @@ import { ENVIRONMENTS } from "../config/env";
 import { createHint } from "../features/cellar/once-hint";
 import { entrances } from "../features/home/tonight-motion";
 import { movedNotes } from "../features/places/moved";
+import { createReviewPrompt } from "../features/review/prompt";
+import { readLog } from "../features/review/rules";
 import { lastTaken } from "../features/places/rack3d/last-taken";
 import {
   deferred,
@@ -121,6 +123,36 @@ describe("sign-out", () => {
     expect(cached(queryClient)).not.toContain("Château Fictif");
     // every other cleaner
     expect(probeCleaner).toHaveBeenCalledTimes(1);
+  });
+
+  it("the next person inherits nothing of what counts towards a rating, after a sign-out and when another account signs in", async () => {
+    for (const leave of ["sign-out", "another account"]) {
+      const file = { text: null as string | null };
+      const review = createReviewPrompt({
+        on: true,
+        now: () => 1_000,
+        device: {
+          possible: () => true,
+          clear: () => true,
+          available: async () => true,
+          ask: async () => undefined,
+          read: () => file.text,
+          write: (text) => void (file.text = text),
+          remove: () => void (file.text = null),
+        },
+      });
+      const { session } = app(undefined, { review });
+      await session.adopt(tokens(1));
+      review.good();
+      review.good();
+      expect(readLog(file.text).good).toBe(2);
+
+      if (leave === "sign-out") await signOut({ session, endServerSession: ended });
+      else await session.adopt(tokens(3));
+      expect(file.text).toBeNull();
+    }
+    const runtime = readFileSync(join(__dirname, "..", "runtime.ts"), "utf8");
+    expect(runtime).toMatch(/wipeCleaners\(\{[^}]*\breview,/);
   });
 
   it("forgets which bottles were looked at: Home's entrances, the ring in 3D and what was just moved, for the next person of the household", async () => {
