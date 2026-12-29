@@ -124,6 +124,18 @@ import { createWishlistService } from "@/server/wishlist/service";
 export const ACCOUNT_CONTENT_BUDGET_MS = 10_000;
 
 /**
+ * Keeps `work` alive after the response through the platform's `after`, so the function is not frozen before it is
+ * done. Outside a request (where `after` is not available) it simply runs on.
+ */
+function keepAfterResponse(work: Promise<void>): void {
+  try {
+    after(() => work);
+  } catch {
+    void work;
+  }
+}
+
+/**
  * Composition root. Routes and Server Components get services from here, never repositories.
  * Reads use the session. Named server writes take their identity from this verified context.
  */
@@ -131,7 +143,8 @@ export function servicesFor(ctx: RequestContext) {
   const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
   // The one AI provider of this request, bound to its verified person: no call is made for them without a current
   // consent for its purpose, checked fresh before every attempt (server/ai/consent.ts, migration 0082).
-  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId);
+  // A late budget hold is given back after the response, kept alive by the platform (server/ai/budget.ts).
+  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId, keepAfterResponse);
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);

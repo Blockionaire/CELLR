@@ -2809,7 +2809,7 @@ const edges: SystemEdge[] = [
     "svc-households",
     "request",
     "the consent check of the request's own person, per purpose, before every AI attempt (fail closed)",
-    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId)"),
+    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId, keepAfterResponse)"),
   ),
   edge(
     "svc-households",

@@ -26,20 +26,15 @@ export type BudgetHolder = (
  */
 export const REQUIRED_HOLD_TIMEOUT_MS = 5_000;
 
-/** `work` within `ms`, or a rejection; what `work` still answers after that goes to `late`. */
-const inTime = <T>(work: Promise<T>, ms: number, late: (value: T) => void): Promise<T> =>
+/** `work` within `ms`, or a rejection; when the time is up first, `expired` is told (once). */
+const inTime = <T>(work: Promise<T>, ms: number, expired: () => void): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    let expired = false;
     const timer = setTimeout(() => {
-      expired = true;
+      expired();
       reject(new Error("budget_hold_timeout"));
     }, ms);
     work.then(
-      (value) => {
-        clearTimeout(timer);
-        if (expired) late(value);
-        else resolve(value);
-      },
+      (value) => (clearTimeout(timer), resolve(value)),
       (error: unknown) => (clearTimeout(timer), reject(error)),
     );
   });
@@ -90,6 +85,12 @@ export function withBudget(
   hold: BudgetHolder,
   /** Gives back a hold whose call was never sent (one that arrived after `REQUIRED_HOLD_TIMEOUT_MS`). Never throws. */
   release: (holdId: string) => Promise<void> = async () => {},
+  /**
+   * Keeps work alive after the answer has gone out: the give-back of a late hold. On the server this is the
+   * platform's `after` (server/services.ts), so the function is not frozen before the hold is given back; without it
+   * the give-back still runs, but nothing waits for it.
+   */
+  keep: (work: Promise<void>) => void = (work) => void work,
 ): LlmProvider {
   return {
     async generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>> {
@@ -108,12 +109,14 @@ export function withBudget(
       let used: ShareUsed | null = null;
       try {
         const asked = hold(request.task, estimate, { person: required });
-        // Too late: no call is made for it, and a hold taken after all is given back, so it is not charged.
-        const late = (answer: string | ShareUsed | null) => {
+        // Too late: no call is made for it, and a hold taken after all is given back, so it is not charged. The
+        // give-back is kept alive past the answer (`keep`).
+        const late = async (answer: string | ShareUsed | null) => {
           logWarn("ai_budget_hold_late", { task: request.task });
-          if (typeof answer === "string" && answer !== "") void release(answer).catch(() => {});
+          if (typeof answer === "string" && answer !== "") await release(answer).catch(() => {});
         };
-        const answer = await (required ? inTime(asked, REQUIRED_HOLD_TIMEOUT_MS, late) : asked);
+        const expired = () => keep(asked.then(late, () => {}));
+        const answer = await (required ? inTime(asked, REQUIRED_HOLD_TIMEOUT_MS, expired) : asked);
         if (answer !== null && typeof answer === "object") used = answer;
         holdId = used ? null : (answer as string | null);
       } catch {
