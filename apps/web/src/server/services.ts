@@ -231,6 +231,7 @@ export function servicesFor(ctx: RequestContext) {
       recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
   });
   const wishlist = createWishlistService({
+    userId: ctx.userId,
     repo: createWishlistRepository(ctx.db),
     household,
     wineExists: async (wineId) => (await cellars.getWine(wineId)) !== null,
@@ -239,6 +240,16 @@ export function servicesFor(ctx: RequestContext) {
       for (const row of await cellars.listInventory(householdId))
         counts.set(row.wineId, (counts.get(row.wineId) ?? 0) + 1);
       return counts;
+    },
+    names: (userIds) => createHouseholdRepository(ctx.db).getDisplayNames(userIds),
+    // a wish's full card: reads as the person, with no AI, budget or writes to reach for
+    card: {
+      vintages: createVintagePages(ctx.db),
+      insights: createInsightPages(ctx.db),
+      sharedProfiles: (wineId, language) =>
+        createPurchaseCheckRepository(ctx.db).listSharedProfiles(wineId, language),
+      bottleArt: (wineIds) => library.art(wineIds),
+      locale: async () => (await households.me()).locale,
     },
   });
   const scanRepo = createScanRepository(ctx.db);

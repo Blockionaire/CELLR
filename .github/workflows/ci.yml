@@ -482,6 +482,8 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter=@cellr/web...
       - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack --reporter=verbose
+      # A wish's full card, read as its own household and as others: it opens for its own only.
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run wishlist/card.stack --reporter=verbose
       - if: always()
         run: supabase stop --no-backup
 

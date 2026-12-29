@@ -174,12 +174,22 @@ export const toTasting = (r: {
   updatedAt: r.updated_at,
 });
 
+type GrapeRow = { pct: number | null; grapes: { name: string } | null };
+
+/** A wine's grapes, the largest share first. */
+export const grapesOf = (rows: readonly GrapeRow[] | null | undefined): string[] =>
+  (rows ?? [])
+    .flatMap((g) => (g.grapes ? [{ name: g.grapes.name, pct: g.pct ?? -1 }] : []))
+    // the rows come in any order: without shares by name, so the same wine always reads the same
+    .sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name))
+    .map((g) => g.name);
+
 export const toVintage = (r: {
   id: string;
   year: number | null;
   wines: Parameters<typeof toWine>[0] & {
     appellation: string | null;
-    wine_grapes?: Array<{ pct: number | null; grapes: { name: string } | null }> | null;
+    wine_grapes?: GrapeRow[] | null;
   };
 }): Pick<VintageRows, "vintageId" | "year" | "wine"> => ({
   vintageId: r.id,
@@ -187,11 +197,7 @@ export const toVintage = (r: {
   wine: {
     ...toWine(r.wines),
     appellation: r.wines.appellation,
-    grapes: (r.wines.wine_grapes ?? [])
-      .flatMap((g) => (g.grapes ? [{ name: g.grapes.name, pct: g.pct ?? -1 }] : []))
-      // the rows come in any order: without shares by name, so the same wine always reads the same
-      .sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name))
-      .map((g) => g.name),
+    grapes: grapesOf(r.wines.wine_grapes),
   },
 });
 

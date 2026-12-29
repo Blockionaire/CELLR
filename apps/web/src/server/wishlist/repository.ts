@@ -1,5 +1,6 @@
 import "server-only";
 import { DomainError, type WineType } from "@cellr/domain";
+import { grapesOf } from "@/server/cellar/repository";
 import type { Db } from "@/server/db/clients";
 import type { Database } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
@@ -7,7 +8,7 @@ import { allRows } from "@/server/db/paging";
 import type { WishlistRepository, WishRow } from "./types";
 
 const COLUMNS =
-  "id, wine_id, year, note, max_price_cents, created_at, wines!inner(name, wine_type, region, country_code, producers!inner(name))";
+  "id, wine_id, year, note, max_price_cents, created_at, added_by, wines!inner(name, wine_type, region, country_code, producers!inner(name))";
 
 const notReady = () =>
   new DomainError(
@@ -22,6 +23,7 @@ export const toWish = (r: {
   note: string | null;
   max_price_cents: number | null;
   created_at: string;
+  added_by: string | null;
   wines: {
     name: string;
     wine_type: string;
@@ -41,6 +43,7 @@ export const toWish = (r: {
   note: r.note,
   maxPriceCents: r.max_price_cents,
   addedAt: r.created_at,
+  addedById: r.added_by,
 });
 
 export function createWishlistRepository(db: Db): WishlistRepository {
@@ -58,6 +61,38 @@ export function createWishlistRepository(db: Db): WishlistRepository {
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       return data.map(toWish);
+    },
+
+    async get(householdId, id) {
+      const { data, error } = await db
+        .from("wishlist_items")
+        .select(COLUMNS)
+        // row-level security lets a person see the wishes of every household they are in: only the active one's open
+        .eq("household_id", householdId)
+        .eq("id", id)
+        .maybeSingle();
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return data ? toWish(data) : null;
+    },
+
+    async wine(wineId) {
+      const { data, error } = await db
+        .from("wines")
+        .select(
+          "country_code, appellation, wine_grapes(pct, grapes(name)), wine_vintages(id, year)",
+        )
+        .eq("id", wineId)
+        .maybeSingle();
+      if (error) throw mapDbError(error);
+      return (
+        data && {
+          countryCode: data.country_code,
+          appellation: data.appellation,
+          grapes: grapesOf(data.wine_grapes),
+          vintages: data.wine_vintages,
+        }
+      );
     },
 
     async insert(householdId, input) {
