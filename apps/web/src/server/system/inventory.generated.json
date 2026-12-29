@@ -440,7 +440,7 @@
     { "path": "/api/v1/wines/[id]/ratings", "methods": ["GET"] },
     { "path": "/api/v1/wines/[id]/sources", "methods": ["GET"] },
     { "path": "/api/v1/wishlist", "methods": ["GET", "POST"] },
-    { "path": "/api/v1/wishlist/[id]", "methods": ["DELETE", "PATCH"] }
+    { "path": "/api/v1/wishlist/[id]", "methods": ["DELETE", "GET", "PATCH"] }
   ],
   "serverModules": [
     "apps/web/src/server/account/",
@@ -746,6 +746,7 @@
     { "area": "server/taste/", "table": "taste_preferences" },
     { "area": "server/taste/", "table": "tastings" },
     { "area": "server/taste/", "table": "vintage_insights" },
+    { "area": "server/wishlist/", "table": "wines" },
     { "area": "server/wishlist/", "table": "wishlist_items" }
   ],
   "imports": [
@@ -1302,6 +1303,7 @@
     { "from": "server/sommelier/", "to": "server/db/" },
     { "from": "server/sommelier/", "to": "server/log.ts" },
     { "from": "server/taste/", "to": "server/db/" },
+    { "from": "server/wishlist/", "to": "server/cellar/" },
     { "from": "server/wishlist/", "to": "server/db/" },
     { "from": "test/pressing.tsx", "to": "ui/button.tsx" },
     { "from": "test/pressing.tsx", "to": "ui/field.tsx" },

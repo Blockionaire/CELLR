@@ -87,11 +87,16 @@ Back in the first household the app says once that the bottle may be in the cell
 
 ## 8. Wishlist, ratings, taste and Insights
 
-| Do                                                               | Should happen                                                |
-| ---------------------------------------------------------------- | ------------------------------------------------------------ |
-| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                               |
-| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                      |
-| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date |
+| Do                                                               | Should happen                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Tap a wine on the wishlist                                       | Its full card, like a wine's own page; back is the same spot in the list        |
+| Open a wish, remove it, tap **Undo**                             | You are back on the list, and the wine is on it again                           |
+| Airplane mode on, open a wine on the wishlist you never opened   | The wine and your wish are there, with a line that the rest could not be loaded |
+| At the largest text: the wishlist and a wine on it               | Nothing is cut off; the buttons go under each other                             |
+| With VoiceOver, on a wine with two wishes (any vintage, a year)  | Each wish is one element that opens, and its three buttons name the vintage     |
+| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                                                  |
+| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                                         |
+| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date                    |
 
 ## 9. Bringing the old app's cellar over
 
