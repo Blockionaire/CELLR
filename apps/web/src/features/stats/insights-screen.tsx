@@ -8,6 +8,7 @@ import {
   placeLine,
   pressingWindows,
   stageCounts,
+  valueKnown,
   type CellarItem,
   type DrinkPhase,
   type StatsView,
@@ -334,7 +335,11 @@ export async function InsightsScreen({
                 <SubTitle>{t("valueOverTime")}</SubTitle>
                 <ValueLine
                   label={t("valueOverTime")}
-                  points={stats.valueByMonth}
+                  points={stats.valueByMonth.map((month) => ({
+                    month: month.month,
+                    cents: valueKnown(month) ? month.cents : null,
+                  }))}
+                  unknown={t("valueUnknown")}
                   format={money}
                   monthLabel={(month) =>
                     new Intl.DateTimeFormat(locale, {
@@ -344,6 +349,11 @@ export async function InsightsScreen({
                     }).format(new Date(`${month}-01T00:00:00Z`))
                   }
                 />
+                {stats.valueByMonth.some(valueKnown) && !stats.valueByMonth.every(valueKnown) && (
+                  <p data-testid="value-gap" className="mt-2 text-caption text-ink-2">
+                    {t("valueGap")}
+                  </p>
+                )}
                 <p className="mt-2 text-caption text-ink-2">{t("valueOverTimeNote")}</p>
               </div>
             )}

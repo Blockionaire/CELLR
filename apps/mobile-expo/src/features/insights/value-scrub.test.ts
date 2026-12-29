@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { valueLineShape, valueOverTime } from "@cellr/domain";
+import { valueKnown, valueLineShape, valueOverTime } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { monthAt, monthRead, monthUnder, valueKnown } from "./value-scrub";
+import { monthAt, monthRead, monthUnder } from "./value-scrub";
 
 const { points } = valueLineShape([100, 300, 200, 400], { width: 324, height: 144, pad: 12 }); // at 12, 112, 212, 312
 
