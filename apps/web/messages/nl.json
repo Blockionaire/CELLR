@@ -2055,7 +2055,9 @@
     "windowsNote": "{count, plural, one {# wijn, meest urgent eerst} other {# wijnen, meest urgent eerst}}",
     "inWindow": "In hun venster",
     "valueOverTime": "In de tijd",
-    "valueOverTimeNote": "Per maand: de flessen die je toen had, tegen de waarde die toen bekend was (hooguit 1× per maand opgezocht, met bronnen). Vóór de eerste schatting telt de eerste."
+    "valueOverTimeNote": "Per maand: de flessen die je toen had, tegen de waarde die toen bekend was (hooguit 1× per maand opgezocht, met bronnen). Vóór de eerste schatting telt de eerste.",
+    "valueUnknown": "Geen waarde bekend",
+    "valueGap": "Waar de lijn stopt, was die maand geen waarde bekend."
   },
   "bulk": {
     "select": "Flessen selecteren",

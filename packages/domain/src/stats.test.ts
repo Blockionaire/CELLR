@@ -6,6 +6,7 @@ import {
   pressingWindows,
   ringSegments,
   stageCounts,
+  valueKnown,
   valueLineShape,
   valueOverTime,
   windowAxis,
@@ -447,6 +448,12 @@ describe("how the numbers are shown", () => {
     const flat = valueLineShape([100, 100], { width: 100, height: 50, pad: 5 });
     expect(flat.points.map((p) => p.y)).toEqual([25, 25]);
     expect(valueLineShape([]).points).toEqual([]);
+  });
+
+  it("tells a month without a known value from an empty cellar, which was worth nothing", () => {
+    expect(valueKnown({ bottles: 3, valued: 0 })).toBe(false);
+    expect(valueKnown({ bottles: 3, valued: 1 })).toBe(true);
+    expect(valueKnown({ bottles: 0, valued: 0 })).toBe(true);
   });
 
   it("breaks the line where an amount is not known: no zero, and no line across it", () => {
