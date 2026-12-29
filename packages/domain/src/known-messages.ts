@@ -80,6 +80,7 @@ export const KNOWN_MESSAGES = {
   "That wine comes from the shared catalogue, so it can't be edited.": "catalogueWine",
   "One of those grapes is not known here yet, so nothing was changed.": "grapeUnknown",
   "A wine keeps at most 20 grapes. Take one out first.": "tooManyGrapes",
+  "That vintage is still to come. Check the year.": "vintageToCome",
   "That wine is already on your wishlist.": "onWishlist",
   "There are still bottles in it. Move them out first.": "stillBottles",
   "There are still bottles in the part you're removing. Move them first.": "stillBottlesPart",

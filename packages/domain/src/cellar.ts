@@ -191,10 +191,23 @@ export type CreateWine = z.infer<typeof CreateWineSchema>;
 /** A calendar year, or null for non-vintage. */
 export const VintageYearSchema = z.number().int().min(1800).max(2100).nullable();
 
+/** The youngest vintage there can be today, wherever the person is: the year it is in the first time zone. */
+export const latestVintage = (now: Date = new Date()): number =>
+  new Date(now.getTime() + 14 * 60 * 60 * 1000).getUTCFullYear();
+
+/** The one thing about a wine that is refused rather than asked about (field-checks.ts). */
+export const FUTURE_VINTAGE = "That vintage is still to come. Check the year.";
+
+/** The vintage of a bottle somebody has: one that is still to come cannot be. */
+export const BottleYearSchema = VintageYearSchema.refine(
+  (year) => year === null || year <= latestVintage(),
+  FUTURE_VINTAGE,
+);
+
 export const AddBottlesSchema = z
   .object({
     wineId: z.uuid(),
-    year: VintageYearSchema,
+    year: BottleYearSchema,
     quantity: z.number().int().min(1).max(MAX_BOTTLES_PER_ADD),
     /** Where they go. null = not placed yet. With a place, bottles take the next free spots in order. */
     locationId: z.uuid().nullable().default(null),
@@ -527,10 +540,17 @@ export interface AddBottlesResult {
    */
   replayedDifferent?: boolean;
   /**
-   * The server asks for this wine's AI profile by itself after the add (CELLR_AUTO_PROFILE, docs/AUTO-PROFILE.md):
-   * the client then does not ask too. Absent: the client decides, as before.
+   * The server decides about this wine's AI profile itself (CELLR_AUTO_PROFILE, docs/AUTO-PROFILE.md): the client
+   * never pays for one unasked; it offers the button. Absent: the client decides, as before.
    */
   autoProfile?: boolean;
+  /**
+   * Only with `autoProfile`: the server really started writing this wine's profile after the add. The client says it
+   * is being written and reads it again for a while (`serverProfileWaitMs`); it may still not come (the budget,
+   * the person's share), and then the button is back. Absent: nothing was started (not the wine's first bottles, a
+   * replay, past the ceiling).
+   */
+  profileWriting?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------
@@ -655,7 +675,7 @@ export const BottleActionSchema = z.discriminatedUnion("action", [
     expected: z.object({ self: SpotSchema, other: SpotSchema }),
   }),
   /** Corrects this one bottle's year (null = non-vintage): it moves to that vintage of the same wine. */
-  z.object({ action: z.literal("setYear"), year: VintageYearSchema }),
+  z.object({ action: z.literal("setYear"), year: BottleYearSchema }),
 ]);
 export type BottleAction = z.infer<typeof BottleActionSchema>;
 

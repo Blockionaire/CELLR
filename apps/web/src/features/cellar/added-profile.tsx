@@ -14,7 +14,7 @@ import { isConsentRequired } from "@/features/ai-consent/hooks";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
-import { useGenerateInsight, useInsight } from "@/features/insights/hooks";
+import { useGenerateInsight, useInsight, useServerWriting } from "@/features/insights/hooks";
 import { useMoney } from "./bottle-bits";
 
 /**
@@ -45,6 +45,8 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
   const money = useMoney(data ? currentValueCurrency(data) : "EUR");
   const busy = generate.isPending || automatic === true;
   const out = data?.insight?.output ?? null;
+  // the server writes it itself (CELLR_AUTO_PROFILE): said calmly, and read again until it lands or the wait is over
+  const serverWriting = useServerWriting(vintageId, out !== null);
   const worth = data ? currentValueCents(data) : null;
 
   async function ask() {
@@ -101,6 +103,10 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
         </div>
       ) : busy ? (
         <p className="mt-2 text-body text-ink-2">{ti("thinking")}</p>
+      ) : serverWriting ? (
+        <p className="mt-2 text-body text-ink-2" data-testid="added-profile-server">
+          {ti("serverWriting")}
+        </p>
       ) : (
         <div className="mt-2 flex flex-col items-start gap-3">
           <p className="text-body text-ink-2">{t("profileMissing")}</p>

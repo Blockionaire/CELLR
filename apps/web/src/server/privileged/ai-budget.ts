@@ -120,8 +120,9 @@ export async function holdAiBudgetFor(
 }
 
 /**
- * Removes a hold once its call's usage is recorded, with one more try. Only for a database without migration 0092: with it
- * the two are one step (recordAiUsage).
+ * Removes a hold, with one more try: once its call's usage is recorded on a database without migration 0092 (with it
+ * the two are one step, recordAiUsage), and for a hold that arrived too late for its call, which was never sent
+ * (withBudget's `release`). Never throws.
  */
 export async function releaseAiBudget(holdId: string): Promise<void> {
   const db = createServiceClient();

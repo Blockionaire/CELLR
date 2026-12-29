@@ -11,6 +11,7 @@ import {
   type VintageDetail,
   type VintageInsightView,
   todayLocal,
+  serverProfileWaitMs,
   type AddBottlesResult,
 } from "@cellr/domain";
 import { randomUUID } from "expo-crypto";
@@ -29,6 +30,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { addBottles } from "../../api/bottles";
+import { forgetServerProfile, serverProfileSince } from "../../api/server-profiles";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { ApiError } from "../../api/client";
 import { fetchExtras } from "../../api/extras";
@@ -200,7 +202,24 @@ function Wine({
     queryKey: wineInsightKey(userId, household, vintageId),
     queryFn: ({ signal }) => fetchInsight(runtime.api, vintageId, signal),
     enabled: householdId !== null && wine.data !== undefined,
+    // The server writes this wine's profile itself (its add said so, api/server-profiles.ts): read again on the
+    // shared schedule while this page is open, every few seconds at first and for at most five minutes.
+    refetchInterval: (query) => {
+      const at = serverProfileSince(vintageId);
+      if (at === null || query.state.data?.insight) return false;
+      return serverProfileWaitMs(Date.now() - at) ?? false;
+    },
   });
+  // It landed: the page's own copy (the drinking window it sets) is read again, and nothing more is waited for.
+  const landed = Boolean(insight.data?.insight);
+  useEffect(() => {
+    if (!landed || serverProfileSince(vintageId) === null) return;
+    forgetServerProfile(vintageId);
+    void queryClient.invalidateQueries({
+      queryKey: wineKey(userId, household, vintageId),
+      exact: true,
+    });
+  }, [landed, vintageId, queryClient, userId, household]);
 
   const [pulling, setPulling] = useState(false);
   const refresh = async () => {

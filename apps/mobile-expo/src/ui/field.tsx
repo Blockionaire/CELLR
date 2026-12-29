@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { TextInput, View, type TextInputProps } from "react-native";
+import type { ReactNode, Ref } from "react";
+import { TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 import { useAnnounce } from "./announce";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
@@ -21,6 +21,8 @@ export interface FieldProps extends Omit<
   disabled?: boolean;
   /** A line under the field about its value (where it comes from: "From the label"). */
   tag?: ReactNode;
+  /** The input itself, to bring the keyboard up on it. */
+  ref?: Ref<TextInputInstance> | undefined;
 }
 
 /**
@@ -39,6 +41,7 @@ export function Field({
   disabled = false,
   tag,
   multiline,
+  ref,
   ...input
 }: FieldProps) {
   const styles = useStyles();
@@ -58,6 +61,7 @@ export function Field({
         onChangeText={onChange}
         onSubmitEditing={onSubmit}
         placeholderTextColor={colors.ink3}
+        ref={ref}
         returnKeyType={multiline ? "default" : "done"}
         style={[
           shared.input,

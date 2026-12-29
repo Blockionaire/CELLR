@@ -1,24 +1,26 @@
 import {
+  checkFields,
   countryName,
   grapeNotes,
   grapesEdit,
-  namesToChoose,
+  grapeSlips,
   placeIssue,
-  placeSentence,
+  vintageCheck,
   WINE_COUNTRIES,
   WINE_TYPES,
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
+  type FieldCheck,
   type NewWineField,
+  type NotAMaker,
   type PlaceFields,
-  type PlaceIssue,
   type RecordDifference,
   type WineField,
   type WineType,
 } from "@cellr/domain";
-import { useState, type ReactNode } from "react";
-import { Pressable, Switch, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { Pressable, Switch, View, type TextInputInstance } from "react-native";
 import { useLocale } from "use-intl";
 import { Button } from "../../ui/button";
 import { tintOf } from "../../ui/bottle";
@@ -29,7 +31,10 @@ import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
+import { FieldCheckNote, makerText } from "./check-list";
 import type { Translate } from "./copy";
+import { parseYear, typedYear } from "./details";
+import { placeIssueText, placeNames } from "./place-text";
 import { RecordDiffers } from "./record-suggestions";
 
 /**
@@ -175,6 +180,7 @@ export function YearField({
   error,
   disabled = false,
   autoFocus = false,
+  inputRef,
 }: {
   year: string;
   nv: boolean;
@@ -186,6 +192,8 @@ export function YearField({
   disabled?: boolean;
   /** Opened for this field: the keyboard comes up on it. */
   autoFocus?: boolean;
+  /** To bring the keyboard up on it later (a line of the check list). */
+  inputRef?: Ref<TextInputInstance>;
 }) {
   const styles = useStyles();
   return (
@@ -203,6 +211,7 @@ export function YearField({
           maxLength={4}
           onChange={(text) => onYear(text.replace(/\D/g, ""))}
           placeholder={t("addBottle.yearPlaceholder")}
+          ref={inputRef}
           returnKeyType="done"
           value={year}
         />
@@ -221,18 +230,50 @@ export function YearField({
   );
 }
 
-/** What does not fit in a wine's country, region and appellation, in words (the web's sentences). */
-export function placeIssueText(issue: PlaceIssue, locale: string, t: Translate): string {
-  const names = placeNames(issue, locale);
-  return t(`addBottle.placeCheck.${placeSentence(issue)}`, {
-    name: issue.because,
-    place: namesToChoose(names, locale),
-    count: names.length,
-  });
+/** Why these four digits are no vintage: still to come, or no year at all. Null while there is nothing to say. */
+export function yearErrorText(text: string, nv: boolean, t: Translate): string | null {
+  if (nv || text.length !== 4 || parseYear(text, nv) !== undefined) return null;
+  const year = typedYear(text, nv);
+  return year === undefined || year === null
+    ? t("addBottle.yearError")
+    : t("addBottle.fieldCheck.yearFuture", { year: String(year) });
 }
 
-const placeNames = (issue: PlaceIssue, locale: string) =>
-  issue.options.map((o) => (issue.field === "countryCode" ? (countryName(o, locale) ?? o) : o));
+/** Under the vintage: a very old one, or one that was hard to read until the person says it is right. */
+export function YearCheck({
+  year,
+  sure = true,
+  onSure,
+  t,
+  disabled = false,
+}: {
+  year: number | null;
+  sure?: boolean;
+  onSure?: () => void;
+  t: Translate;
+  disabled?: boolean;
+}) {
+  if (year === null) return null;
+  const old = vintageCheck(year)?.kind === "old";
+  return (
+    <>
+      {old ? (
+        <Text variant="small">{t("addBottle.fieldCheck.yearOld", { year: String(year) })}</Text>
+      ) : null}
+      {!sure ? (
+        <>
+          <Text variant="small">{t("addBottle.fieldCheck.yearHard", { year: String(year) })}</Text>
+          <Button
+            disabled={disabled}
+            kind="secondary"
+            label={t("addBottle.fieldCheck.yearKeep", { year: String(year) })}
+            onPress={() => onSure?.()}
+          />
+        </>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * Under the country, region and appellation: what does not fit together ("Alsace is in France"), with one tap to put
@@ -273,7 +314,16 @@ export function PlaceCheck({
   );
 }
 
-/** The fields of a new wine, each with where its value comes from (when `origins` is given: a scan). */
+/** A field to go to, asked for once more each time `n` goes up. */
+export interface GoTo {
+  field: NewWineField | "year";
+  n: number;
+}
+
+/**
+ * The fields of a new wine, each with where its value comes from (when `origins` is given: a scan) and what to look at
+ * in it (the domain's field-checks), which may always be left as it is.
+ */
 export function NewWineFields({
   fields,
   onChange,
@@ -282,6 +332,8 @@ export function NewWineFields({
   t,
   disabled = false,
   focus = null,
+  goTo = null,
+  producerDoubt = null,
 }: {
   fields: DraftFields;
   onChange: (fields: DraftFields) => void;
@@ -296,9 +348,45 @@ export function NewWineFields({
   disabled?: boolean;
   /** The field the keyboard comes up on (a scan opened at what could not be read). */
   focus?: "producer" | "name" | null;
+  /** The field a line of the check list leads to. */
+  goTo?: GoTo | null;
+  /** What was read as the producer and is no name of one: said, and put back with one tap when it is after all. */
+  producerDoubt?: { value: string; what: NotAMaker } | null;
 }) {
   const styles = useStyles();
   const set = (patch: Partial<DraftFields>) => onChange({ ...fields, ...patch });
+  const producerInput = useRef<TextInputInstance>(null);
+  const nameInput = useRef<TextInputInstance>(null);
+  const regionInput = useRef<TextInputInstance>(null);
+  const grapesInput = useRef<TextInputInstance>(null);
+  useEffect(() => {
+    // the country and the kind are no text fields: what is said about a country stands under the region
+    const inputs = {
+      producer: producerInput,
+      name: nameInput,
+      countryCode: regionInput,
+      region: regionInput,
+      appellation: regionInput,
+      grapes: grapesInput,
+    };
+    if (goTo && goTo.field !== "year" && goTo.field !== "type") inputs[goTo.field].current?.focus();
+  }, [goTo]);
+  /** Nothing is said about a name that is still being typed ("Rioja" on the way to "Rioja Alta"). */
+  const [naming, setNaming] = useState(false);
+  const checks = checkFields(fields);
+  const note = (field: FieldCheck["field"]) =>
+    checks
+      .filter((check) => check.field === field)
+      .map((check) => (
+        <FieldCheckNote
+          check={check}
+          disabled={disabled}
+          fields={fields}
+          key={"written" in check ? check.written : check.kind}
+          onChange={set}
+          t={t}
+        />
+      ));
   const tag = (field: NewWineField) => {
     const other = record?.differs.find((d) => d.field === field);
     return (
@@ -325,9 +413,28 @@ export function NewWineFields({
         disabled={disabled}
         label={t("addBottle.producerLabel")}
         maxLength={120}
+        onBlur={() => setNaming(false)}
         onChange={(producer) => set({ producer })}
+        onFocus={() => setNaming(true)}
         placeholder={t("addBottle.producerPlaceholder")}
-        tag={tag("producer")}
+        ref={producerInput}
+        tag={
+          <>
+            {tag("producer")}
+            {naming ? null : note("producer")}
+            {producerDoubt && !fields.producer.trim() ? (
+              <>
+                <Text variant="small">{makerText(producerDoubt.value, producerDoubt.what, t)}</Text>
+                <Button
+                  disabled={disabled}
+                  kind="secondary"
+                  label={t("addBottle.fieldCheck.makerKeep")}
+                  onPress={() => set({ producer: producerDoubt.value })}
+                />
+              </>
+            ) : null}
+          </>
+        }
         value={fields.producer}
       />
       <TextField
@@ -339,6 +446,7 @@ export function NewWineFields({
         maxLength={160}
         onChange={(name) => set({ name })}
         placeholder={t("addBottle.namePlaceholder")}
+        ref={nameInput}
         tag={tag("name")}
         value={fields.name}
       />
@@ -346,7 +454,12 @@ export function NewWineFields({
         disabled={disabled}
         onChange={(type) => set({ type })}
         t={t}
-        tag={tag("type")}
+        tag={
+          <>
+            {tag("type")}
+            {note("type")}
+          </>
+        }
         value={fields.type}
       />
       <CountryField
@@ -365,6 +478,7 @@ export function NewWineFields({
         maxLength={120}
         onChange={(region) => set({ region })}
         placeholder={t("addBottle.regionPlaceholder")}
+        ref={regionInput}
         tag={tag("region")}
         value={fields.region}
       />
@@ -382,6 +496,7 @@ export function NewWineFields({
       <PlaceCheck disabled={disabled} onChange={set} t={t} value={fields} />
       <GrapesField
         disabled={disabled}
+        inputRef={grapesInput}
         onChange={(grapes) => set({ grapes })}
         t={t}
         tag={tag("grapes")}
@@ -403,6 +518,7 @@ export function GrapesField({
   disabled = false,
   kept = [],
   told = false,
+  inputRef,
 }: {
   value: string;
   onChange: (grapes: string) => void;
@@ -413,11 +529,15 @@ export function GrapesField({
   kept?: readonly string[] | undefined;
   /** The form was about to save, and says so with these notes: they are there while the person is still typing too. */
   told?: boolean;
+  /** To bring the keyboard up on it (a line of the check list). */
+  inputRef?: Ref<TextInputInstance>;
 }) {
   const [focused, setFocused] = useState(false);
   const typing = focused && !told;
   const { renamed, unknown } = grapeNotes(value, typing, kept);
   const held = typing ? [] : grapesEdit(kept, value).held;
+  // a slip of the pen ("Merlott"): the grape that was probably meant, in one tap
+  const slips = typing ? [] : grapeSlips(value);
   const notes = [
     ...renamed.map(({ written, name }) => t("addBottle.grapesSavedAs", { written, name })),
     ...(unknown.length > 0
@@ -438,6 +558,7 @@ export function GrapesField({
       onBlur={() => setFocused(false)}
       onChange={onChange}
       onFocus={() => setFocused(true)}
+      ref={inputRef}
       tag={
         <>
           {tag}
@@ -445,6 +566,16 @@ export function GrapesField({
             <Text key={note} tone="ink2" variant="small">
               {note}
             </Text>
+          ))}
+          {slips.map((check) => (
+            <FieldCheckNote
+              check={check}
+              disabled={disabled}
+              fields={{ type: null }}
+              key={check.written}
+              onChange={(patch) => onChange(patch.grapes!)}
+              t={t}
+            />
           ))}
         </>
       }
