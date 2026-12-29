@@ -27,7 +27,7 @@ import {
   type SavedList,
   type SavedWine,
 } from "./copy-format";
-import { createFiller, isThere, type FillView, type LabelPictures } from "./filler";
+import { createFiller, isThere, type FillView, type HeldCopy, type LabelPictures } from "./filler";
 import {
   bytesOf,
   changeShelf,
@@ -205,6 +205,8 @@ export function createSavedCopies(deps: {
    * (device/label-pictures.ts). Left out: none are fetched.
    */
   labelPictures?: LabelPictures;
+  /** Calls the listener each time a screen has fetched a picture (picture-came.ts). */
+  onPicture?: (listener: () => void) => unknown;
   /** The person waits for an answer or is using the camera: nothing is fetched for the copy then. */
   busy?: Busy;
   progress?: Pick<ProgressStore, "set">;
@@ -860,12 +862,21 @@ export function createSavedCopies(deps: {
       room,
     };
   };
+  /** The copy on this phone, also while it is on screen: its pictures are put back from the phone itself. */
+  const heldNow = (): HeldCopy | null => {
+    const mine = visit;
+    if (!mine?.copy || !alive(mine)) return null;
+    const { list } = mine.copy;
+    if (mine.household !== undefined && mine.household !== list.householdId) return null;
+    return { visit: mine, householdId: list.householdId, list };
+  };
   const filler = createFiller({
     api,
     now,
     wifi: () => connection.get().wifi,
     busy: deps.busy ?? createBusy([]),
     view: viewNow,
+    held: heldNow,
     async keep(view, wines, missing, at) {
       const mine = visit;
       if (!mine || mine !== view.visit || mine.household !== view.householdId) return;
@@ -883,11 +894,13 @@ export function createSavedCopies(deps: {
       inOrder(async () => {
         const mine = visit;
         if (mine !== view.visit || !mine || !alive(mine)) return null;
-        if (mine.household !== view.householdId) return null;
+        const { household = mine.copy?.list.householdId } = mine;
+        if (household !== view.householdId) return null;
         storing = true;
         return work().finally(() => (storing = false));
       }),
   });
+  deps.onPicture?.(() => filler.pictureCame());
   /** The line that says how many wines can be opened without internet. */
   const tell = (mine: Visit) => {
     const { copy } = mine;
@@ -1082,7 +1095,7 @@ export function createSavedCopies(deps: {
       wasCopy = copy;
       if (visit) count(visit);
       if (connection.readOnly()) filler.stop();
-      else filler.wake();
+      filler.wake();
       if (visit) tell(visit);
     }
     if (phoneOffline === wasOffline) return;

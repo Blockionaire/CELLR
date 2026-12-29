@@ -1316,7 +1316,9 @@
     "windowsNote": "{count, plural, one {# wine, most pressing first} other {# wines, most pressing first}}",
     "inWindow": "In their window",
     "valueOverTime": "Over time",
-    "valueOverTimeNote": "Each month: the bottles you had then, at the value known then (looked up at most once a month, with sources). Before the first lookup the first one stands in."
+    "valueOverTimeNote": "Each month: the bottles you had then, at the value known then (looked up at most once a month, with sources). Before the first lookup the first one stands in.",
+    "valueUnknown": "No value known",
+    "valueGap": "Where the line stops, no value was known that month."
   },
   "merge": {
     "title": "Merge with another wine",

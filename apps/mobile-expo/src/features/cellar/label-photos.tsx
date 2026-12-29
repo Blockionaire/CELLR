@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { pictureLoaded } from "../../offline/picture-came";
 import { scopeOf } from "../../scan/scope";
 import { Button } from "../../ui/button";
 import { Section } from "../../ui/section";
@@ -204,6 +205,7 @@ function LabelPicture({
           accessible
           cachePolicy="memory-disk"
           contentFit="contain"
+          onLoad={pictureLoaded}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
           style={styles.picture}
         />
