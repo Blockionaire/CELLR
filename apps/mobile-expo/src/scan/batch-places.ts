@@ -14,7 +14,7 @@ import { nextFreeSlots, type PlacedBottle, type RackUnit, type Slot } from "@cel
  *   bottles than a place has free spots: a photo no place has room for gets no proposal, and the person chooses.
  * - The person may choose a place ("unit": its next free spots), an exact spot ("spot"), or no place ("none").
  *   A spot that is taken (in the cellar, or planned for another photo) is a clash: that photo waits until another
- *   spot is chosen.
+ *   spot is chosen. So does one whose place, or spot, somebody deleted or cut off meanwhile (`gone`, `placesLeft`).
  * - Photos with an exact spot are sent first, so that the others' bottles cannot take that spot before them.
  */
 
@@ -57,8 +57,46 @@ export type PlannedPlace =
       col: number;
       by: number | null;
     }
-  /** The place chosen no longer exists. Not sent until changed. */
-  | { kind: "gone"; label: string };
+  /** The place chosen no longer exists; with `slot`, only that spot of it (it was made smaller). Not sent until changed. */
+  | { kind: "gone"; label: string; slot?: Slot };
+
+/**
+ * What the server refused as no longer there while adding: a whole place (`slot` null), or a spot of a place that had
+ * `rows` by `cols` spots when it was sent. Remembered, so that places read before that do not bring it back.
+ */
+export type LostPlace =
+  | { locationId: string; slot: null }
+  | { locationId: string; slot: Slot; rows: number; cols: number };
+
+/** A place as the plan sees it: `lost` are spots the server refused, although the place as read still shows them. */
+export type PlanUnit = RackUnit & { lost?: readonly Slot[] };
+
+/**
+ * The places without what the server said is gone. A deleted place never comes back (its id is not used again). A lost
+ * spot counts only while the place is still read at the size it had: at another size, the places were read again.
+ */
+export function placesLeft(
+  units: readonly RackUnit[],
+  lost: readonly LostPlace[] = [],
+): readonly PlanUnit[] {
+  if (lost.length === 0) return units;
+  return units
+    .filter((u) => !lost.some((l) => l.slot === null && l.locationId === u.id))
+    .map((u) => {
+      const spots = lost.flatMap((l) =>
+        l.slot && l.locationId === u.id && l.rows === u.rows && l.cols === u.cols ? [l.slot] : [],
+      );
+      return spots.length > 0 ? { ...u, lost: spots } : u;
+    });
+}
+
+/** Whether the place has this spot. One further down and to the right of a lost spot is lost with it. */
+export const hasSpot = (unit: PlanUnit, at: Slot): boolean =>
+  at.row >= 1 &&
+  at.col >= 1 &&
+  at.row <= unit.rows &&
+  at.col <= unit.cols &&
+  !unit.lost?.some((l) => at.row >= l.row && at.col >= l.col);
 
 /** What the plan needs of a photo. */
 export interface PlanItem {
@@ -104,7 +142,7 @@ export function sendOrder<T extends { n: number; place: PlaceChoice }>(items: re
  */
 export function planPlaces(
   items: readonly PlanItem[],
-  units: readonly RackUnit[],
+  units: readonly PlanUnit[],
 ): Map<string, PlannedPlace> {
   const plan = new Map<string, PlannedPlace>();
   /** Spots taken, per place: in the cellar, and planned so far (with the photo they are planned for). */
@@ -113,6 +151,10 @@ export function planPlaces(
     const spots = new Map<string, number | null>();
     for (const b of unit.bottles)
       if (b.row !== null && b.col !== null) spots.set(spotKey({ row: b.row, col: b.col }), null);
+    // a lost spot is never planned: it counts as not free
+    if (unit.lost)
+      for (const s of nextFreeSlots(unit, [], unit.rows * unit.cols))
+        if (!hasSpot(unit, s)) spots.set(spotKey(s), null);
     taken.set(unit.id, spots);
   }
   const occupied = (unit: RackUnit): Slot[] =>
@@ -182,16 +224,19 @@ export function planPlaces(
       }
       if (choice.kind === "spot") {
         const at = { row: choice.row, col: choice.col };
-        const inside = at.row >= 1 && at.col >= 1 && at.row <= unit.rows && at.col <= unit.cols;
+        if (!hasSpot(unit, at)) {
+          plan.set(item.key, { kind: "gone", label: unit.label, slot: at });
+          continue;
+        }
         const by = taken.get(unit.id)!.get(spotKey(at));
-        if (!inside || by !== undefined) {
+        if (by !== undefined) {
           plan.set(item.key, {
             kind: "clash",
             locationId: unit.id,
             label: unit.label,
             row: at.row,
             col: at.col,
-            by: by ?? null,
+            by,
           });
           continue;
         }
