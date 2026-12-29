@@ -52,6 +52,8 @@ const REVIEWED: Record<string, Reasons> = {
   "expo-secure-store": NONE,
   "expo-splash-screen": NONE,
   "expo-status-bar": NONE,
+  // 58.0.3: no PrivacyInfo.xcprivacy, and its Swift uses no required-reason API (read 2026-12-28)
+  "expo-store-review": NONE,
   "expo-symbols": NONE,
   "expo-web-browser": NONE,
   "react-native": {
