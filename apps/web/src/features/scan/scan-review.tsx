@@ -3,20 +3,29 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { limitMessage } from "@/lib/limit-message";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  checkListOf,
   countryName,
+  creditOf,
   draftOrigins,
   ERROR_MESSAGES,
   existingWineOrigins,
+  filledBy,
+  fillRecord,
   formatVintage,
   placeLine,
+  recordAfter,
+  recordDifferences,
   RESOLVE_REASONS,
   suggestWine,
+  takeFromRecord,
   typeHint,
   vintageOrigin,
   WINE_FIELDS,
+  withoutRecord,
   shareWord,
+  type CatalogSearchHit,
   type FieldOrigin,
   type FieldSource,
   NEW_WINE_FIELDS,
@@ -26,17 +35,19 @@ import {
   type BottleArtRef,
   type ResolveReason,
   type ScanResult,
+  type UsedRecord,
   type WineSummary,
 } from "@cellr/domain";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import type { PreferredSpot } from "@/features/cellar/add-spot";
 import { BottleDetails } from "@/features/cellar/bottle-details";
+import { CheckList, useInCellar } from "@/features/cellar/check-list";
 import { ChooseWine } from "@/features/cellar/choose-wine";
 import { winesKey } from "@/features/cellar/hooks";
 import { LabelImage } from "@/features/cellar/label-image";
 import {
   checkWineFields,
-  draftOfRecord,
+  fieldsOf,
   fieldsOfDraft,
   WineFields,
   type WineFieldsValue,
@@ -49,17 +60,10 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { CheckIcon, SearchIcon } from "@/ui/icons";
 import type { PickedPhoto } from "@/features/cellar/bottle-photo";
-import {
-  creditOfHit,
-  RecordCredit,
-  type RecordCreditSource,
-} from "@/features/wine-search/record-credit";
+import { creditOfHit, RecordCredit } from "@/features/wine-search/record-credit";
 import { ScanPhotoInvite, type InviteStep } from "./photo-invite";
 import { RecordSuggestions } from "./record-suggestions";
 import type { ScanMode } from "./modes";
-
-/** The sentence for a name that is no producer's, by what it is. */
-const MAKER = { grape: "makerGrape", place: "makerPlace", type: "makerType" } as const;
 
 /**
  * Which wine the bottles are of: one of the person's (or the catalogue's) wines, a new one from the fields, or not
@@ -181,21 +185,23 @@ export function ScanReview({
   const [query, setQuery] = useState(facts?.producer ?? facts?.name ?? "");
   // No kind on the label, but a grape or an appellation that settles it: the new wine starts with that kind, marked as
   // a suggestion.
-  const [hint] = useState(() => (facts ? typeHint(facts) : null));
+  const [hint] = useState(() =>
+    facts ? typeHint({ ...facts, grapes: [...suggestWine(facts).grapes] }) : null,
+  );
   const [read] = useState(() => {
     const wine = facts ? suggestWine(facts) : undefined;
     return fieldsOfDraft(wine && { ...wine, type: wine.type ?? hint?.type ?? null });
   });
   // The country or region that follows from an appellation on the label: worked out, and marked so.
   const [derived] = useState(() => (facts ? suggestWine(facts).derived : []));
-  // The producer starts empty although a name was read: what that is instead is said above the fields.
+  // The producer starts empty although a name was read: what that is instead is said at the field.
   const [producerDoubt] = useState(() => (facts ? suggestWine(facts).producerDoubt : null));
   // What the person has in the new-wine fields: kept while another wine is tried, so nothing typed is lost.
   const [fields, setFields] = useState<WineFieldsValue>(read);
-  // What the fields were started from (the label's reading, or a record): a field still as started says so.
-  const [start, setStart] = useState<{
+  // What the fields were started from: a field still as started says so.
+  const [start] = useState<{
     value: WineFieldsValue;
-    from: "label" | "catalog" | "remembered" | "record" | "none";
+    from: "label" | "catalog" | "remembered" | "none";
   }>(() => ({
     value: read,
     // A remembered photo was not read again, and a wine named by the phone's text is the catalogue's.
@@ -208,18 +214,28 @@ export function ScanReview({
             ? "catalog"
             : "label",
   }));
-  // A record of an external source chosen to start the fields: named above them, and sent along (R-27 provenance).
-  const [fromRecord, setFromRecord] = useState<{
-    recordId: string | null;
-    provider: string;
-    /** The source's credit, shown with the notice (ACTIVATION.md B4: wherever a record is shown). */
-    credit: RecordCreditSource | null;
-  } | null>(null);
+  // A record of an external source the person used (the domain's record-fill.ts): it fills in only what the label did
+  // not say, and is compared with the rest. Named above the fields with its credit (ACTIVATION.md B4: wherever a record
+  // is shown) and sent along (R-27 provenance) while something of it is in them.
+  const [record, setRecord] = useState<{ hit: CatalogSearchHit; used: UsedRecord } | null>(null);
   const [wineError, setWineError] = useState<string | null>(null);
   // The vintage as typed below, shown with the wine at once (also for a new wine).
   const [year, setYear] = useState<number | null | undefined>(
     facts?.nonVintage ? null : (facts?.year ?? undefined),
   );
+  const vintage = vintageOrigin(facts, path);
+  const yearUnsure = vintage.source === "label" && vintage.check;
+  /** The vintage for the check list: also one that is still to come, and whether a doubtful one is confirmed. */
+  const [yearLook, setYearLook] = useState<{ typed: number | null | undefined; sure: boolean }>({
+    typed: year,
+    sure: !yearUnsure,
+  });
+  const onYear = useCallback((next: number | null | undefined, look: typeof yearLook) => {
+    setYear(next);
+    setYearLook(look);
+  }, []);
+  // a label that was hard to read: until the person says they looked
+  const [labelSeen, setLabelSeen] = useState(false);
   // The new wine made (or being made) for these fields: an "Add" that then failed (a spot taken, no connection), or
   // "Add" and "Save to wishlist" tapped in one go, never create it a second time.
   const created = useRef<{ key: string; wine: Promise<WineSummary> } | null>(null);
@@ -238,6 +254,16 @@ export function ScanReview({
   const producers = [...new Set(wines.map((w) => w.producer))];
   const unsure = facts ? Object.values(facts.confidence).includes("low") : false;
   const yearText = year === undefined ? null : formatVintage(year);
+  const provider = record?.hit.provider?.name ?? "";
+  const filled = record ? creditOf(record.used) !== null : false;
+  const credit = record && filled ? creditOfHit(record.hit) : null;
+  // offered already, above the fields: the check list does not ask about them again
+  const shown = useMemo(() => matches.map((m) => m.wine), [matches]);
+  const inCellar = useInCellar(
+    pick?.kind === "wine" ? pick.wine : pick?.kind === "new" ? fields : null,
+    wines,
+    shown,
+  );
   const canSearch = wines.length > 0 || catalogSearch;
 
   /** Why the resolver offers this wine (WI-03), in words: what tells the candidates apart. */
@@ -257,16 +283,29 @@ export function ScanReview({
     setSearching(false);
   }
 
-  function takeRecord(hit: Parameters<typeof draftOfRecord>[0]) {
-    const value = fieldsOfDraft(draftOfRecord(hit));
-    setFields(value);
-    setStart({ value, from: "record" });
-    setFromRecord({
-      recordId: hit.recordId,
-      provider: hit.provider?.name ?? "",
-      credit: creditOfHit(hit),
+  /** The person changed the fields: what they changed is no longer the record's. */
+  function edit(next: WineFieldsValue) {
+    setRecord((was) => {
+      const used = was && recordAfter(was.used, fields, next);
+      return was && used ? { hit: was.hit, used } : null;
     });
+    setFields(next);
+    setWineError(null);
+  }
+
+  /** Uses a record for the new wine; one that was used before is taken out again first. */
+  function takeRecord(hit: CatalogSearchHit) {
+    const before = record ? withoutRecord(fields, record.used) : fields;
+    const next = fillRecord(before, start.value, facts, hit);
+    setFields(fieldsOf(next.fields));
+    setRecord({ hit, used: next.record });
     choose({ kind: "new" }, "new_wine");
+  }
+
+  function goOnWithout() {
+    if (!record) return;
+    setFields(fieldsOf(withoutRecord(fields, record.used)));
+    setRecord(null);
   }
 
   /** Not ready: say why beside the wine, and take the person there. */
@@ -283,7 +322,7 @@ export function ScanReview({
     if (searching && pick?.kind !== "wine") return notReady(t("review.pickFirst"));
     if (!pick) return notReady(t("review.pickFirst"));
     if (pick.kind === "wine") return pick.wine;
-    const checked = checkWineFields(fields, fromRecord?.recordId, tAdd, te);
+    const checked = checkWineFields(fields, record && creditOf(record.used), tAdd, te);
     if (!checked.ok) return notReady(checked.error);
     const key = JSON.stringify(checked.input);
     if (created.current?.key === key) return created.current.wine;
@@ -340,10 +379,19 @@ export function ScanReview({
   }
 
   /** A quiet line per field of a new wine: where it comes from, and only when that says something. */
-  const draftSources = (origins: Record<NewWineField, FieldOrigin>) =>
-    Object.fromEntries(
-      NEW_WINE_FIELDS.map((f) => [f, <SourceTag key={f} field={f} source={origins[f].source} />]),
+  const draftSources = (origins: Record<NewWineField, FieldOrigin>) => {
+    const ofRecord: readonly NewWineField[] = filledBy(record?.used ?? null);
+    return Object.fromEntries(
+      NEW_WINE_FIELDS.map((f) => [
+        f,
+        <SourceTag
+          key={f}
+          field={f}
+          source={ofRecord.includes(f) ? "record" : origins[f].source}
+        />,
+      ]),
     ) as Record<NewWineField, ReactNode>;
+  };
 
   const status =
     outcome === "unread"
@@ -505,10 +553,7 @@ export function ScanReview({
               onQuery={setQuery}
               selectedId={pick?.kind === "wine" ? pick.wine.id : undefined}
               onPick={(wine) => choose({ kind: "wine", wine }, "other_wine")}
-              onNew={() => {
-                setFromRecord(null);
-                choose({ kind: "new" }, "new_wine");
-              }}
+              onNew={() => choose({ kind: "new" }, "new_wine")}
               catalog={catalogSearch ? { surface: "scan", onRecord: takeRecord } : undefined}
             />
             <Button variant="ghost" block onClick={() => setSearching(false)}>
@@ -559,38 +604,46 @@ export function ScanReview({
                 {outcome !== "new" && outcome !== "unread" && (
                   <p className="font-display text-title">{t("newTitle")}</p>
                 )}
-                {fromRecord && (
-                  <p
-                    role="status"
-                    data-testid="new-wine-notice"
-                    className="rounded-card bg-accent/10 px-4 py-3 text-small text-ink ring-1 ring-accent-fg/30"
-                  >
-                    {tAdd("recordNotice", { provider: fromRecord.provider })}
-                  </p>
+                {record && (
+                  <div className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
+                    <p role="status" data-testid="new-wine-notice" className="text-small text-ink">
+                      {tAdd(filled ? "recordNotice" : "record.nothing", { provider })}
+                    </p>
+                    <Button type="button" variant="secondary" onClick={goOnWithout}>
+                      {tAdd("record.without", { provider })}
+                    </Button>
+                  </div>
                 )}
-                {fromRecord?.credit && <RecordCredit source={fromRecord.credit} />}
-                {facts && facts.type === null && start.from !== "record" && (
-                  <p className="text-small text-ink" data-testid="scan-type-note">
-                    {hint
-                      ? t(hint.from === "grape" ? "typeSuggested" : "typeSuggestedPlace", {
-                          type: tTypes(hint.type),
-                        })
-                      : t("typeUnclear")}
-                  </p>
-                )}
-                {producerDoubt && !fields.producer.trim() && (
-                  <p className="text-small text-ink" data-testid="scan-producer-note">
-                    {tAdd(`fieldCheck.${MAKER[producerDoubt.what]}`, { name: producerDoubt.value })}
-                  </p>
-                )}
+                {credit && <RecordCredit source={credit} />}
+                {facts &&
+                  facts.type === null &&
+                  !filledBy(record?.used ?? null).includes("type") && (
+                    <p className="text-small text-ink" data-testid="scan-type-note">
+                      {hint
+                        ? t(hint.from === "grape" ? "typeSuggested" : "typeSuggestedPlace", {
+                            type: tTypes(hint.type),
+                          })
+                        : t("typeUnclear")}
+                    </p>
+                  )}
                 <WineFields
                   value={fields}
-                  onChange={(next) => {
-                    setFields(next);
-                    setWineError(null);
-                  }}
+                  onChange={edit}
                   producers={producers}
                   preview={false}
+                  producerDoubt={producerDoubt}
+                  record={
+                    record && {
+                      provider,
+                      differs: recordDifferences(fields, record.hit),
+                      onTake: (field) => {
+                        const next = takeFromRecord(fields, record.used, field, record.hit);
+                        setFields(fieldsOf(next.fields));
+                        setRecord({ hit: record.hit, used: next.record });
+                        setWineError(null);
+                      },
+                    }
+                  }
                   sources={draftSources(
                     draftOrigins(
                       fields,
@@ -606,7 +659,7 @@ export function ScanReview({
             )}
 
             {/* Sprint 004C: a wine nobody in CELLR has added yet may be known to a source shown to people. */}
-            {!fromRecord && outcome !== "unread" && outcome !== "found" && (
+            {!record && outcome !== "unread" && outcome !== "found" && (
               <RecordSuggestions
                 level={3}
                 records={result.resolution?.records}
@@ -635,10 +688,7 @@ export function ScanReview({
                 <Button
                   variant={outcome === "choose" ? "secondary" : "ghost"}
                   block
-                  onClick={() => {
-                    setFromRecord(null);
-                    choose({ kind: "new" }, "new_wine");
-                  }}
+                  onClick={() => choose({ kind: "new" }, "new_wine")}
                 >
                   {outcome === "choose" ? t("noneOfThese") : t("notThisOne")}
                 </Button>
@@ -678,9 +728,25 @@ export function ScanReview({
         imageId={result.image.id}
         labels={labels}
         autoFocusYear={false}
-        yearSource={<VintageSource origin={vintageOrigin(facts, path)} />}
+        yearSource={<VintageSource origin={vintage} />}
+        yearUnsure={yearUnsure}
+        checks={
+          pick && !searching ? (
+            <CheckList
+              fields={pick.kind === "new" ? fields : null}
+              lines={checkListOf({
+                fields: pick.kind === "new" ? fields : null,
+                label: outcome === "unread" ? "unread" : unsure && !labelSeen ? "hard" : "read",
+                year: yearLook.typed,
+                yearUnsure: !yearLook.sure,
+                inCellar,
+              })}
+              onSeen={() => setLabelSeen(true)}
+            />
+          ) : undefined
+        }
         resolveWine={resolveWine}
-        onYearChange={setYear}
+        onYearChange={onYear}
         footer={
           <Button
             type="button"

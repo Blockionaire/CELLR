@@ -2302,9 +2302,9 @@ const edges: SystemEdge[] = [
     expo("scan/review.ts", "typeHint({ ...facts, grapes: [...read.grapes] })"),
     expo("features/add/scan-review.tsx", "checkListOf({"),
     expo("scan/batch.ts", "return checkFields({"),
-    expo("scan/review.ts", "fillFromRecord(fields, review.start, result.facts, hit)"),
+    expo("scan/review.ts", "fillRecord(fields, review.start, result.facts, hit)"),
     expo("scan/review.ts", "existingWineOrigins(wine, result.facts, pathOf(result))"),
-    expo("scan/review.ts", "resolveWine("),
+    expo("features/add/scan-review.tsx", "nearlyOwn(typed, known, offeredBy(review))"),
     expo("features/add/search.ts", "searchableQuery(state.input)"),
     expo("features/add/details.ts", "parseMoneyToCents(text.price)"),
     expo("scan/flow.ts", "CreateWineSchema.safeParse("),
@@ -4429,7 +4429,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.145.0",
+  version: "1.146.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

@@ -58,6 +58,11 @@
       "itself": "{name} is a wine region of its own. Please check the region.",
       "use": "Choose {value}"
     },
+    "record": {
+      "differs": "{provider} says “{value}”. Check it.",
+      "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
+      "without": "Go on without {provider}"
+    },
     "fieldCheck": {
       "makerGrape": "“{name}” is a grape. Who made the wine?",
       "makerPlace": "“{name}” is a place. Is that who made the wine?",

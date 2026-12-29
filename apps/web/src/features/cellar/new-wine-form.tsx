@@ -3,6 +3,8 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import {
+  checkFields,
+  checkListOf,
   countryName,
   CreateWineSchema,
   ERROR_MESSAGES,
@@ -13,7 +15,11 @@ import {
   type CatalogRecordPage,
   type CatalogSearchHit,
   type CreateWine,
+  type DraftFields,
   type NewWineField,
+  type NotAMaker,
+  type RecordDifference,
+  type WineField,
   type WineSummary,
   type WineType,
 } from "@cellr/domain";
@@ -23,7 +29,15 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { Field } from "@/ui/field";
 import { CheckIcon } from "@/ui/icons";
-import { useCreateWine } from "./hooks";
+import { CheckList, useInCellar } from "./check-list";
+import {
+  FieldCheckNotes,
+  FieldNote,
+  FieldNotes,
+  RecordDiffers,
+  useCheckText,
+} from "./field-checks";
+import { useCreateWine, useWines } from "./hooks";
 import { GrapesField } from "./grapes-field";
 import { PlaceCheck } from "./place-check";
 import { STAGE } from "./wine-card";
@@ -89,6 +103,13 @@ export interface WineFieldsValue {
   /** As read or typed, with commas between them. */
   grapes: string;
 }
+
+/** Fields as the shared rules give them back, with nothing left open that the form shows as text. */
+export const fieldsOf = (fields: DraftFields): WineFieldsValue => ({
+  ...fields,
+  appellation: fields.appellation ?? "",
+  grapes: fields.grapes ?? "",
+});
 
 export const fieldsOfDraft = (
   draft: NewWineDraft | undefined,
@@ -156,6 +177,10 @@ export function NewWineForm({
   const create = useCreateWine();
   const [value, setValue] = useState<WineFieldsValue>(() => fieldsOfDraft(draft, initialName));
   const [error, setError] = useState<string | null>(null);
+  const wines = useWines();
+  const inCellar = useInCellar(value, wines.data);
+  // from the first name on: an empty form has nothing to check
+  const started = value.producer.trim() !== "" || value.name.trim() !== "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -181,6 +206,19 @@ export function NewWineForm({
       )}
       <WineFields value={value} onChange={setValue} producers={producers} autoFocus />
 
+      {started && (
+        <CheckList
+          fields={value}
+          lines={checkListOf({
+            fields: value,
+            label: null,
+            year: undefined,
+            yearLater: true,
+            inCellar,
+          })}
+        />
+      )}
+
       {error && (
         <p role="alert" className="text-small text-danger">
           {error}
@@ -204,6 +242,8 @@ export function WineFields({
   autoFocus = false,
   preview = true,
   sources,
+  producerDoubt = null,
+  record = null,
 }: {
   value: WineFieldsValue;
   onChange: (next: WineFieldsValue) => void;
@@ -214,6 +254,17 @@ export function WineFields({
   preview?: boolean;
   /** Per field, a quiet line saying where its value comes from (the scan's review: the label, a record, unknown). */
   sources?: Partial<Record<NewWineField, ReactNode>> | undefined;
+  /** Why the producer is empty: a name on the label that is no producer's. One tap puts it there after all. */
+  producerDoubt?: { value: string; what: NotAMaker } | null | undefined;
+  /** The external source a record of is used, and where that record says something else than the fields. */
+  record?:
+    | {
+        provider: string;
+        differs: readonly RecordDifference[];
+        onTake: (field: WineField) => void;
+      }
+    | null
+    | undefined;
 }) {
   const t = useTranslations("addBottle");
   const tVintage = useTranslations("vintage");
@@ -222,12 +273,26 @@ export function WineFields({
   const listId = useId();
   const countryId = useId();
   const { producer, name, type, countryCode: country, region } = value;
-  const set = (patch: Partial<WineFieldsValue>) => onChange({ ...value, ...patch });
+  const set = (patch: Partial<DraftFields>) => onChange(fieldsOf({ ...value, ...patch }));
   const setProducer = (producer: string) => set({ producer });
   const setName = (name: string) => set({ name });
   const setType = (type: WineType) => set({ type });
   const setCountry = (countryCode: string) => set({ countryCode });
   const setRegion = (region: string) => set({ region });
+  const say = useCheckText();
+  /** Nothing is said about a name that is still being typed ("Rioja" on the way to "Rioja Alta"). */
+  const [naming, setNaming] = useState(false);
+  const checks = checkFields(value);
+  const differs = (field: WineField) => {
+    const other = record?.differs.find((d) => d.field === field);
+    return other && record ? (
+      <RecordDiffers
+        difference={other}
+        provider={record.provider}
+        onTake={() => record.onTake(field)}
+      />
+    ) : null;
+  };
   return (
     <>
       {/* A live preview: the bottle on its stage, typeset from what is typed. Decorative, the fields say it all. */}
@@ -272,36 +337,67 @@ export function WineFields({
         </div>
       )}
 
-      <Field
-        label={t("producerLabel")}
-        placeholder={t("producerPlaceholder")}
-        autoFocus={autoFocus}
-        hint={sources?.producer}
-        autoComplete="off"
-        autoCapitalize="words"
-        list={listId}
-        value={producer}
-        onChange={(e) => setProducer(e.target.value)}
-      />
-      <datalist id={listId}>
-        {producers.map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
+      <div className="flex flex-col gap-2">
+        <Field
+          label={t("producerLabel")}
+          data-check="producer"
+          placeholder={t("producerPlaceholder")}
+          autoFocus={autoFocus}
+          hint={sources?.producer}
+          autoComplete="off"
+          autoCapitalize="words"
+          list={listId}
+          value={producer}
+          onChange={(e) => setProducer(e.target.value)}
+          onFocus={() => setNaming(true)}
+          onBlur={() => setNaming(false)}
+        />
+        <datalist id={listId}>
+          {producers.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
+        <FieldCheckNotes
+          checks={naming ? [] : checks}
+          field="producer"
+          fields={value}
+          onChange={set}
+        />
+        <FieldNotes>
+          {producerDoubt && !producer.trim() && (
+            <FieldNote
+              text={say.maker(producerDoubt.value, producerDoubt.what)}
+              action={t("fieldCheck.makerKeep")}
+              onAction={() => setProducer(producerDoubt.value)}
+            />
+          )}
+        </FieldNotes>
+        {differs("producer")}
+      </div>
 
-      <Field
-        label={t("nameLabel")}
-        placeholder={t("namePlaceholder")}
-        hint={sources?.name}
-        autoComplete="off"
-        autoCapitalize="words"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-      />
+      <div className="flex flex-col gap-2">
+        <Field
+          label={t("nameLabel")}
+          data-check="name"
+          placeholder={t("namePlaceholder")}
+          hint={sources?.name}
+          autoComplete="off"
+          autoCapitalize="words"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        {differs("name")}
+      </div>
 
       <div>
         <p className="mb-2 text-small font-medium text-ink-2">{t("typeLabel")}</p>
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t("typeLabel")}>
+        <div
+          className="flex flex-wrap gap-2 outline-none"
+          role="group"
+          aria-label={t("typeLabel")}
+          data-check="type"
+          tabIndex={-1}
+        >
           {WINE_TYPES.map((value) => {
             const on = type === value;
             return (
@@ -324,6 +420,10 @@ export function WineFields({
           })}
         </div>
         {sources?.type && <p className="mt-1.5 text-caption text-ink-3">{sources.type}</p>}
+        <div className="mt-2 flex flex-col gap-2">
+          <FieldCheckNotes checks={checks} field="type" fields={value} onChange={set} />
+          {differs("type")}
+        </div>
       </div>
 
       <div className="grid gap-6 sm:grid-cols-2">
@@ -333,6 +433,7 @@ export function WineFields({
           </label>
           <select
             id={countryId}
+            data-check="countryCode"
             value={country}
             onChange={(e) => setCountry(e.target.value)}
             className="h-12 w-full rounded-control border border-hairline bg-surface px-3 text-body text-ink focus-visible:border-accent-fg focus-visible:outline-none"
@@ -345,18 +446,24 @@ export function WineFields({
             ))}
           </select>
           <p className="text-caption text-ink-3">{sources?.countryCode ?? t("countryHint")}</p>
+          {differs("countryCode")}
+        </div>
+        <div className="flex flex-col gap-2">
+          <Field
+            label={t("regionLabel")}
+            data-check="region"
+            placeholder={t("regionPlaceholder")}
+            hint={sources?.region ?? t("regionHint")}
+            autoComplete="off"
+            autoCapitalize="words"
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+          />
+          {differs("region")}
         </div>
         <Field
-          label={t("regionLabel")}
-          placeholder={t("regionPlaceholder")}
-          hint={sources?.region ?? t("regionHint")}
-          autoComplete="off"
-          autoCapitalize="words"
-          value={region}
-          onChange={(e) => setRegion(e.target.value)}
-        />
-        <Field
           label={tVintage("appellation")}
+          data-check="appellation"
           hint={sources?.appellation ?? t("regionHint")}
           autoComplete="off"
           autoCapitalize="words"

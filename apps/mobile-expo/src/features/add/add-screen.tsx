@@ -1,5 +1,6 @@
 import {
   checkListOf,
+  inCellarOf,
   type AddBottlesResult,
   type DraftFields,
   type VintageDetail,
@@ -61,7 +62,6 @@ import {
   type OwnCellar,
 } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow } from "./manual";
-import { inCellarOf } from "./own-wines";
 import { nameOfAdd, originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { choose, LET_GO, lookUp, startWhere, type WhereChoice } from "./where";
 import { useWhichWine, WhichWine } from "./which-wine";

@@ -146,7 +146,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   // fill in, keep or take back the fields of this form, on the phone only; and open the licence's own page
   "add/record-suggestions.tsx": [
     "`${hit.producer} · ${hit.name}`",
-    't("mobile.add.record.without", { provider: provider.name })',
+    't("addBottle.record.without", { provider: provider.name })',
     't("addBottle.placeCheck.use", { value: said })',
     't("scan.records.licenseLink", { license: provider.license })',
   ],

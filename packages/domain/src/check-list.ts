@@ -58,6 +58,8 @@ export interface CheckInput {
   label: "read" | "hard" | "unread" | null;
   /** The vintage: null for none (NV), undefined while there is no answer yet. */
   year: number | null | undefined;
+  /** The vintage is asked on a later step (the website's new wine): no line for it yet. */
+  yearLater?: boolean;
   /** The vintage was hard to read and nobody confirmed it yet. */
   yearUnsure?: boolean;
   /** Null when it cannot be said yet: a wine without a producer or a name. */
@@ -129,17 +131,18 @@ export function checkListOf(input: CheckInput, now: Date = new Date()): CheckLin
   }
 
   const vintage = flagged("year");
-  lines.push(
-    year === undefined
-      ? line("year", "check", "yearMissing", "year")
-      : vintage
-        ? asked("year", vintage)
-        : year === null
-          ? line("year", "ok", "yearNone")
-          : input.yearUnsure
-            ? line("year", "check", "yearHard", "year", { year: String(year) })
-            : line("year", "ok", "yearOk", null, { year: String(year) }),
-  );
+  if (!input.yearLater)
+    lines.push(
+      year === undefined
+        ? line("year", "check", "yearMissing", "year")
+        : vintage
+          ? asked("year", vintage)
+          : year === null
+            ? line("year", "ok", "yearNone")
+            : input.yearUnsure
+              ? line("year", "check", "yearHard", "year", { year: String(year) })
+              : line("year", "ok", "yearOk", null, { year: String(year) }),
+    );
   if (inCellar)
     lines.push(
       inCellar.kind === "has"

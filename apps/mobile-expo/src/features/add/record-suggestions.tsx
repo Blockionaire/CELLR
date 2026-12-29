@@ -102,7 +102,7 @@ export function RecordUsed({
   return (
     <View style={styles.list}>
       <Text accessibilityLiveRegion="polite" variant="small">
-        {t(filled ? "addBottle.recordNotice" : "mobile.add.record.nothing", {
+        {t(filled ? "addBottle.recordNotice" : "addBottle.record.nothing", {
           provider: provider.name,
         })}
       </Text>
@@ -110,7 +110,7 @@ export function RecordUsed({
       <Button
         disabled={disabled}
         kind="quiet"
-        label={t("mobile.add.record.without", { provider: provider.name })}
+        label={t("addBottle.record.without", { provider: provider.name })}
         onPress={onWithout}
       />
     </View>
@@ -143,7 +143,7 @@ export function RecordDiffers({
         : value;
   return (
     <>
-      <Text variant="small">{t("mobile.add.record.differs", { provider, value: said })}</Text>
+      <Text variant="small">{t("addBottle.record.differs", { provider, value: said })}</Text>
       <Button
         disabled={disabled}
         kind="secondary"
