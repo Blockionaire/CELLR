@@ -2,7 +2,9 @@
 # Disaster-recovery rehearsal on LOCAL stacks only (docs/BACKUP-RECOVERY.md §6.6): the official three-part logical dump
 # of the repository's local stack, restored into a second, EMPTY local stack the way §6.6 says, then proven:
 #   - schema fingerprint equal to the source (scripts/migration-audit), except the deviations in restore-accepted.txt;
-#   - every table's row count equal (auth, public, private, storage, cron);
+#   - every table's row count equal (auth, public, private, storage, cron): the source's pg_cron jobs paused from the
+#     dump until its rows are counted, and the restore counted inside its own transaction, so no scheduled job can
+#     change a count in between (sign-in-counts-purge, 0092, adds a row the first time it runs);
 #   - a backup taken while the purge of unfinished accounts (0093) is switched on restores with it off and unscheduled;
 #   - the Storage files restored on top with `storage-backup restore --fill-missing`, read back and verified.
 # Synthetic data only. Needs Docker and a running `supabase start` in the repository.
@@ -13,7 +15,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUPABASE="$ROOT/node_modules/.bin/supabase"
 work="$(mktemp -d)"
 target_dir="$work/target"
-stop_target() { if [ -n "${UF_OFF:-}" ]; then psql "$SRC_DB" -X -q -c "$UF_OFF" >/dev/null 2>&1 || true; fi; [ -d "$target_dir/supabase" ] && (cd "$target_dir" && "$SUPABASE" stop --no-backup >/dev/null 2>&1) || true; rm -rf "$work"; }
+stop_target() { if [ -n "${CRON_RESUME:-}" ]; then psql "$SRC_DB" -X -q -c "$CRON_RESUME" >/dev/null 2>&1 || true; fi; if [ -n "${UF_OFF:-}" ]; then psql "$SRC_DB" -X -q -c "$UF_OFF" >/dev/null 2>&1 || true; fi; [ -d "$target_dir/supabase" ] && (cd "$target_dir" && "$SUPABASE" stop --no-backup >/dev/null 2>&1) || true; rm -rf "$work"; }
 trap stop_target EXIT
 
 env_of() { (cd "$1" && "$SUPABASE" status -o env 2>/dev/null) | sed -n "s/^$2=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p"; }
@@ -36,10 +38,20 @@ check "$([ "$(cat "$backup/STATUS")" = VERIFIED ] && echo 0 || echo 1)" "storage
 # The source as if the purge of unfinished accounts (0093) were switched on: the switch set, a place in the list, and
 # its job scheduled (for 29 February at 03:41, so that it does not run here). A restore must come back with it off and
 # without that job (docs/BACKUP-RECOVERY.md §6.4). Put back as it was right after the dump.
+# The source's own pg_cron jobs, paused from here until its rows are counted (§4), and put back as they were: a job that
+# runs in between (sign-in-counts-purge adds a row the first time, the purges delete) would make the counts differ for
+# a reason that is not the restore. Only the source's run state; the dump and platform-objects.sql do not carry it.
+COUNTS="select format('%s.%s=%s', table_schema, table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text) from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('public', 'private', 'auth', 'storage', 'cron') and table_name <> 'job_run_details' order by 1"
+cron_paused="$(psql "$SRC_DB" -X -A -t -v ON_ERROR_STOP=1 -c "select coalesce(string_agg(jobid::text, ',' order by jobid), '') from cron.job where active")"
+CRON_RESUME="select cron.alter_job(jobid, active := true) from cron.job where jobid = any('{$cron_paused}'::bigint[])"
+psql "$SRC_DB" -X -q -v ON_ERROR_STOP=1 -c "select cron.alter_job(jobid, active := false) from cron.job where jobid = any('{$cron_paused}'::bigint[])" >/dev/null
 UF_OFF="update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one; select cron.unschedule(jobid) from cron.job where jobname = 'unfinished-accounts-purge'"
 psql "$SRC_DB" -X -q -v ON_ERROR_STOP=1 -c "update private.unfinished_accounts_cursor set switched_on = now(), after_created = now() - interval '30 days' where one" \
   -c "select cron.schedule('unfinished-accounts-purge', '41 3 29 2 *', 'select private.unfinished_accounts_purge()')" >/dev/null
 dump="$work/dump"; mkdir -p "$dump"
+# Not part of a restore: the rehearsal's own read of the restored row counts, as the last step of the restore's
+# transaction, before any restored pg_cron job can run (they are scheduled by platform-objects.sql in that transaction).
+printf '%s\n' '\pset format unaligned' '\pset tuples_only on' "\\o '$work/counts-DST'" "$COUNTS;" '\o' > "$work/count-restore.sql"
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/roles.sql" --role-only >/dev/null 2>&1
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/schema.sql" >/dev/null 2>&1
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/data.sql" --use-copy --data-only -x "storage.buckets_vectors" -x "storage.vector_indexes" >/dev/null 2>&1
@@ -69,6 +81,7 @@ psql --single-transaction --variable ON_ERROR_STOP=1 \
   --command 'SET session_replication_role = replica' --file "$dump/data.sql" \
   --command 'SET session_replication_role = origin' --file "$dump/platform-objects.sql" \
   --file "$dump/history_schema.sql" --file "$dump/history_data.sql" \
+  --file "$work/count-restore.sql" \
   --dbname "$DST_DB" > "$work/restore.log" 2>&1
 check $? "logical restore into the empty stack (one transaction, stop on the first error)"
 
@@ -88,11 +101,12 @@ bash "$ROOT/scripts/migration-audit/compare.sh" --reference "$work/fp-SRC" --tar
 check "${PIPESTATUS[0]}" "schema fingerprint of the restore equals the source (privileges, policies, triggers included)"
 set -e
 
-COUNTS="select format('%s.%s=%s', table_schema, table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text) from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('public', 'private', 'auth', 'storage', 'cron') and table_name <> 'job_run_details' order by 1"
-# Not under set -e: a difference (or a failed count) is a FAIL with the tables named, never a silent end of the script.
+# The source counted with its jobs still paused (and the restore inside its transaction, above). Not under set -e: a difference (or a failed count) is a FAIL with the tables named, never a silent end of the script.
 set +e
 psql "$SRC_DB" -X -A -t -v ON_ERROR_STOP=1 -c "$COUNTS" > "$work/counts-SRC"; counts_src=$?
-psql "$DST_DB" -X -A -t -v ON_ERROR_STOP=1 -c "$COUNTS" > "$work/counts-DST"; counts_dst=$?
+psql "$SRC_DB" -X -q -v ON_ERROR_STOP=1 -c "$CRON_RESUME" >/dev/null; resumed=$?; CRON_RESUME=""
+[ -s "$work/counts-DST" ]; counts_dst=$?
+check "$resumed" "the source's pg_cron jobs active again, as before the dump"
 diff "$work/counts-SRC" "$work/counts-DST" > "$work/counts.diff"; counts_diff=$?
 set -e
 if [ "$counts_diff" != 0 ]; then echo "      row counts that differ (< source, > restore):"; grep '^[<>]' "$work/counts.diff" | sed 's/^/      /'; fi

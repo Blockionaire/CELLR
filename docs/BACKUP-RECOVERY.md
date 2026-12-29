@@ -455,7 +455,12 @@ bash scripts/db-backup/rehearse-restore.sh
 
 It backs up the repository's local stack (Storage tool + the six-file dump), starts a second, empty local stack,
 restores into it as above, compares the fingerprints, the row count of every table and the migration history, then
-restores the Storage files on top with `--fill-missing` and reads them back. On 2026-11-18: 7/7 checks passed (466
+restores the Storage files on top with `--fill-missing` and reads them back. Row counts are compared on a still
+source: its pg_cron jobs are paused from the dump until its rows are counted (and put back), and the restore is counted
+as the last step of its own transaction, before a restored job can run. A job that runs in between changes a count
+for a reason that is not the restore (`sign-in-counts-purge`, 0092, adds a row the first time it runs; the purges
+delete); this made the rehearsal fail on 2026-12-29, when that job ran between the dump and the count. Differing
+counts are printed table by table and count as a failed check. On 2026-11-18: 7/7 checks passed (466
 object groups equivalent, 99 tables with equal counts, 45 history versions identical, every file filled and verified).
 CI runs it on every pull request (§8).
 
