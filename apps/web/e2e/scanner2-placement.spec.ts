@@ -98,7 +98,9 @@ test.describe("a single scan started from a rack spot", () => {
     await scanSingle(page, size);
     await expect(place(page, "Wine fridge")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("add-spot")).toContainText("Wine fridge · Shelf 2 · Position 3");
-    await page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(
+      page.getByTestId("add-actions").getByRole("button", { name: "Add 1 bottle" }),
+    );
     await expect(page.getByText("In Wine fridge · Shelf 2 · Position 3.")).toBeVisible();
     expect(await spots(householdId)).toEqual([`${MARGAUX} @ Wine fridge 2:3`]);
     const [bottle] = await sql<{ id: string }>(
