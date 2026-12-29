@@ -10,7 +10,52 @@
     "earlier": "An earlier try did go through: {wine} ({vintage}) is on your wishlist.",
     "already": "A wish for {wine} ({vintage}) is on your wishlist already.",
     "earlierNote": "Nothing was saved this time. Add it only if you want this wish as well; to change the other one, edit it on your wishlist.",
-    "boughtHint": "Adds {wine} to your cellar and takes it off the wishlist"
+    "boughtHint": "Adds {wine} to your cellar and takes it off the wishlist",
+    "searchLabel": "Search your wishlist",
+    "searchPlaceholder": "Wine, country, year or note",
+    "arrange": "Sort and group",
+    "arranged": "Sort and group, {count} active",
+    "sort": {
+      "priceLow": "Price limit, lowest first",
+      "priceHigh": "Price limit, highest first"
+    },
+    "groupBy": "Group by",
+    "group": {
+      "none": "No groups",
+      "type": "Kind of wine",
+      "country": "Country",
+      "region": "Region",
+      "price": "Price limit",
+      "cellar": "In the cellar or not"
+    },
+    "unknown": {
+      "country": "Country not known",
+      "region": "Region not known",
+      "price": "No price limit"
+    },
+    "have": "Already in your cellar",
+    "haveNot": "Not in your cellar yet",
+    "noMatch": "Nothing on your wishlist matches.",
+    "noMatchBody": "Try another word, or fewer of them.",
+    "clearSearch": "Clear the search",
+    "openHint": "Opens the wine",
+    "addedBy": "Added by {name}",
+    "addedByYou": "Added by you",
+    "addedBySomeone": "Added by someone in your household",
+    "card": {
+      "loading": "Opening the wine…",
+      "failed": "This wish couldn't be loaded",
+      "more": "Getting the rest of this wine…",
+      "moreFailed": "The rest of this wine couldn't be loaded.",
+      "added": "Added",
+      "you": "You",
+      "someone": "Someone in your household",
+      "inCellar": "In your cellar",
+      "writtenFor": "Written about the {year}.",
+      "gone": "This wine is no longer on your wishlist",
+      "goneBody": "It was bought or taken off the list.",
+      "removedBody": "Changed your mind? Put it back with one tap."
+    }
   },
   "ratings": {
     "loading": "Opening your ratings…",

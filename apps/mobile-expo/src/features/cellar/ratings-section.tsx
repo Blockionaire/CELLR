@@ -43,11 +43,14 @@ const CITATION_URL = "https://doi.org/10.3390/bdcc7010020";
  */
 export function RatingsSection({
   context,
+  queryKey,
   vintageId,
   wineId,
   year,
 }: {
   context: CellarContext;
+  /** Where the answer is kept, for a page that is not a vintage's: a wish's card (`wishRatingsKey`). */
+  queryKey?: readonly unknown[];
   vintageId: string;
   wineId: string;
   year: number | null;
@@ -58,7 +61,7 @@ export function RatingsSection({
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
   const ratings = useQuery({
-    queryKey: wineRatingsKey(userId, householdId ?? "none", vintageId),
+    queryKey: queryKey ?? wineRatingsKey(userId, householdId ?? "none", vintageId),
     queryFn: ({ signal }) => fetchRatings(runtime.api, wineId, signal),
     enabled: householdId !== null,
   });

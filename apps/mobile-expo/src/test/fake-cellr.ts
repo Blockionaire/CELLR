@@ -46,6 +46,7 @@ import {
   type WineSourcesData,
   type VintageInsightView,
   type WineSummary,
+  type WishCardView,
   type WishlistItem,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
@@ -1033,6 +1034,19 @@ export function fakeCellr() {
     if (wishPath) {
       const wish = h.wishes.find((w) => w.id === decodeURIComponent(wishPath[1]!));
       if (!wish) return error(404, "NOT_FOUND");
+      if (method === "GET") {
+        const card: WishCardView = {
+          wish: wishView(h, wish),
+          wine: { appellation: null, grapes: [] },
+          image: null,
+          art: null,
+          currency: "EUR",
+          vintages: [],
+          tastings: [],
+          profile: null,
+        };
+        return jsonResponse(200, card);
+      }
       if (method === "PATCH") {
         const patch = body as Partial<Pick<WishlistItem, "year" | "note" | "maxPriceCents">>;
         if (patch.year !== undefined && wished(wish.wineId, patch.year, wish.id))

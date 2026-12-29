@@ -52,11 +52,21 @@ export function joinWords(words: readonly string[], locale: string): string {
   return `${first}${words.length > 2 ? "," : ""} and ${last}`;
 }
 
+/** What the sources ask of a page: a vintage's own (`VintageDetail`), or a wish's card, which has no bottles to list. */
+export interface SourcedPage extends Pick<VintageDetail, "vintageId" | "image" | "backImage"> {
+  wine: Pick<VintageDetail["wine"], "id" | "type" | "countryCode" | "region" | "appellation">;
+  drink: Pick<VintageDetail["drink"], "source" | "from" | "until">;
+  bottles: readonly { priceCents: number | null }[];
+  opened: readonly unknown[];
+  tastings: readonly unknown[];
+}
+export type SourcedInsight = Pick<VintageInsightView, "insight" | "valuation" | "myValueCents">;
+
 /** Where everything on the page comes from (the domain's `wineSourcesView`), from what the page already has. */
 export const sourcesOf = (
-  detail: VintageDetail,
+  detail: SourcedPage,
   data: WineSourcesData,
-  insight: VintageInsightView | null | undefined,
+  insight: SourcedInsight | null | undefined,
 ): WineSourcesView =>
   wineSourcesView({
     wine: {
