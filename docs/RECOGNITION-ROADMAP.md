@@ -413,8 +413,16 @@ whose mistakes on these three were measured on real labels, or a second, separat
 Two more hold from the first call on: the text of a label never reaches the research prompt, not as an instruction and not as
 a fact to repeat; and the server sends the database the domain's own match strings (`docs/MIGRATIONS.md`, "Release 0098").
 
-A printed base year or disgorgement is no part of the identity, so a look-up by key finds one profile for all of them.
-`compareIdentities` tells them apart only when it is given the text of both labels.
+**Owed in the pull request that adds the first caller** (code, with tests):
+
+- _A whole origin beside a smaller place._ "California" must not be shared when the label also prints a known smaller place
+  ("Napa Valley", "Wine of Origin Stellenbosch", "Barossa Valley", "Valle de Uco"). An address is no such place ("bottled
+  by …, Napa, CA"). To be tuned on real label photos, on a developer's own machine; the photos stay out of the repository.
+- _A base year is a release._ "Base 2018" becomes part of the identity: two that both show another one are different, and one
+  that shows it beside one that does not is unresolved. Today it is no part of it, so a look-up by key finds one profile for
+  every base year, and `compareIdentities` sees a difference only when it is given the text of both labels.
+- _"Wine of Australia" and "Product of Italy"_ name a country and no place: "wine of" and "product of" are not places.
+- _A print run must not hide a batch._ "Batch 3, 500 bottles" still names batch 3.
 
 **Known limits.**
 
