@@ -260,6 +260,87 @@ const withoutShare = (text: string) => text.replace(SHARE, " ").replace(/\s+/g, 
 export const grapeNamed = (text: string): GrapeName | null =>
   byName().get(normalizeText(withoutShare(text))) ?? null;
 
+/** Also the name of a place ("Vino Nobile di Montepulciano"): a grape only where the label lists its grapes. */
+export const ALSO_A_PLACE: ReadonlySet<string> = new Set(["montepulciano"]);
+
+/** Other grapes, not in the list or more than one: never taken for a slip of the pen of the one they look like. */
+const NO_SLIP: ReadonlySet<string> = new Set([
+  "lairen",
+  "pinela",
+  "auxerrois",
+  "humagne",
+  "morrastel",
+  "pelaverga",
+  "albarin",
+  "verdello",
+  "pedro gimenez",
+  "torrontel",
+  "molinera",
+]);
+
+/** Letters added, left out, changed or swapped between two words, counted up to `most`; more is `most + 1`. */
+function slips(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let before: number[] = [];
+  let last = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let n = Math.min(
+        last[j]! + 1,
+        row[j - 1]! + 1,
+        last[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        n = Math.min(n, before[j - 2]! + 1);
+      row.push(n);
+    }
+    if (Math.min(...row) > most) return most + 1;
+    [before, last] = [last, row];
+  }
+  return Math.min(last[b.length]!, most + 1);
+}
+
+/** Words that tell one grape from another of the same family ("Cabernet Blanc"): never a slip of the pen. */
+const COLOURS =
+  "blanc,blanche,noir,gris,rouge,rose,vert,bianco,bianca,nero,nera,grigio,rosso,rossa,rosa,blanco,blanca,negro,negra," +
+  "tinto,tinta,roja,branco,branca,weiss,weisser,rot,roter,blau,blauer,grau,grauer,musque,dore,jaune,moscato,precoce";
+
+let words: Set<string> | null = null;
+const grapeWords = (): ReadonlySet<string> =>
+  (words ??= new Set([
+    ...COLOURS.split(","),
+    ...[...byName().keys()].flatMap((n) => n.split(" ")),
+  ]));
+
+/** Whether `said` can be `name` written wrong: word for word, and no word that differs is a grape's word itself. */
+function writtenWrong(said: string, name: string): boolean {
+  const [ours, theirs] = [said.split(" "), name.split(" ")];
+  if (ours.length !== theirs.length) return ours.join("") === theirs.join("");
+  return ours.every((word, i) => word === theirs[i] || !grapeWords().has(word));
+}
+
+/**
+ * The grape that was probably meant by a name we do not know ("Merlott"), or null: one letter off, two in a very long
+ * name, with the same first letter, and only when one grape is nearest. Our list is not complete, so a name that may be
+ * another grape is left alone. To offer, never to fill in.
+ */
+export function likelyGrape(written: string): GrapeName | null {
+  const said = normalizeText(withoutShare(written));
+  if (said.length < 5 || byName().has(said) || NO_SLIP.has(said)) return null;
+  const most = said.length < 12 ? 1 : 2;
+  let nearest = most + 1;
+  let found = new Set<GrapeName>();
+  for (const [name, grape] of byName()) {
+    if (name[0] !== said[0] || name.length < 4) continue;
+    const n = slips(said, name, most);
+    if (n > most || !writtenWrong(said, name)) continue;
+    if (n < nearest) [nearest, found] = [n, new Set()];
+    if (n === nearest) found.add(grape);
+  }
+  return found.size === 1 ? [...found][0]! : null;
+}
+
 /** "Syrah, Grenache & Mourvèdre" → its grapes, as written. */
 export function splitGrapes(text: string): string[] {
   // the shares first: the comma of "12,5%" separates nothing

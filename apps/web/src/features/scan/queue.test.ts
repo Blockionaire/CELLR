@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { addedWines, BatchEnrichment } from "./enrichment";
 import {
   MAX_BOTTLES_PER_ADD,
   type LabelFacts,
@@ -1104,6 +1105,38 @@ describe("snapshot and restore", () => {
     const blobs = new Map(q.items.filter((i) => i.file).map((i) => [i.id, i.file!]));
     return { ...made, blobs };
   }
+
+  it("a reload keeps whether the server profiles each added wine, and its profile queue pays for none of those unasked", async () => {
+    const { q } = await read([found(), found(), found()]);
+    const [a, b, c] = q.items;
+    // the adds' answers: the server profiles wine 1 itself (and its attempt failed: nothing to reuse below), not
+    // wine 2; wine 3's answer is not known (as for a recovered add)
+    q.finish(a!.id, "Added", added({ vintageId: "v-1", serverProfiles: true }));
+    q.finish(b!.id, "Added", added({ vintageId: "v-2", serverProfiles: false }));
+    q.finish(c!.id, "Added", added({ vintageId: "v-3" }));
+    const back = parseSnapshot(JSON.parse(JSON.stringify(q.snapshot())))!;
+    expect(back.items.map((i) => i.added?.serverProfiles)).toEqual([true, false, undefined]);
+    expect(back.items[2]!.added).not.toHaveProperty("serverProfiles");
+    // what is stored there and is not a boolean is "not known" too
+    const odd = JSON.parse(JSON.stringify(q.snapshot()));
+    odd.items[0].added.serverProfiles = "yes";
+    expect(parseSnapshot(odd)!.items[0]!.added).not.toHaveProperty("serverProfiles");
+
+    // the page after the reload: a new profile queue over the batch as read back
+    const paid: string[] = [];
+    const queue = new BatchEnrichment({
+      reuse: async () => ({ kind: "missing" }),
+      generate: async (vintageId) => {
+        paid.push(vintageId);
+        return { kind: "available" };
+      },
+      sleep: async () => {},
+    });
+    await queue.sync(addedWines(back.items));
+    expect(paid).toEqual(["v-2"]);
+    await queue.start();
+    expect(paid).toEqual(["v-2", "v-1", "v-3"]);
+  });
 
   it("is plain data: no photo, no local preview, and it survives JSON", async () => {
     const { q } = await everyStatus();

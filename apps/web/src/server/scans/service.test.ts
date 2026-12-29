@@ -610,6 +610,16 @@ describe("scanning a label", () => {
       await down.service.scan({ photo });
       expect([...remembered.state.reads, ...notLabel.state.reads, ...down.state.reads]).toEqual([]);
     });
+
+    it("a grape read as the producer is not noted; a place is, as estates are called after places", async () => {
+      const of = async (producer: string) => {
+        const { service, state } = setup({ answer: raw({ producer }) });
+        await service.scan({ photo });
+        return state.reads.map((read) => read.producer);
+      };
+      expect(await of("Gewurztraminer")).toEqual([]);
+      expect(await of("Margaux")).toEqual(["Margaux"]);
+    });
   });
 
   describe("database-first recognition: the printed label text", () => {

@@ -61,30 +61,31 @@ export type PlannedPlace =
   | { kind: "gone"; label: string; slot?: Slot };
 
 /**
- * What the server refused as no longer there while adding: a whole place (`slot` null), or a spot of a place that had
- * `rows` by `cols` spots when it was sent. Remembered, so that places read before that do not bring it back.
+ * What the server refused as no longer there: a whole place (`slot` null), or a spot the places read at `readAt` still
+ * showed. Remembered, so that places read before that do not bring it back.
  */
 export type LostPlace =
-  | { locationId: string; slot: null }
-  | { locationId: string; slot: Slot; rows: number; cols: number };
+  { locationId: string; slot: null } | { locationId: string; slot: Slot; readAt: number };
 
 /** A place as the plan sees it: `lost` are spots the server refused, although the place as read still shows them. */
 export type PlanUnit = RackUnit & { lost?: readonly Slot[] };
 
 /**
  * The places without what the server said is gone. A deleted place never comes back (its id is not used again). A lost
- * spot counts only while the place is still read at the size it had: at another size, the places were read again.
+ * spot can: the place may be made larger again. So it counts only for the very read that showed it (`readAt`: which
+ * read of the places `units` is, null for one made after every refusal), never for a later one, whatever that says.
  */
 export function placesLeft(
   units: readonly RackUnit[],
   lost: readonly LostPlace[] = [],
+  readAt: number | null = 0,
 ): readonly PlanUnit[] {
   if (lost.length === 0) return units;
   return units
     .filter((u) => !lost.some((l) => l.slot === null && l.locationId === u.id))
     .map((u) => {
       const spots = lost.flatMap((l) =>
-        l.slot && l.locationId === u.id && l.rows === u.rows && l.cols === u.cols ? [l.slot] : [],
+        l.slot && l.locationId === u.id && l.readAt === readAt ? [l.slot] : [],
       );
       return spots.length > 0 ? { ...u, lost: spots } : u;
     });
@@ -265,16 +266,43 @@ export function planPlaces(
 
 /**
  * The places as the picker of photo `key` should show them: the spots planned for the other photos are taken
- * (named `labelOf(n)`, "Photo 2"), so the person never picks a spot twice. The cellar's own bottles stay as they are.
+ * (named `labelOf(n)`, "Photo 2"), so the person never picks a spot twice. A lost spot (`placesLeft`) is not free either
+ * (named `lostLabel`). The cellar's own bottles stay as they are.
  */
 export function unitsForPicking(
-  units: readonly RackUnit[],
+  units: readonly PlanUnit[],
   plan: ReadonlyMap<string, PlannedPlace>,
   items: readonly PlanItem[],
   key: string,
   labelOf: (n: number) => string,
+  lostLabel = "",
 ): RackUnit[] {
   const extra = new Map<string, PlacedBottle[]>();
+  const filled = (id: string, label: string, s: Slot): PlacedBottle => ({
+    bottleId: id,
+    vintageId: id,
+    producer: label,
+    wineName: "",
+    type: "red",
+    year: null,
+    region: null,
+    countryCode: null,
+    row: s.row,
+    col: s.col,
+    image: null,
+  });
+  for (const unit of units) {
+    if (!unit.lost) continue;
+    const taken = unit.bottles.flatMap((b) =>
+      b.row !== null && b.col !== null ? [{ row: b.row, col: b.col }] : [],
+    );
+    extra.set(
+      unit.id,
+      nextFreeSlots(unit, taken, unit.rows * unit.cols)
+        .filter((s) => !hasSpot(unit, s))
+        .map((s) => filled(`lost:${spotKey(s)}`, lostLabel, s)),
+    );
+  }
   for (const item of items) {
     const planned = plan.get(item.key);
     if (item.key === key || planned?.kind !== "placed") continue;
@@ -287,19 +315,7 @@ export function unitsForPicking(
         list.some((b) => b.row === s.row && b.col === s.col)
       )
         return;
-      list.push({
-        bottleId: `planned:${item.key}:${i}`,
-        vintageId: `planned:${item.key}`,
-        producer: labelOf(item.n),
-        wineName: "",
-        type: "red",
-        year: null,
-        region: null,
-        countryCode: null,
-        row: s.row,
-        col: s.col,
-        image: null,
-      });
+      list.push(filled(`planned:${item.key}:${i}`, labelOf(item.n), s));
     });
     extra.set(planned.locationId, list);
   }
