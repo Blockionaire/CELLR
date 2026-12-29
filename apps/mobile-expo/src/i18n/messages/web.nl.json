@@ -1128,6 +1128,7 @@
     "intro": "Vraag een AI wat die van deze wijn weet: hoe hij smaakt, wat je erbij eet, hoe hij kan rijpen. Het wordt één keer geschreven en blijft zo staan.",
     "ask": "Vertel me over deze wijn",
     "thinking": "Even opzoeken…",
+    "serverWriting": "De analyse wordt geschreven. Dat kan een paar minuten duren; verschijnt ze niet, dan kun je ze hier aanvragen.",
     "refresh": "Opnieuw schrijven",
     "notReady": "Hiervoor is nog één databasestap nodig. Al het andere werkt.",
     "style": "Stijl",

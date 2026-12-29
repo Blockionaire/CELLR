@@ -276,11 +276,41 @@ export function getRatingWeights(): RatingWeights {
 
 /**
  * The automatic wine profile after a wine is added (A5, docs/AUTO-PROFILE.md): on only when CELLR_AUTO_PROFILE is
- * exactly `on`. Unset, empty or anything else: off, and a profile is written only when the person asks for it, as
+ * exactly `on`, without spaces around it. Unset, empty or anything else (" on ", "ON", "true"): off, and a profile is written only when the person asks for it, as
  * before. Not part of CELLR_FEATURES, so `all` there never turns it on. Server only.
  */
 export function getAutoProfile(): boolean {
-  return process.env.CELLR_AUTO_PROFILE?.trim() === "on";
+  return process.env.CELLR_AUTO_PROFILE === "on";
+}
+
+let saidAutoProfileCannotRun = false;
+
+/**
+ * Whether the automatic profile can really run here: the switch is exactly `on` (`getAutoProfile`) AND the AI has a
+ * key AND both budgets an automatic call must hold are configured: the person's share (AI_BUDGET_PERSON_DAILY_USD or
+ * AI_BUDGET_PERSON_MONTHLY_USD) and the platform total (AI_BUDGET_DAILY_USD or AI_BUDGET_MONTHLY_USD). Without one of
+ * them every automatic call would be refused (`requireHold`), so the add must not answer `autoProfile: true`: the
+ * client would then ask nothing and nobody would write the profile. Said once per server instance when the switch is
+ * on but this is not; names only, never a value.
+ */
+export function autoProfileCanRun(): boolean {
+  if (!getAutoProfile()) return false;
+  const budget = getAiBudgetEnv();
+  const missing = [
+    ...(getAiEnv().apiKey === null ? ["OPENAI_API_KEY"] : []),
+    ...(budget.personDailyUsdMicro === null && budget.personMonthlyUsdMicro === null
+      ? ["AI_BUDGET_PERSON_DAILY_USD|AI_BUDGET_PERSON_MONTHLY_USD"]
+      : []),
+    ...(budget.dailyUsdMicro === null && budget.monthlyUsdMicro === null
+      ? ["AI_BUDGET_DAILY_USD|AI_BUDGET_MONTHLY_USD"]
+      : []),
+  ];
+  if (missing.length === 0) return true;
+  if (!saidAutoProfileCannotRun) {
+    saidAutoProfileCannotRun = true;
+    logWarn("auto_profile_cannot_run", { missing: missing.join(",") });
+  }
+  return false;
 }
 
 let reportedUnknownParts = "";

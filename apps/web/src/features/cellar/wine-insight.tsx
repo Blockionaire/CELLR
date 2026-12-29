@@ -27,6 +27,7 @@ import {
   useGenerateInsight,
   useInsight,
   useSaveMyValue,
+  useServerWriting,
   useValuate,
 } from "@/features/insights/hooks";
 import { WineConsentCard } from "@/features/ai-consent/wine";
@@ -79,6 +80,8 @@ export function AboutSection({
   const view: VintageInsightView | undefined = data;
   const out = view?.insight?.output ?? null;
   const action = view ? profileAction(view) : null;
+  // the server writes it itself (CELLR_AUTO_PROFILE): said calmly, and read again until it lands or the wait is over
+  const serverWriting = useServerWriting(vintageId, out !== null);
 
   // The consent card stays while the profile is asked again after "Allow" (it says the choice is saved), and after
   // "Not now" (it offers to allow it); it goes once the profile came.
@@ -133,6 +136,10 @@ export function AboutSection({
                 {t("writtenOn", { day: day(view.insight!.generatedAt) })}
               </p>
             </>
+          ) : serverWriting && !busy ? (
+            <p className="text-body text-ink-2" data-testid="insight-server">
+              {t("serverWriting")}
+            </p>
           ) : (
             <div className="flex flex-col items-start gap-3">
               <p className="text-body text-ink-2">{t("intro")}</p>
