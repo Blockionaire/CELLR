@@ -42,6 +42,24 @@ export function haveIt(
   return bottles ? { kind: "same", year, bottles } : { kind: "other", year, years: there };
 }
 
+const YEARS_SHOWN = 6;
+
+/**
+ * The years as the sentence "from 2016, 2012 and without a vintage" takes them (`scan.have.from`): the known ones in one
+ * text, "none" without any, and whether there are bottles without a vintage beside them. Never "NV" in the middle of it.
+ */
+export function yearsSaid(years: readonly (number | null)[]): {
+  years: string;
+  also: "yes" | "no";
+} {
+  const known = years.filter((y) => y !== null);
+  if (known.length === 0) return { years: "none", also: "no" };
+  return {
+    years: known.slice(0, YEARS_SHOWN).join(", ") + (known.length > YEARS_SHOWN ? ", …" : ""),
+    also: known.length < years.length ? "yes" : "no",
+  };
+}
+
 /** The wines in the order they were suggested, but one of which this very year is there before the others. */
 export function sameYearFirst<W extends Pick<WineSummary, "id">>(
   wines: readonly W[],

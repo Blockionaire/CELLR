@@ -1,5 +1,6 @@
 import {
   haveIt,
+  isAsked,
   placeLine,
   sameYearFirst,
   type NearWine,
@@ -37,7 +38,10 @@ export const wineDetail = (
     [t(`wineTypes.${wine.type}`), placeLine(wine.region, wine.countryCode, locale)]
       .filter(Boolean)
       .join(" · "),
-    haveText(t, haveIt(beside.years, wine.id, beside.year)),
+    // only asked about: all the years there are of it, and never "you have this wine"
+    isAsked(why)
+      ? haveText(t, haveIt(beside.years, wine.id, undefined), true)
+      : haveText(t, haveIt(beside.years, wine.id, beside.year)),
     why.map((reason) => t(`scan.why.${reason}`)).join(" · "),
   ]
     .filter(Boolean)

@@ -2005,9 +2005,11 @@
       "batchHint": "Tot 20 wijnen achter elkaar: een foto per etiket, gelezen terwijl je doorgaat. Daarna controleren en toevoegen."
     },
     "have": {
-      "same": "Je hebt deze wijn van {year}: {count, plural, one {# fles} other {# flessen}}.",
-      "other": "Je hebt deze wijn, van {years}. Deze fles is van een ander jaar ({year}): dat jaar komt erbij.",
-      "unknown": "Je hebt deze wijn, van {years}."
+      "from": "{years, select, none {zonder jaargang} other {van {years}{also, select, yes { en zonder jaargang} other {}}}}",
+      "same": "Je hebt deze wijn {from}: {count, plural, one {# fles} other {# flessen}}.",
+      "other": "Je hebt deze wijn, {from}. {year, select, none {Deze fles heeft geen jaargang: die komt erbij.} other {Deze fles is van {year}: dat jaar komt erbij.}}",
+      "unknown": "Je hebt deze wijn, {from}.",
+      "ask": "Deze ligt in je kelder, {from}. Is het dezelfde wijn?"
     },
     "why": {
       "catalog_identity": "Precies deze naam in de CELLR-catalogus",
@@ -2015,6 +2017,8 @@
       "own_identity": "Je eigen wijn, precies deze naam",
       "own_similar": "Je eigen wijn, met een vergelijkbare naam",
       "similar_name": "Een vergelijkbare naam, niet dezelfde",
+      "maker_written": "De producent staat hier anders geschreven",
+      "style_word": "Maar één van de twee namen zegt hoe droog of zoet hij is",
       "other_bottling": "Een andere botteling met een vergelijkbare naam",
       "producer_only": "Dezelfde producent; er is geen wijnnaam gelezen",
       "type_differs": "Een andere kleur dan gelezen",

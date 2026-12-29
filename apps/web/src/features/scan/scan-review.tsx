@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { limitMessage } from "@/lib/limit-message";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  askedBecause,
   checkListOf,
   countryName,
   creditOf,
@@ -275,13 +276,30 @@ export function ScanReview({
   const canSearch = wines.length > 0 || catalogSearch;
 
   /** Why the resolver offers this wine (WI-03), in words: what tells the candidates apart. */
-  const whyOf = (wineId: string): string | undefined => {
-    const reasons = result.resolution?.reasons[wineId];
+  const whyOf = (wine: WineSummary): string | undefined => {
+    // matched again on this device: the server's reasons are gone, but what there is to ask is always said
+    const asked = askedOf(wine);
+    const reasons = result.resolution?.reasons[wine.id] ?? (asked.length > 0 ? asked : null);
     if (!reasons) return undefined;
     return reasons
       .filter((r): r is ResolveReason => (RESOLVE_REASONS as readonly string[]).includes(r))
       .map((r) => t(`why.${r}`))
       .join(" · ");
+  };
+  /** Only a question, for what was read or for what is typed now: then it is not said that they have this wine. */
+  const askedOf = (wine: WineSummary, by: Parameters<typeof askedBecause>[0] | null = facts) =>
+    (by && askedBecause(by, wine)) ?? [];
+  const haveOf = (wine: WineSummary) =>
+    have.textOf(wine.id, year, askedOf(wine).length > 0 ? "asked" : "full");
+  /** The same for a wine that the typed fields look like, with why it is asked. */
+  const haveNear = (wine: WineSummary) => {
+    const asked = askedOf(wine, fields);
+    return [
+      have.textOf(wine.id, year, asked.length > 0 ? "asked" : "full"),
+      ...asked.map((r) => `${t(`why.${r}`)}.`),
+    ]
+      .filter(Boolean)
+      .join(" ");
   };
 
   function choose(next: Pick, how: Choice) {
@@ -578,10 +596,10 @@ export function ScanReview({
                     <Candidate
                       wine={w}
                       year={have.isOther(w.id, year) ? null : yearText}
-                      have={have.textOf(w.id, year)}
+                      have={haveOf(w)}
                       selected={pick?.kind === "wine" && pick.wine.id === w.id}
                       onPick={() => choose({ kind: "wine", wine: w }, "candidate")}
-                      why={whyOf(w.id)}
+                      why={whyOf(w)}
                       art={match && w.id === match.id ? result.art : undefined}
                     />
                   </li>
@@ -593,9 +611,9 @@ export function ScanReview({
               <Candidate
                 wine={pick.wine}
                 year={have.isOther(pick.wine.id, year) ? null : yearText}
-                have={have.textOf(pick.wine.id, year)}
+                have={haveOf(pick.wine)}
                 art={match && pick.wine.id === match.id ? result.art : undefined}
-                why={whyOf(pick.wine.id)}
+                why={whyOf(pick.wine)}
               />
             )}
 
@@ -764,7 +782,7 @@ export function ScanReview({
                 inCellar,
               })}
               near={near}
-              have={(wineId) => have.textOf(wineId, year)}
+              have={haveNear}
               onPick={(wine) => {
                 choose({ kind: "wine", wine }, "candidate");
                 // to the wine that is chosen now, in place of the fields

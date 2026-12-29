@@ -16,15 +16,18 @@ import { ESTATE_WORDS, type LabelFacts } from "./scan";
  * external source's; what is searched for by hand does not pass here and stays broad.
  *
  * - The producer: the same words, apart from case, accents, words for a kind of house ("Azienda Agricola", "Château") and
- *   one slipped letter. An extra word, a first name for instance, is another producer. An appellation, a region or a grape
- *   is never a producer: what stands beside it is then all there is to tell two houses apart.
+ *   one slipped letter. An extra word, a first name for instance, is another producer; only a wine with the same name of
+ *   its own is then asked about ("Conterno, Francia" and "Giacomo Conterno, Barolo Francia"; never "Conterno, Barolo").
+ *   An appellation, a region or a grape is never a producer: what stands beside it is then all there is to tell two houses
+ *   apart.
  * - The name, in the same way. A label without a name of its own is called by its appellation, or after its producer.
  * - No producer read: nothing is suggested, and the producer is asked for.
  *
  * Another kind (red, white) or country is not decided here: such a wine is offered with that said (wine-resolver.ts).
  */
-export type ReadWine = Pick<LabelFacts, "producer" | "name"> &
-  Partial<Pick<LabelFacts, "type" | "year" | "region" | "appellation">>;
+export type ReadWine = Pick<LabelFacts, "producer" | "name"> & {
+  [K in "type" | "year" | "region" | "appellation"]?: LabelFacts[K] | undefined;
+};
 
 const MAX_TEXT = 240;
 
@@ -98,12 +101,20 @@ function alike(a: readonly string[], b: readonly string[]): boolean {
 
 const withoutLinks = (words: readonly string[]) => words.filter((w) => !LINKS.has(w));
 
+/** The words of a producer's name; one made of little words only ("Dei") keeps them. */
+const makerWords = (name: string): string[] => {
+  const all = wordsOf(name);
+  const kept = withoutLinks(all);
+  return kept.length > 0 ? kept : all;
+};
+
+const isHouseWord = (word: string) => ESTATE_WORDS.has(word) || HOUSE_WORDS.has(word);
+const telling = (words: readonly string[]) => words.filter((w) => !isHouseWord(w));
+
 /** Whether two names are one producer's. */
 export function sameMaker(a: string, b: string): boolean {
-  const [x, y] = [withoutLinks(wordsOf(a)), withoutLinks(wordsOf(b))];
+  const [x, y] = [makerWords(a), makerWords(b)];
   if (x.length === 0 || y.length === 0) return false;
-  const telling = (words: readonly string[]) =>
-    words.filter((w) => !ESTATE_WORDS.has(w) && !HOUSE_WORDS.has(w));
   const [left, right] = [telling(x), telling(y)];
   if (left.length > 0 && right.length > 0) {
     if (!alike(left, right)) return false;
@@ -111,6 +122,24 @@ export function sameMaker(a: string, b: string): boolean {
     if (notAMaker(left.join(" ")) === null && notAMaker(right.join(" ")) === null) return true;
   }
   return alike(x, y);
+}
+
+/**
+ * Whether one of two names is the other with words left out: "Conterno" and "Giacomo Conterno", "Jadot" and "Louis
+ * Jadot". It may be the short form of one producer or another of that surname; the names alone do not tell.
+ */
+function shorterMaker(a: string, b: string): boolean {
+  const within = (few: readonly string[], more: readonly string[]) =>
+    few.length > 0 &&
+    few.length < more.length &&
+    wordsOnlyIn(few.map(folded), more.map(folded)).length === 0 &&
+    notAMaker(few.join(" ")) === null;
+  const [x, y] = [telling(makerWords(a)), telling(makerWords(b))];
+  if (within(x, y) || within(y, x)) return true;
+  // "Dei" and "Cantine Dei": beside a word for a house, a little word is what tells
+  const [all, others] = [wordsOf(a), wordsOf(b)];
+  const little = (words: readonly string[]) => withoutLinks(words).length === 0;
+  return (little(all) && within(all, others)) || (little(others) && within(others, all));
 }
 
 const SAME_NAME: ReadonlySet<IdentityRelation> = new Set(["same", "variant", "uncertain"]);
@@ -138,7 +167,11 @@ const without = (name: string, part: string) => ` ${name} `.replace(` ${part} `,
 function sameWineName(read: ReadWine, wine: SuggestedWine, producer: string): boolean {
   const drop = (word: string) =>
     word === String(read.year ?? "") ||
-    (Boolean(read.type) && read.type === wine.type && COLOUR_WORDS[word] === wine.type);
+    // ("Brut" says more than that it sparkles: it is asked about, `askedBecause`)
+    (Boolean(read.type) &&
+      read.type === wine.type &&
+      COLOUR_WORDS[word] === wine.type &&
+      !STYLE_WORDS.has(word));
   const plain = (text: string) => plainName(text, drop);
   const said = read.name?.trim() ?? "";
   const place = read.appellation?.trim() || read.region?.trim() || "";
@@ -170,10 +203,103 @@ export const makerRead = (read: Pick<LabelFacts, "producer">): string | null => 
   return producer !== "" && notAMaker(producer) === null ? producer : null;
 };
 
-/** Whether this wine may be suggested for what was read: the same producer and the same name. */
-export function mayBeThisWine(read: ReadWine, wine: SuggestedWine): boolean {
-  const producer = makerRead(read);
-  return (
-    producer !== null && sameMaker(producer, wine.producer) && sameWineName(read, wine, producer)
+/** Words of quality and age that many wines of one place have: with nothing else they are no name of a wine's own. */
+const QUALITY_WORDS: ReadonlySet<string> = new Set(
+  (
+    "reserve,reserva,riserva,gran,grand,grande,cru,crus,premier,1er,superiore,classico,classica,crianza,roble,joven," +
+    "selection,selezione,seleccion,vieilles,vignes,old,vines,alte,reben,viejas,vinas,millesime,vintage,nv," +
+    "kabinett,spatlese,auslese,beerenauslese,trockenbeerenauslese,eiswein,smaragd,federspiel,vendanges,tardives"
+  ).split(","),
+);
+
+/** How sweet or dry it is. "Late harvest" is not among them: that is another wine. */
+const STYLE_WORDS: ReadonlySet<string> = new Set(
+  (
+    "brut,extra,nature,zero,dosage,demi,demisec,sec,secco,seco,dry,trocken,halbtrocken,halb,feinherb,lieblich,suss,suess," +
+    "doux,moelleux,amabile,dolce"
+  ).split(","),
+);
+
+const plainWords = (text: string) =>
+  normalizeText(text.slice(0, MAX_TEXT)).split(" ").filter(Boolean);
+const MOST_WORDS = 16;
+
+/**
+ * Whether a name is the wine's own: something is left of it beside the appellation, the region, the grape, the producer
+ * and words of colour and quality. "Francia" is, "Barolo", "Barbera d'Alba" and "Barolo Riserva" are not. A sparkling
+ * wine is known by what others only add ("Brut", "Brut Premier"), so those words count there.
+ */
+function hasOwnName(
+  name: string,
+  read: ReadWine,
+  wine: SuggestedWine,
+  sparkling: boolean,
+): boolean {
+  let words = plainWords(name).slice(0, MOST_WORDS);
+  // a known place or grape, also of more than one word: the longest first
+  for (let length = words.length; length > 0; length--)
+    for (let at = 0; at + length <= words.length; at++) {
+      const what = notAMaker(words.slice(at, at + length).join(" "));
+      if (what === null || (what === "type" && sparkling)) continue;
+      words = [...words.slice(0, at), ...words.slice(at + length)];
+      at--;
+    }
+  const said = new Set(
+    [read.producer, wine.producer, read.appellation, read.region].flatMap((text) =>
+      text ? [...plainWords(text), ...wordsOf(text)] : [],
+    ),
   );
+  return words.some(
+    (w) =>
+      !said.has(w) &&
+      !LINKS.has(w) &&
+      !ORIGIN_WORDS.has(w) &&
+      !/^(\d+|[a-z])$/.test(w) &&
+      (STYLE_WORDS.has(w)
+        ? sparkling
+        : !Object.hasOwn(COLOUR_WORDS, w) && (sparkling || !QUALITY_WORDS.has(w))),
+  );
+}
+
+/** Why a wine is only asked about: the producer is written longer or shorter, or one name has a style word more. */
+export type AskedBecause = "maker_written" | "style_word";
+
+/** What there is to ask before this can be the wine: nothing for the same producer and name; null for another wine. */
+export function askedBecause(read: ReadWine, wine: SuggestedWine): AskedBecause[] | null {
+  const producer = makerRead(read);
+  if (producer === null) return null;
+  const same = sameMaker(producer, wine.producer);
+  if (same && sameWineName(read, wine, producer)) return [];
+  if (!same && !shorterMaker(producer, wine.producer)) return null;
+  const said = read.name?.trim() ?? "";
+  const sparkling = (read.type ?? wine.type) === "sparkling";
+  // either form of the producer may stand in a wine's name
+  const named = (of: ReadWine, theirs: SuggestedWine) =>
+    sameWineName(of, theirs, producer) || sameWineName(of, theirs, wine.producer);
+  const written: AskedBecause[] = same ? [] : ["maker_written"];
+  if (!same && hasOwnName(said, read, wine, sparkling) && named(read, wine)) return written;
+
+  const styled = (text: string) => plainWords(text).some((w) => STYLE_WORDS.has(w));
+  const bare = (text: string) =>
+    plainWords(text)
+      .filter((w) => !STYLE_WORDS.has(w))
+      .join(" ");
+  const name = bare(said);
+  const besides = [wine.name, ...(wine.aliases ?? [])].some(
+    (theirs) =>
+      styled(said) !== styled(theirs) &&
+      hasOwnName(name, read, wine, sparkling) &&
+      named({ ...read, name }, { ...wine, name: bare(theirs), aliases: [] }),
+  );
+  return besides ? [...written, "style_word"] : null;
+}
+
+/**
+ * Whether this wine may be suggested for what was read. `same`: the same producer and the same name. `ask`: the wine's
+ * own name fits, but the producer is written longer or shorter, or only one of the names has a style word. It is offered
+ * as a question with that said, so that nobody gets a second of a wine they have; it is never the answer.
+ */
+export function mayBeThisWine(read: ReadWine, wine: SuggestedWine): "same" | "ask" | null {
+  const because = askedBecause(read, wine);
+  return because === null ? null : because.length === 0 ? "same" : "ask";
 }

@@ -4,7 +4,7 @@ import { nearlyOwn } from "./near-wine";
 import { mayBeThisWine, sameMaker } from "./same-wine";
 import { matchLabel, suggestWine, type LabelFacts } from "./scan";
 import { matchLabelSafely, resolveWine } from "./wine-resolver";
-import { haveIt, sameYearFirst, wineYearsOf } from "./wine-years";
+import { haveIt, sameYearFirst, wineYearsOf, yearsSaid } from "./wine-years";
 
 const facts = (over: Partial<LabelFacts> = {}): LabelFacts => ({
   producer: "Giacomo Conterno",
@@ -132,6 +132,133 @@ describe("the producer", () => {
   });
 });
 
+describe("a producer written longer or shorter: a question, never the answer", () => {
+  const read = (producer: string, name: string | null, over: Partial<LabelFacts> = {}) =>
+    facts({ producer, name, ...over });
+  const none = { appellation: null, region: null, countryCode: null };
+
+  it("the wine's own name fits: offered with that said", () => {
+    const own = wine("Giacomo Conterno", "Barolo Francia");
+    expect(resolveWine(read("Conterno", "Francia"), [own])).toMatchObject({
+      status: "ambiguous",
+      candidates: [{ wine: { id: own.id }, exact: false, reasons: ["maker_written"] }],
+    });
+    expect(matchLabelSafely(read("Conterno", "Barolo Francia"), [own]).outcome).toBe("choose");
+  });
+
+  it("never by the appellation, the grape, the producer or a word of quality alone", () => {
+    for (const [name, theirs] of [
+      ["Barolo", "Barolo"],
+      [null, "Barolo"],
+      ["Barolo Riserva", "Barolo Riserva"],
+      ["Nebbiolo", "Nebbiolo"],
+      ["Barbera d'Alba", "Barbera d'Alba"],
+      ["Langhe Nebbiolo", "Langhe Nebbiolo"],
+      ["Conterno", "Giacomo Conterno"],
+    ] as const)
+      expect(
+        offered(read("Conterno", name), [wine("Giacomo Conterno", theirs)]),
+        `${name}`,
+      ).toEqual([]);
+  });
+
+  it("known houses in both writings", () => {
+    for (const [short, long, name, type] of [
+      ["Jadot", "Louis Jadot", "Clos des Ursules", "red"],
+      ["Chapoutier", "M. Chapoutier", "Les Meysonniers", "red"],
+      ["Roederer", "Louis Roederer", "Cristal", "sparkling"],
+      ["Veuve Clicquot", "Veuve Clicquot Ponsardin", "Brut", "sparkling"],
+      ["Niepoort", "Niepoort Vinhos", "Batuta", "red"],
+    ] as const)
+      for (const [label, theirs] of [
+        [short, long],
+        [long, short],
+      ] as const)
+        expect(
+          mayBeThisWine(read(label, name, { ...none, type }), wine(theirs, name, { type })),
+          `${label} / ${theirs}`,
+        ).toBe("ask");
+  });
+
+  it("another first name is still another producer", () => {
+    expect(
+      mayBeThisWine(read("Aldo Conterno", "Francia"), wine("Giacomo Conterno", "Francia")),
+    ).toBeNull();
+  });
+
+  it("does not stand beside a wine that was found, except one's own beside the catalogue's", () => {
+    const own = wine("Conterno", "Francia");
+    const other = wine("Giacomo Conterno", "Francia");
+    const label = read("Conterno", "Francia");
+    expect(matchLabelSafely(label, [other, own])).toMatchObject({
+      outcome: "found",
+      matches: [{ wine: { id: own.id } }],
+    });
+    const catalog = { ...own, id: "catalog", catalog: true };
+    expect(matchLabelSafely(label, [other, catalog])).toMatchObject({
+      outcome: "choose",
+      matches: [{ wine: { id: "catalog" } }, { wine: { id: other.id } }],
+    });
+    expect(matchLabelSafely(label, [{ ...other, catalog: true }, catalog]).outcome).toBe("found");
+  });
+
+  it("is asked too when the wine is typed", () => {
+    const typed = {
+      producer: "Conterno",
+      name: "Francia",
+      type: "red" as const,
+      countryCode: "",
+      region: "",
+    };
+    const own = wine("Giacomo Conterno", "Barolo Francia");
+    expect(nearlyOwn({ ...typed, appellation: "Barolo" }, [own], [])).toMatchObject([
+      { reasons: ["maker_written"] },
+    ]);
+    expect(nearlyOwn({ ...typed, name: "Barolo" }, [own], [])).toEqual([]);
+  });
+
+  it("a producer of little words only is itself, and asked beside a word for its house", () => {
+    expect(sameMaker("Dei", "DEI")).toBe(true);
+    expect(sameMaker("Dei", "Della")).toBe(false);
+    const own = wine("Cantine Dei", "Bossona");
+    expect(mayBeThisWine(read("Dei", "Bossona", none), own)).toBe("ask");
+  });
+});
+
+describe("a style word in one of the names only", () => {
+  const read = (name: string, over: Partial<LabelFacts> = {}) =>
+    facts({
+      producer: "Bollinger",
+      name,
+      type: "sparkling",
+      countryCode: "FR",
+      region: "Champagne",
+      appellation: "Champagne",
+      ...over,
+    });
+  const of = (name: string, over: Partial<WineSummary> = {}) =>
+    wine("Bollinger", name, { type: "sparkling", countryCode: "FR", ...over });
+
+  it("is asked about, in both directions", () => {
+    expect(resolveWine(read("Special Cuvée"), [of("Special Cuvée Brut")])).toMatchObject({
+      status: "ambiguous",
+      candidates: [{ reasons: ["style_word"] }],
+    });
+    expect(mayBeThisWine(read("Special Cuvée Brut"), of("Special Cuvée"))).toBe("ask");
+  });
+
+  it("not for two styles, a late harvest, or a name with nothing of its own", () => {
+    expect(mayBeThisWine(read("Special Cuvée Extra Brut"), of("Special Cuvée Brut"))).toBeNull();
+    expect(mayBeThisWine(read("Special Cuvée"), of("Special Cuvée Late Harvest"))).toBeNull();
+    expect(
+      mayBeThisWine(
+        read("Riesling", { type: "white", region: "Mosel", appellation: null, countryCode: "DE" }),
+        of("Riesling Trocken", { type: "white", countryCode: "DE" }),
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("the name", () => {
   const theirs = (...names: string[]) => names.map((name) => wine("Vietti", name));
   const read = (over: Partial<LabelFacts>) => facts({ producer: "Vietti", ...over });
@@ -165,8 +292,8 @@ describe("the name", () => {
     });
     const of = (name: string) => wine("Château Palmer", name, { countryCode: "FR" });
     for (const name of ["Château Palmer", "Margaux"])
-      expect(mayBeThisWine(palmer, of(name)), name).toBe(true);
-    expect(mayBeThisWine(palmer, of("Alter Ego"))).toBe(false);
+      expect(mayBeThisWine(palmer, of(name)), name).toBe("same");
+    expect(mayBeThisWine(palmer, of("Alter Ego"))).toBeNull();
   });
 
   it("the white of their red is offered with that said, never found", () => {
@@ -193,6 +320,13 @@ describe("the years there are of a suggested wine", () => {
     expect(haveIt(years, "a", 2019)).toEqual({ kind: "other", year: 2019, years: [2016, 2012] });
     expect(haveIt(years, "a", undefined)).toEqual({ kind: "unknown", years: [2016, 2012] });
     expect(haveIt(years, "c", 2019)).toBeNull();
+  });
+
+  it("as a sentence says them: bottles without a vintage are not a year called NV", () => {
+    expect(yearsSaid([2016, 2012])).toEqual({ years: "2016, 2012", also: "no" });
+    expect(yearsSaid([2016, null])).toEqual({ years: "2016", also: "yes" });
+    expect(yearsSaid([null])).toEqual({ years: "none", also: "no" });
+    expect(yearsSaid([8, 7, 6, 5, 4, 3, 2])).toEqual({ years: "8, 7, 6, 5, 4, 3, …", also: "no" });
   });
 
   it("the wine of which this very year is there comes first", () => {

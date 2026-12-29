@@ -149,8 +149,7 @@ export function ScanReview({
   const origins = newWineOrigins(review, draft.fields, used);
   // which years of a wine are there already, beside the year of this bottle as it stands below
   const beside = { years: own.years, year: typedYear(yearText, nv) };
-  const detailOf = (w: WineSummary) =>
-    wineDetail(w, { why: whyOf(result, w.id), beside, locale, t });
+  const detailOf = (w: WineSummary) => wineDetail(w, { why: whyOf(result, w), beside, locale, t });
   // by the year as read, so that they do not change places under the finger while a year is typed
   const facts = result.facts;
   const readYear = facts?.nonVintage ? null : (facts?.year ?? undefined);

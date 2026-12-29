@@ -1,6 +1,7 @@
 import {
   formatVintage,
   shareWord,
+  yearsSaid,
   type AddBottlesResult,
   type HaveIt,
   type ScanResult,
@@ -21,22 +22,19 @@ import { errorText, type Translate } from "../places/copy";
 
 export type { Translate };
 
-const YEARS_SHOWN = 6;
-
 /**
  * Which years of a suggested wine are in the cellar beside the bottle in hand, as the website says it: "You have this
- * wine, from 2016". Null when there is none of it, or the cellar is not known.
+ * wine, from 2016". Null when there is none of it, or the cellar is not known. `asked`: it is not known to be this wine
+ * (`isAsked`), so which years of it there are, and whether it is the same.
  */
-export function haveText(t: Translate, have: HaveIt | null): string | null {
+export function haveText(t: Translate, have: HaveIt | null, asked = false): string | null {
   if (have === null) return null;
-  if (have.kind === "same")
-    return t("scan.have.same", { year: formatVintage(have.year), count: have.bottles });
-  const years =
-    have.years.slice(0, YEARS_SHOWN).map(formatVintage).join(", ") +
-    (have.years.length > YEARS_SHOWN ? ", …" : "");
+  const from = t("scan.have.from", yearsSaid(have.kind === "same" ? [have.year] : have.years));
+  if (asked) return t("scan.have.ask", { from });
+  if (have.kind === "same") return t("scan.have.same", { from, count: have.bottles });
   return have.kind === "other"
-    ? t("scan.have.other", { year: formatVintage(have.year), years })
-    : t("scan.have.unknown", { years });
+    ? t("scan.have.other", { from, year: have.year === null ? "none" : String(have.year) })
+    : t("scan.have.unknown", { from });
 }
 
 /** "14:32", in the person's own clock. */

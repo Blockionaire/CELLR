@@ -135,9 +135,13 @@ describe("a wine they have, of another year", () => {
     countryCode: "IT",
     region: "Piemonte",
   });
-  const read = (wines: WineSummary[], outcome: "found" | "choose") =>
+  const read = (
+    wines: WineSummary[],
+    outcome: "found" | "choose",
+    label: Partial<NonNullable<ScanResult["facts"]>> = {},
+  ) =>
     page(
-      { producer: "Cantina Fittizia", name: "Barolo", type: "red", countryCode: "IT" },
+      { producer: "Cantina Fittizia", name: "Barolo", type: "red", countryCode: "IT", ...label },
       { wines, over: { outcome, matches: wines.map((wine) => ({ wine, score: 1 })) } },
     );
   const haves = (html: string) =>
@@ -146,8 +150,37 @@ describe("a wine they have, of another year", () => {
   it("is said with the years that are there, and that this year is added", () => {
     cellar = [{ wineId: "w1", year: 2016, count: 2 }];
     expect(haves(read([barolo("w1")], "found").html())).toEqual([
-      "You have this wine, from 2016. This bottle is of another year (2019): that year is added beside it.",
+      "You have this wine, from 2016. This bottle is from 2019: that year is added beside it.",
     ]);
+  });
+
+  it("without a vintage is said in words, on either side", () => {
+    cellar = [
+      { wineId: "w1", year: 2016, count: 2 },
+      { wineId: "w1", year: null, count: 1 },
+    ];
+    expect(haves(read([barolo("w1")], "found").html())).toEqual([
+      "You have this wine, from 2016 and without a vintage. This bottle is from 2019: that year is added beside it.",
+    ]);
+    const none = { year: null, nonVintage: true };
+    expect(haves(read([barolo("w1")], "found", none).html())).toEqual([
+      "You have this wine without a vintage: 1 bottle.",
+    ]);
+    cellar = [{ wineId: "w1", year: 2016, count: 2 }];
+    expect(haves(read([barolo("w1")], "found", none).html())).toEqual([
+      "You have this wine, from 2016. This bottle has no vintage: it is added beside it.",
+    ]);
+  });
+
+  it("under a producer written longer: asked, with why, never that they have it", () => {
+    cellar = [{ wineId: "w1", year: 2019, count: 2 }];
+    const theirs = { ...barolo("w1"), producer: "Cantina Mario Fittizia", name: "Barolo Prova" };
+    const review = read([theirs], "choose", { name: "Prova", appellation: "Barolo" });
+    expect(haves(review.html())).toEqual([
+      "This one is in your cellar, from 2019. Is it the same wine?",
+    ]);
+    expect(review.text()).toContain("The producer is written differently here");
+    expect(review.text()).not.toContain("You have this wine");
   });
 
   it("comes after the one of which this very year is there", () => {
@@ -155,9 +188,9 @@ describe("a wine they have, of another year", () => {
       { wineId: "w1", year: 2016, count: 2 },
       { wineId: "w2", year: 2019, count: 1 },
     ];
-    const [first, second] = haves(read([barolo("w1"), barolo("w2", "other")], "choose").html());
+    const [first, second] = haves(read([barolo("w1"), barolo("w2", "white")], "choose").html());
     expect(first).toContain("2019");
-    expect(first).not.toContain("another year");
+    expect(first).not.toContain("is added beside it");
     expect(second).toContain("from 2016");
   });
 });

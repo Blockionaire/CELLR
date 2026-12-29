@@ -578,7 +578,7 @@ const Row = memo(function Row({
   const found = item.result?.outcome === "found" ? item.result.matches[0]?.wine.id : undefined;
   const facts = item.result?.facts;
   const year = facts?.nonVintage ? null : (facts?.year ?? undefined);
-  const other = found && have.isOther(found, year) ? have.textOf(found, year, true) : null;
+  const other = found && have.isOther(found, year) ? have.textOf(found, year, "short") : null;
   const approvable = canApproveInline(item);
   const open = item.status === "ready";
   const settled = group === "added" || group === "out";

@@ -75,7 +75,8 @@ export function suggestRecordsForReading(
     if (facts.type && hit.type && facts.type !== hit.type) return;
     if (countryCode && hit.countryCode && countryCode !== hit.countryCode) return;
     // the producer and the name that were read, both: never another wine of this producer, nor another producer's
-    if (!mayBeThisWine(facts, hit)) return;
+    // (nor one there is something to ask about: its details would stand in the form as this wine's)
+    if (mayBeThisWine(facts, hit) !== "same") return;
     const found = identityRelation({ producer, name }, { producer: hit.producer, name: hit.name });
     // the gate forgives a little more than the relation does (a "Fratelli", the appellation in one of the names)
     const relation = found.relation in ORDER ? (found.relation as keyof typeof ORDER) : "uncertain";

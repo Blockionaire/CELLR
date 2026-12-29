@@ -434,9 +434,9 @@ describe("a wine the household has already", () => {
         reasons: { [WINE.id]: ["type_differs", "later_reason", "own_similar"] },
       },
     });
-    expect(whyOf(scan, WINE.id)).toEqual(["type_differs", "own_similar"]);
-    expect(whyOf(scan, OTHER.id)).toEqual([]);
-    expect(whyOf(result(), WINE.id)).toEqual([]);
+    expect(whyOf(scan, WINE)).toEqual(["type_differs", "own_similar"]);
+    expect(whyOf(scan, OTHER)).toEqual([]);
+    expect(whyOf(result(), WINE)).toEqual([]);
   });
 });
 

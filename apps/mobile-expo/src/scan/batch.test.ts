@@ -45,6 +45,7 @@ import { createFinder } from "../features/add/viewfinder-model";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
 import type { PhotoSource, TakenFile, Viewfinder } from "./flow";
 import { createPhotoFileRegistry } from "./photo-files";
+import { whyOf } from "./review";
 
 const SESSION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SESSION_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -1858,6 +1859,20 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
     await ctx.flow.save([rack()]);
     expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id, year: 2019 })]);
+  });
+
+  it("a wine under a producer written otherwise is never taken with one tap, nor a second made of it", async () => {
+    const ctx = setup();
+    const theirs = { ...WINE, producer: "Domaine Jean Fictif" };
+    ctx.handlers.scan = async () =>
+      ({ ...unsure(), matches: [{ wine: theirs, score: 0.8 }] }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    const item = ctx.item(1);
+    expect(ready(ctx.batch(), item)).toBe(false);
+    expect(quickLookOf(item).wine).toMatchObject({ source: "reading", choice: { kind: "new" } });
+    // so the card has no one tap: it leads to the review, which asks
+    expect(nearOf(ctx.batch(), item, []).map((w) => w.id)).toEqual([theirs.id]);
+    expect(whyOf(item.result!, theirs)).toEqual(["maker_written"]);
   });
 
   const terrasses = () =>

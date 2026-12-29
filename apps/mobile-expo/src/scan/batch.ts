@@ -1,4 +1,5 @@
 import {
+  askedBecause,
   checkFields,
   knownMessage,
   MAX_BOTTLES_PER_ADD,
@@ -264,6 +265,13 @@ function labelContradicts(wine: WineSummary, result: ScanResult): boolean {
   return ![wine.name, ...(wine.aliases ?? [])].some((n) => sameName(facts.appellation!, n, around));
 }
 
+/** The wines offered for this photo that are only a question, by the fields as they are now (`mayBeThisWine`: "ask"). */
+const askedIn = (
+  item: BatchItem,
+  review: Pick<ReturnType<typeof reviewOf>, "offered">,
+): WineSummary[] =>
+  review.offered.filter((wine) => (askedBecause(item.fields, wine) ?? []).length > 0);
+
 const sameFields = (a: DraftFields, b: DraftFields) =>
   a.producer === b.producer &&
   a.name === b.name &&
@@ -319,7 +327,12 @@ export function quickLookOf(item: BatchItem): QuickLook {
         }
       : none(review.offered.length);
   }
-  const best = review.status === "choose" ? review.offered[0] : undefined;
+  // one there is something to ask about (its producer is written otherwise) is never taken with the one tap, nor passed
+  // over for another: the card leads to the review then (`nearOf`)
+  const best =
+    review.status === "choose" && askedIn(item, review).length === 0
+      ? review.offered[0]
+      : undefined;
   if (best && !labelContradicts(best, result))
     return {
       wine: { choice: { kind: "existing", wine: best }, source: "match" },
@@ -372,10 +385,12 @@ export const madeIn = (batch: Batch): WineSummary[] =>
  * server could not offer when it read the photo: they came after it. Not one of exactly that producer, name and kind:
  * the server adds the bottle to it by itself. While there are any, the card has no one tap: it
  * leads to the review, which shows them (`nearlyOwn`, the same rule there). Confirmed there as a new wine, it is one.
+ * With them what the server offered as a question only (`askedIn`).
  */
 export function nearOf(batch: Batch, item: BatchItem, own: readonly WineSummary[]): WineSummary[] {
   if (!item.result || quickLookOf(item).wine?.choice.kind !== "new") return [];
-  const known = offeredBy(reviewOf(item.result));
+  const review = reviewOf(item.result);
+  const known = offeredBy(review);
   // each wine only once for these fields: the list asks for every photo again at every change of the batch
   let seen = compared.get(item.fields);
   if (!seen) compared.set(item.fields, (seen = { own: new WeakMap(), made: new Map() }));
@@ -390,7 +405,8 @@ export function nearOf(batch: Batch, item: BatchItem, own: readonly WineSummary[
   const near = [...theirs, ...made.flatMap((wine) => seen.made.get(wine) ?? [])]
     .filter(({ reasons }) => !reasons.includes("own_identity"))
     .map(({ wine }) => wine);
-  return near.filter((wine, i) => near.findIndex((w) => w.id === wine.id) === i);
+  const all = [...askedIn(item, review), ...near];
+  return all.filter((wine, i) => all.findIndex((w) => w.id === wine.id) === i);
 }
 /**
  * What was compared with a new wine's fields already: whole lists of the household's wines, and the wines of the batch one
