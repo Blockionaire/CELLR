@@ -1449,15 +1449,15 @@ label photo in the iPhone's Photos, or print it.
 2. **Renewal.** Leave the app open past the access token's lifetime (an hour by default, shorter if the environment
    sets it), then pull down to refresh: the cellar loads without a new sign-in.
 3. **Scan.** Tap the **Scan** tab, allow the camera and press the shutter, or tap the picture button to choose a photo. The photo shows, then the
-   wine: "Recognised", a choice ("Which wine is it?") or "A wine you do not have yet", with the vintage.
-4. **One bottle after a retry.** Switch on **Drop the next write's answer**, then tap **Save one bottle**. The screen
-   says you seem to be offline and that trying again cannot add a second bottle; the switch has turned itself off.
-   Tap **Try saving again**: "Saved. The first try had gone through; trying again added no second bottle." Back in the
-   **Cellar** tab (Done), the count went up by exactly one. (A new wine also needs `POST /wines` first: with the switch on,
+   wine: "We found it", "Is it this wine?" or "A new wine", with the vintage.
+4. **One bottle after a retry.** Under "Where does it go?" tap a free (open) spot of the rack. Switch on **Drop the next
+   write's answer**, then tap **Add 1 bottle**. The screen says it may have been saved already and that trying again
+   cannot add a second bottle; the switch has turned itself off. Tap **Try saving again**: "Added to your cellar.", and
+   "The first try had gone through: trying again added nothing a second time." In the **Cellar** tab the count went up by
+   exactly one. (A new wine also needs `POST /wines` first: with the switch on,
    that is the answer dropped; the second try then adds the bottle, still exactly one.)
-5. **Placement.** On the same screen, under "Put it in a place", tap a free (open) spot of the rack. "Placed in …,
-   shelf …, spot …". To see a lost move: before tapping, switch the debug switch on again; tap the spot, then tap it
-   again after the error. The cellar shows the place's name for that wine.
+5. **Placement.** The bottle lies on the spot you chose: the done screen names it, and so does the wine's page. To see a
+   lost move: switch the debug switch on again, then **Move** the bottle on its wine's page. It is on its new spot once.
 6. **Restart.** Close the app from the app switcher (and for T8 in full, restart the iPhone). Open Expo Go and the
    project again: still signed in as A, and the cellar shows the bottle, placed.
 7. **Sign-out.** In **Profile**, tap **Sign out**: the sign-in screen. Optional, offline: switch on airplane mode first; sign-out
@@ -1798,7 +1798,8 @@ dark mode.
    notice and **Add it by hand**. The device test of the viewfinder itself is below.
 2. **Permission refused.** In iOS Settings › Expo Go, turn the camera off and open the scanner: the app says it may
    not use the camera, with **Open Settings**, which opens the settings; choosing a photo and **Add it by hand** still
-   work. Turn the camera on again and come back: it films.
+   work. Turn the camera on again and come back: it films. iOS may close the app when this setting changes; then open it and
+   the scanner again.
 3. **The white bottle.** Scan it. The review shows "A new wine" (or the wine found), the fields read from the label,
    each marked ("From the label", …), and the kind **White**, marked as suggested from the grape. Change a field: its
    mark goes. Save it: one bottle, white, in the cellar.
@@ -1809,7 +1810,9 @@ dark mode.
 6. **Lost answer.** Switch on **Drop the next write's answer**, save: the screen says it may have been saved and that
    trying again cannot add a second bottle. **Try saving again**: saved, and the cellar has exactly one more bottle.
 7. **Place it.** Under "Where does it go?" tap a free spot, or **Not placed yet**. "Added to your cellar." with where it
-   went, **Scan another** and **See my cellar**.
+   went, **Scan another** and **See my cellar**. Once more with **New place** there: it opens in a sheet, and after it you
+   are back at the same scan, with the new place in the picker. Then choose a place, delete it on the website and add: it
+   says so, and you can choose another.
 8. **Household switch.** Start a scan in A's first household and stop at the review. Switch to the second household
    (on the web, then open the scanner again on the phone, or in the app once WP8 has the switch). The scan is gone:
    the scanner starts empty, and nothing was added to either household.
@@ -1839,7 +1842,7 @@ dark mode.
 16. **To the wishlist, in a shop.** Scan a wine you do not have. Above the number of bottles: **To wishlist**. One tap: "On
     your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
     Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
-    wishlist already; **See your wishlist** there opens it over the scan, and back is the scan; another vintage takes the
+    wishlist already; **See your wishlist** there opens it over the scan, and **Close** there is the scan again; another vintage takes the
     message away. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
 17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
     myself**: the fields open with your photo above them; leave the scanner and open it again: what you filled in is
@@ -1870,7 +1873,7 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 4. **Switch.** In **Your households**, switch to A2. Every tab starts again: Places shows A2's places from its list,
    Cellar A2's cellar, and nothing of A1 shows anywhere. Switch back to A1.
 5. **Invite.** In A1, tap **Invite someone**: the code appears and the share sheet opens; send it to yourself.
-6. **Create and join.** **Start or join another household** → **Start a new household**, name it "Test 3": it
+6. **Create and join.** **Start or join another household** → **Start one**, name it "Test 3": it
    becomes the active one. With the debug switch **Drop the next write's answer** on (Scan tab), create "Test 4",
    then **Try again**: there is exactly one "Test 4" in Your households.
 7. **Members, remove, leave.** In A1 as A: C is listed as Member, with **Remove** (confirm; then invite C back).
@@ -2001,7 +2004,7 @@ largest text size, and once with VoiceOver.
 
 1. **First use.** As A (never asked), open **Scan**, take or choose a photo: the photo shows, and under it the whole
    text ("Let the AI help with your wines?", what is sent, to OpenAI, why, what happens without it) with **Allow**
-   and **Not now** side by side, the same size. Nothing was sent yet (no "Reading…").
+   and **Not now** one under the other, the same size. Nothing was sent yet (no "Reading…").
 2. **Not now.** Tap **Not now**: the scan ends and **Add by hand** opens. Profile → **Label reading** reads "Not
    chosen yet."
 3. **Allow, and the photo goes on.** Scan again, tap **Allow**: "Your choice is saved", then the same photo is read
