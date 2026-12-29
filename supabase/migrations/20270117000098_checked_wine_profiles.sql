@@ -1,5 +1,5 @@
 -- Checked wine profiles that everyone with exactly the same wine may use: STORAGE ONLY. Nothing calls this yet, nobody
--- sees anything of it, and no existing function, policy or right changes: two private tables, three columns that are empty,
+-- sees anything of it, and no existing function, policy or right changes: two private tables, four columns that are empty,
 -- and functions for the server's service role (docs/MIGRATIONS.md, "Release 0098").
 --
 -- The rules are in packages/domain (checked-identity.ts, shared-profile.ts): when two wines are exactly the same, and what
@@ -12,6 +12,10 @@
 -- - Nothing lists or searches profiles. Somebody who has that very bottle in their cellar finds its profile, nobody else.
 -- - What the server read on the label stays with the photo it was read on (bottle_images), until the profile was shared or
 --   refused, and is gone with that photo: a person's account deletion and a household's deletion take it along by themselves.
+-- - A wine is shared once it is known from outside one household: an outside record names it, or a second household without
+--   a common member scanned exactly the same wine. Until then the first household's own row holds a fingerprint, no words:
+--   what somebody printed on a label for a birthday is not kept for others. (Proposed, not decided:
+--   docs/RECOGNITION-ROADMAP.md. All of it is one commit, to be taken out in one step.)
 --
 -- Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
@@ -88,10 +92,15 @@ comment on column public.bottle_images.label_reading is
 
 alter table public.vintage_insights
   add column checked_profile_id uuid references private.checked_wine_profiles on delete set null,
+  add column checked_identity   text check (checked_identity ~ '^[0-9a-f]{64}$'),
   add column checked_wine       text check (checked_wine ~ '^[0-9a-f]{64}$'),
   add constraint vintage_insights_checked_whole
-    check (checked_profile_id is null or checked_wine is not null);
+    check (num_nonnulls(checked_profile_id, checked_identity) <= 1
+           and (num_nonnulls(checked_profile_id, checked_identity) = 0 or checked_wine is not null));
 create index vintage_insights_checked_profile_idx on public.vintage_insights (checked_profile_id) where checked_profile_id is not null;
+create index vintage_insights_checked_identity_idx on public.vintage_insights (checked_identity) where checked_identity is not null;
+comment on column public.vintage_insights.checked_identity is
+  'Fingerprint of the exact wine this household scanned and may share, while it is not known from outside this household.';
 comment on column public.vintage_insights.checked_profile_id is
   'The shared profile this household uses for this vintage. Only read through household_checked_wine_profile(), which checks '
   'each time that it still counts.';
@@ -320,6 +329,14 @@ create function private.checked_withdrawn(r private.checked_wine_profiles) retur
                     and c.release is not distinct from r.release)
 $$;
 
+-- The fingerprint a household keeps while its wine waits: of the same wine whatever the version of the identity rules, so
+-- that a withdrawal finds every one of them.
+create function private.checked_waiting_key(r private.checked_wine_profiles) returns text
+  language sql immutable set search_path = '' as $$
+  select private.checked_identity_key(0, r.producer, r.name, r.country_code, r.place, r.wine_type, r.colour, r.vintage,
+                                      r.volume_ml, r.release)
+$$;
+
 -- The profile in a language, when it was checked by rules at least this new.
 create function private.checked_profile_in(c private.checked_wine_profiles, p_language text, p_rules int) returns jsonb
   language sql immutable set search_path = '' as $$
@@ -340,7 +357,8 @@ revoke all on function
   private.checked_wine_print(uuid),
   private.assert_checked_bottle(uuid, uuid, uuid, private.checked_wine_profiles, boolean, text),
   private.assert_checked_profile(jsonb, text, private.checked_wine_profiles),
-  private.checked_withdrawn(private.checked_wine_profiles), private.checked_profile_in(private.checked_wine_profiles, text, int),
+  private.checked_withdrawn(private.checked_wine_profiles), private.checked_waiting_key(private.checked_wine_profiles),
+  private.checked_profile_in(private.checked_wine_profiles, text, int),
   private.assert_checked_language(text)
   from public, anon, authenticated, service_role;
 
@@ -408,7 +426,7 @@ begin
   insert into public.vintage_insights as i (household_id, vintage_id, checked_profile_id, checked_wine)
   values (p_household_id, vid, pid, private.checked_wine_print(vid))
   on conflict (household_id, vintage_id) do update
-     set checked_profile_id = excluded.checked_profile_id, checked_wine = excluded.checked_wine
+     set checked_profile_id = excluded.checked_profile_id, checked_identity = null, checked_wine = excluded.checked_wine
    where (i.checked_profile_id, i.checked_wine) is distinct from (excluded.checked_profile_id, excluded.checked_wine);
   return public.household_checked_wine_profile(p_actor, p_household_id, vid, p_language, p_rules);
 end $$;
@@ -464,12 +482,14 @@ end $$;
 
 -- Shares a profile that passed the check (checkSharedProfile). The household's own profile is stored before this.
 -- "published": everyone with this wine gets it now · "kept": there was one already, by the same or newer rules
--- "withdrawn": it may not be shared. These three empty the reading of the label.
+-- "waiting": not known from outside this household yet, so nothing of it is stored but the household's own fingerprint
+-- "withdrawn": it may not be shared. These four empty the reading of the label.
 -- "refused", with a reason: something here does not hold. Only the claim is given back, nothing else changed.
 -- "claim_lost": it took too long, or this was never the holder: nothing changed.
+-- p_known_outside: the server found this same wine in an outside record it may use.
 create function public.publish_checked_wine_profile(
   p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb, p_language text, p_token uuid, p_profile jsonb,
-  p_text_version text
+  p_text_version text, p_known_outside boolean
 ) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   r private.checked_wine_profiles := private.read_checked_identity(p_identity);
@@ -486,6 +506,8 @@ begin
     select a.image_id, a.vintage_id into image, vid
       from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) a;
     perform private.assert_checked_profile(p_profile, p_language, r);
+    -- one at a time per wine: two households at once, one in each language, see each other
+    perform pg_advisory_xact_lock(hashtextextended('cellr.checked_profile:' || private.checked_waiting_key(r), 0));
     delete from private.checked_profile_claims c
      where c.identity_key = r.identity_key and c.language = p_language and c.token = p_token and c.expires_at > clock_timestamp();
     if not found then return '{"state": "claim_lost"}'::jsonb; end if;
@@ -494,6 +516,18 @@ begin
 
     if private.checked_withdrawn(r) then
       answer := 'withdrawn';
+    elsif p_known_outside is not true
+          and not exists (select 1 from private.checked_wine_profiles c where c.identity_key = r.identity_key)
+          -- only a publication leaves this fingerprint, so a wine that was typed and never scanned counts for nothing
+          and not exists (
+            select 1 from public.vintage_insights i
+             where i.checked_identity = private.checked_waiting_key(r) and i.household_id <> p_household_id
+               and i.checked_wine = private.checked_wine_print(i.vintage_id)
+               -- two households of one person are one opinion
+               and not exists (select 1 from public.household_members a
+                                join public.household_members b on b.user_id = a.user_id
+                               where a.household_id = i.household_id and b.household_id = p_household_id)) then
+      answer := 'waiting';
     else
       insert into private.checked_wine_profiles as c
              (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release,
@@ -517,7 +551,8 @@ begin
 
     if answer <> 'withdrawn' then
       update public.vintage_insights i
-         set checked_profile_id = pid, checked_wine = private.checked_wine_print(vid)
+         set checked_profile_id = pid, checked_wine = private.checked_wine_print(vid),
+             checked_identity = case when answer = 'waiting' then private.checked_waiting_key(r) end
        where i.household_id = p_household_id and i.vintage_id = vid and i.output is not null;
       if not found then raise exception 'no_own_profile' using errcode = 'P0001'; end if;
     end if;
@@ -533,21 +568,23 @@ begin
 end $$;
 
 -- An administrator takes a profile back, in both languages, for every household at once. Its texts are deleted; the
--- identity stays, so that no later scan shares this wine again. True = it was shared until now.
+-- identity stays, so that no later scan shares this wine again. The fingerprints of households that waited go too: once a
+-- withdrawal is ended, the wine has to be known from outside anew. True = it was shared until now.
 create function public.admin_withdraw_checked_wine_profile(p_profile_id uuid, p_reason text, p_actor uuid)
   returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare
-  n int;
+  gone private.checked_wine_profiles;
 begin
   if p_reason is null or p_reason !~ '^[a-z_]{1,40}$' then raise exception 'invalid_reason' using errcode = '22023'; end if;
   update private.checked_wine_profiles c
      set withdrawn_at = clock_timestamp(), updated_at = clock_timestamp(), revision = c.revision + 1,
          profile_en = null, profile_nl = null
    where c.id = p_profile_id and c.withdrawn_at is null
-  returning c.revision into n;
-  if n is null then return false; end if;
+  returning c.* into gone;
+  if gone.id is null then return false; end if;
+  update public.vintage_insights i set checked_identity = null where i.checked_identity = private.checked_waiting_key(gone);
   insert into public.catalog_audit (action, detail, actor)
-  values ('withdraw_checked_profile', jsonb_build_object('profile', p_profile_id, 'reason', p_reason, 'revision', n), p_actor);
+  values ('withdraw_checked_profile', jsonb_build_object('profile', p_profile_id, 'reason', p_reason, 'revision', gone.revision), p_actor);
   return true;
 end $$;
 
@@ -557,7 +594,7 @@ revoke all on function
   public.use_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int),
   public.claim_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int, text),
   public.release_checked_wine_profile(jsonb, text, uuid),
-  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text),
+  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text, boolean),
   public.admin_withdraw_checked_wine_profile(uuid, text, uuid)
   from public, anon, authenticated;
 grant execute on function
@@ -566,6 +603,6 @@ grant execute on function
   public.use_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int),
   public.claim_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int, text),
   public.release_checked_wine_profile(jsonb, text, uuid),
-  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text),
+  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text, boolean),
   public.admin_withdraw_checked_wine_profile(uuid, text, uuid)
   to service_role;

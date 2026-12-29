@@ -119,14 +119,14 @@ begin
 end $$;
 -- one publishing as the server does it: claim, then publish with the token. The answer is the state.
 create function test.cp_publish(n int, h uuid, b uuid, lang text default 'en', idn jsonb default null,
-                                prof jsonb default null, rules int default 1) returns text language plpgsql as $$
+                                prof jsonb default null, rules int default 1, outside boolean default true) returns text language plpgsql as $$
 declare j jsonb;
 begin
   idn := coalesce(idn, test.cp_identity());
   j := public.claim_checked_wine_profile(test.uid(n), h, b, idn, lang, rules, 'share-1');
   if j ->> 'state' <> 'granted' then return 'claim:' || (j ->> 'state'); end if;
   j := public.publish_checked_wine_profile(test.uid(n), h, b, idn, lang, (j ->> 'token')::uuid,
-    coalesce(prof, test.cp_profile(lang)), 'share-1');
+    coalesce(prof, test.cp_profile(lang)), 'share-1', outside);
   return concat_ws(':', j ->> 'state', j ->> 'reason');
 end $$;
 grant execute on all functions in schema test to public;
@@ -145,7 +145,7 @@ begin
     (format('select public.use_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', 1)', test.uid(1), a.h, a.b)),
     (format('select public.claim_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', 1, ''share-1'')', test.uid(1), a.h, a.b)),
     ('select public.release_checked_wine_profile(test.cp_identity(), ''en'', gen_random_uuid())'),
-    (format('select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', gen_random_uuid(), test.cp_profile(), ''share-1'')', test.uid(1), a.h, a.b)),
+    (format('select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', gen_random_uuid(), test.cp_profile(), ''share-1'', true)', test.uid(1), a.h, a.b)),
     (format('select public.admin_withdraw_checked_wine_profile(gen_random_uuid(), ''wrong'', %L)', test.uid(1))),
     ('select 1 from private.checked_wine_profiles'), ('select 1 from private.checked_profile_claims'),
     ('delete from private.checked_wine_profiles')) as x(q)
@@ -245,7 +245,7 @@ begin
     and not public.release_checked_wine_profile(test.cp_identity(), 'en', t));
   j := public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1');
   perform test.cp_expire();
-  q := 'select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', %L, %L, ''share-1'')::text';
+  q := 'select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', %L, %L, ''share-1'', true)::text';
   perform test.rec('checked profiles: who took too long shares nothing, and loses nothing',
     test.val(format(q, test.uid(1), a.h, a.b, j ->> 'token', test.cp_profile())) = '{"state": "claim_lost"}'
     and test.cp_count() = 0 and test.cp_reading(a.i) is not null);
@@ -433,7 +433,7 @@ begin
   t := (public.claim_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', 1, 'share-1') ->> 'token')::uuid;
   perform public.admin_withdraw_checked_wine_profile(pid, 'wrong_wine', null);
   perform test.rec('checked profiles: withdrawn while another is being made: that one is not shared either',
-    public.publish_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', t, prof || '{"language": "nl"}', 'share-1') = '{"state": "withdrawn"}'
+    public.publish_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', t, prof || '{"language": "nl"}', 'share-1', true) = '{"state": "withdrawn"}'
     and test.cp_reading(b.i) is null and test.cp_all() !~ 'Cuvée Sol'
     and not public.release_checked_wine_profile(ident, 'nl', t));
   perform test.cp_allow(pid);
@@ -471,6 +471,50 @@ begin
   perform test.rec('checked profiles: a household that goes takes its links and fingerprints, not what others use',
     not exists (select 1 from public.vintage_insights where household_id in (a.h, b.h)) and test.cp_all() ~ 'Cuvée Sol');
 
+end $$;
+
+-- Known from outside one household (proposed; one commit).
+do $$
+declare
+  a record; b record; c record; pid uuid; ident jsonb := test.cp_identity('{"name": "luna"}');
+  prof jsonb := jsonb_set(test.cp_profile(), '{wine,name}', '"Luna"');
+  again jsonb := '{"facts": {}, "text": ""}';
+begin
+  a := test.cp_home(7, '{"name": "Luna"}'); b := test.cp_home(8, '{"name": "Luna"}'); c := test.cp_home(9, '{"name": "Luna"}');
+  perform test.as_service();
+  perform test.rec('checked profiles: a wine only this household knows waits',
+    test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
+  perform test.rec('checked profiles: then no word of it is stored, its reading is gone and its claim is given back',
+    test.cp_all() !~ 'Luna|luna' and test.cp_claims() = 0 and test.cp_reading(a.i) is null
+    and (test.cp_insight(a.h, a.v)).checked_identity ~ '^[0-9a-f]{64}$' and (test.cp_insight(a.h, a.v)).checked_profile_id is null
+    and (test.cp_insight(a.h, a.v)).output ->> 'summary' = 'their own' and test.cp_read(7, a.h, a.v, 'en', 1) = '{"state": "none"}');
+  perform test.rec('checked profiles: the same household again changes nothing',
+    public.record_label_reading(test.uid(7), a.h, a.i, again) and test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
+  -- the first household starts anew: what the second one did so far may not count
+  perform test.su();
+  update public.vintage_insights set checked_identity = null where household_id = a.h;
+  perform test.as_service();
+  perform test.rec('checked profiles: a household that has the wine and never scanned it is no second one',
+    public.use_checked_wine_profile(test.uid(8), b.h, b.b, ident, 'en', 1) = '{"state": "none"}'
+    and (test.cp_insight(b.h, b.v)).checked_identity is null
+    and public.record_label_reading(test.uid(7), a.h, a.i, again) and test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
+  perform test.su();
+  insert into public.household_members (household_id, user_id, role) values (a.h, test.uid(10), 'member'), (b.h, test.uid(10), 'member');
+  perform test.as_service();
+  perform test.rec('checked profiles: nor is one with a member of the first',
+    test.cp_publish(8, b.h, b.b, 'en', ident, prof, outside => false) = 'waiting');
+  perform test.rec('checked profiles: a second household that scanned it is',
+    test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => false) = 'published');
+  pid := (test.cp_insight(c.h, c.v)).checked_profile_id;
+  perform test.rec('checked profiles: who waited finds it too, and waits no longer',
+    public.use_checked_wine_profile(test.uid(8), b.h, b.b, ident, 'en', 1) ->> 'state' = 'ready' and (test.cp_insight(b.h, b.v)).checked_identity is null);
+  perform test.rec('checked profiles: a withdrawal forgets who waited',
+    (test.cp_insight(a.h, a.v)).checked_identity is not null
+    and public.admin_withdraw_checked_wine_profile(pid, 'personal_label', null)
+    and (select x.checked_identity is null from test.cp_insight(a.h, a.v) x));
+  perform test.cp_allow(pid);
+  perform test.rec('checked profiles: so that a wine that is allowed again does not come straight back',
+    public.record_label_reading(test.uid(9), c.h, c.i, again) and test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => false) = 'waiting');
 end $$;
 
 -- What the domain sends, as it is: the household's wine is found by it, and its profile is stored.
