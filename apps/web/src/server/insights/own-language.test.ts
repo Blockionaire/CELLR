@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DomainError,
   InsightOutputSchema,
   PROFILE_VERSION,
   type InsightOutput,
@@ -63,7 +64,7 @@ const answer = (language: Locale) => ({
   acidity: null,
   flavors: [],
   pairing_kinds: [],
-  country_code: null,
+  country_code: "FR",
   region: null,
   appellation: null,
   confidence: "high",
@@ -79,6 +80,7 @@ function cellar({
   texts: kept = null,
   searches = 1,
   merged,
+  wine: becomes,
 }: {
   stored: InsightOutput | null;
   /** The household's texts in other languages (0101). Null: without that database step. */
@@ -87,6 +89,8 @@ function cellar({
   searches?: number;
   /** The profile a merge of two wines puts there while the AI is writing; "gone": taken away with a wrong producer. */
   merged?: InsightOutput | "gone";
+  /** What else happens to the wine then. "going": it goes only once the answer is being saved. */
+  wine?: "another maker" | "gone" | "going";
   shared?: Partial<Record<Locale, InsightOutput>>;
   alone?: boolean | "unknown" | (() => boolean);
 }) {
@@ -97,6 +101,15 @@ function cellar({
   const calls: GenerateObjectRequest<unknown>[] = [];
   const saves: InsightOutput[] = [];
   let spent = 0;
+  let filled = 0;
+  let broken = false;
+  let wine: typeof becomes;
+  /** As the database: nothing is written for a wine that is not there. */
+  const mustBeThere = () => {
+    if (broken) throw new Error("database unavailable");
+    if (wine === "going") wine = "gone";
+    if (wine === "gone") throw new Error("catalog_scope_mismatch");
+  };
   const { claims } = memorySpendClaims(); // one for the household, whoever asks
   const texts = Array.isArray(kept) ? [...kept] : [];
   const repo = {
@@ -106,11 +119,13 @@ function cellar({
       return kept && [...texts];
     },
     saveText: async (_h: string, _v: string, text: ProfileText) => {
+      mustBeThere();
       const i = texts.findIndex((t) => t.language === text.language);
       texts.splice(i < 0 ? texts.length : i, 1, text);
       return kept !== null;
     },
     saveInsight: async (_h: string, _v: string, i: InsightRow, over: string | null) => {
+      mustBeThere();
       if ((row?.generatedAt ?? null) !== over) return "changed";
       row = { ...i, myValueCents: null };
       saves.push(i.output!);
@@ -129,6 +144,7 @@ function cellar({
   const llm = {
     generateObject: async (request: GenerateObjectRequest<unknown>) => {
       calls.push(request);
+      wine = becomes;
       if (merged)
         row =
           merged === "gone"
@@ -153,13 +169,17 @@ function cellar({
     createInsightsService({
       repo,
       household: async () => ({ id: "h1", currency: "EUR" }),
-      vintage: async () =>
-        ({
+      vintage: async () => {
+        if (wine === "gone") throw new DomainError("NOT_FOUND");
+        const producer = wine === "another maker" ? "The right one" : "P";
+        return {
           vintageId: "v1",
           year: 2015,
-          wine: { id: "w", producer: "P", name: "N", type: "red", region: null, countryCode: null },
+          wine: { id: "w", producer, name: "N", type: "red", region: null, countryCode: null },
           bottles: [],
-        }) as unknown as VintageDetail,
+        } as unknown as VintageDetail;
+      },
+      fillWine: async () => void (filled += 1),
       locale: async () => locale,
       alone: async () => {
         if (alone === "unknown") throw new Error("database unavailable");
@@ -171,7 +191,16 @@ function cellar({
       recordUsage: async () => {},
       sleep: async () => {},
     });
-  return { reads, calls, saves, texts, spent: () => spent, stored: () => row?.output ?? null };
+  return {
+    reads,
+    calls,
+    saves,
+    texts,
+    spent: () => spent,
+    filled: () => filled,
+    failSaves: () => void (broken = true),
+    stored: () => row?.output ?? null,
+  };
 }
 
 describe("a stored profile in another language than the person's", () => {
@@ -432,6 +461,63 @@ describe("a household that keeps a text in more than one language (0101)", () =>
       expect((await w.reads("nl").generate("v1")).insight?.language).toBe("nl");
       expect(w.stored()).toEqual(profile("en"));
       expect((await w.reads("nl").get("v1")).insight?.language).toBe("en");
+    });
+
+    // whether it is the first text of this wine, or one to go next to another
+    const asks = [
+      { what: "a first profile", stored: null, rewriteIn: undefined },
+      { what: "a text in another language", stored: profile("nl"), rewriteIn: "en" as const },
+    ];
+    for (const { what, stored, rewriteIn } of asks) {
+      for (const wine of ["gone", "going"] as const)
+        it(`${what}, and the wine is ${wine}: the person gets the answer, told that it is not kept, and no error`, async () => {
+          const w = cellar({ stored, texts: [], wine });
+          const { insight } = await w.reads("en").generate("v1", { rewriteIn });
+          expect(insight).toMatchObject({
+            language: "en",
+            output: { summary: WORDS.en.summary },
+            kept: false,
+          });
+          expect(w.calls).toHaveLength(1);
+          expect(w.texts).toEqual([]);
+          expect(w.saves).toEqual([]);
+        });
+
+      for (const [then, merged] of [
+        ["the profile went with it", "gone"],
+        ["the right one has a profile already", profile("nl", { style: "Of the right one" })],
+      ] as const)
+        it(`${what}, and the producer was wrong (${then}): it is not kept for the right one`, async () => {
+          const w = cellar({ stored, texts: [], merged, wine: "another maker" });
+          const { insight } = await w.reads("en").generate("v1", { rewriteIn });
+          expect(insight).toMatchObject({ language: "en", kept: false });
+          expect(w.texts).toEqual([]);
+          expect(w.saves).toEqual([]);
+          expect(w.filled()).toBe(0);
+          const after = (await w.reads("en").get("v1")).insight;
+          expect(after?.output.style).toBe(merged === "gone" ? undefined : "Of the right one");
+        });
+    }
+
+    it("a text next to a profile that is another by now is not kept, also when nothing else shows it", async () => {
+      for (const merged of ["gone", profile("nl", { style: "Another" })] as const) {
+        const w = cellar({ stored: profile("nl"), texts: [], merged });
+        const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+        expect(insight).toMatchObject({ language: "en", kept: false });
+        expect(w.texts).toEqual([]);
+      }
+    });
+
+    it("a save that fails for another reason is still an error; and what is kept says nothing", async () => {
+      const failing = cellar({ stored: profile("nl"), texts: [] });
+      failing.failSaves();
+      await expect(failing.reads("en").generate("v1", { rewriteIn: "en" })).rejects.toThrow(
+        "database unavailable",
+      );
+      const fine = cellar({ stored: profile("nl"), texts: [] });
+      const { insight } = await fine.reads("en").generate("v1", { rewriteIn: "en" });
+      expect(insight?.kept).toBeUndefined();
+      expect(fine.filled()).toBe(1);
     });
 
     it("a profile that was taken away because of a wrong producer does not come back", async () => {

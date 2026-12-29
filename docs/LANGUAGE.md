@@ -66,7 +66,9 @@ So nobody's text is taken away, and a wine is paid for at most once per language
 drinks well and its grapes in the lists come from the main profile, whoever looks. Merging two wines keeps every text, also a
 second one in the same language, which then has no language with it; of those, the one stored as the reader's language is
 shown first. An answer that arrives after such a merge never replaces the profile the merge put there: it is kept next to it.
-The texts go with the wine, the household, and a corrected producer (`MIGRATIONS.md` §2v). The export has them all.
+When the wine itself is gone by then, or its producer was corrected, the answer is not kept: only the person who asked gets it,
+marked as such (`kept: false`; the website and the app do not have words for that yet). The texts go with the wine, the
+household, and a corrected producer (`MIGRATIONS.md` §2v). The export has them all.
 
 **A database without 0101** has one place per wine. The button is then only there for somebody who is alone in the household,
 and the new text replaces the old. That is checked again right before: when somebody joined while it was being written, the

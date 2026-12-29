@@ -682,12 +682,45 @@ export function createInsightsService(deps: InsightsDeps) {
         return saved !== "changed";
       };
       /**
-       * Then an answer that was paid for is kept next to that one. Not when there is no profile at all any more: what this
-       * one was about was taken away (the producer was corrected). Nor without a place for it (0101).
+       * Then an answer that was paid for is kept next to that one, when there was none before: that is what a merge does. One
+       * that was there and is another now, or gone, was taken away with what it was about. Nor without a place for it (0101).
        */
       const saveNextToIt = async (insight: Answer): Promise<boolean> =>
+        !main?.generatedAt &&
         Boolean((await deps.repo.getInsight(id, vintageId))?.row?.output) &&
         (await deps.repo.saveText(id, vintageId, { ...insight, language }));
+      /** The wine is still there, and still of the maker the AI was asked about (0100 corrects a wrong one). */
+      const sameWine = async (): Promise<boolean> => {
+        try {
+          return (await deps.vintage(vintageId)).wine.producer === detail.wine.producer;
+        } catch (cause) {
+          if (cause instanceof DomainError && cause.code === "NOT_FOUND") return false;
+          throw cause;
+        }
+      };
+      /**
+       * Keeps an answer that was paid for, if what it is about is still there as it was. False: it is not kept, and only
+       * the person who asked gets it (`unkept`), rather than an error for something that was paid.
+       *
+       * A text in another language says nothing about the profile it is put next to, so that one is looked at first. The look
+       * and the write are two requests, so a correction can still come between them. Only just: a correction and a merge of
+       * this wine are refused for as long as this request holds its claim, which outlives every paid call. So the claim has to
+       * have run out, and the change has to land between two requests that directly follow each other. A wine that is gone
+       * is refused by the database itself, whenever it went.
+       */
+      const keep = async (paid: Answer): Promise<boolean> => {
+        if (!(await sameWine())) return false;
+        if (beside) {
+          const now = (await deps.repo.getInsight(id, vintageId))?.row;
+          if (!now?.output || now.generatedAt !== main?.generatedAt) return false;
+        }
+        try {
+          return (await save(paid)) || (await saveNextToIt(paid));
+        } catch (cause) {
+          if (await sameWine()) throw cause;
+          return false;
+        }
+      };
       /**
        * Keeps the shared profile for this household, if there is a good one. `eligible`: whether this vintage's
        * profile can be shared at all; null when that could not be read just now.
@@ -775,7 +808,12 @@ export function createInsightsService(deps: InsightsDeps) {
         { wait: !automatic, ...(deadline !== undefined ? { deadline } : {}) },
       );
       // read again: the profile may have filled in the wine's region or country, which a value lookup asks with
-      const after = await view(id, currency, vintageId, await deps.vintage(vintageId));
+      const last = await deps.vintage(vintageId).catch((cause: unknown) => {
+        // gone meanwhile: the person still gets the answer that was paid for
+        if (unkept && cause instanceof DomainError && cause.code === "NOT_FOUND") return detail;
+        throw cause;
+      });
+      const after = await view(id, currency, vintageId, last);
       return unkept ? { ...after, insight: unkept } : after;
 
       async function research(leftMs: () => number): Promise<void> {
@@ -869,9 +907,8 @@ export function createInsightsService(deps: InsightsDeps) {
         const paid = { output, model: result.usage.model, generatedAt };
         const kept =
           (await mayReplace()) &&
-          ((await save({ ...paid, ...(shareable ? { cacheResult: "miss" as const } : {}) })) ||
-            (await saveNextToIt(paid)));
-        if (!kept) unkept = { ...paid, language, rewriteIn: null };
+          (await keep({ ...paid, ...(shareable ? { cacheResult: "miss" as const } : {}) }));
+        if (!kept) unkept = { ...paid, language, rewriteIn: null, kept: false };
 
         // Offer it to every household when it is this exact wine, researched and sure, and agrees with the wine.
         // The fresh profile itself is offered (never one merged with this household's older text or value).
@@ -893,7 +930,8 @@ export function createInsightsService(deps: InsightsDeps) {
         // What the person left empty (region, appellation, country) is filled in from what the AI knows, judged by
         // the checked profile's confidence and evidence (not the model's own claim); what they typed is never
         // overwritten. A wine from the shared catalogue refuses edits, and that is fine.
-        if (deps.fillWine) {
+        // Nor is it filled in when its maker was corrected meanwhile: the answer says where the wrong one is.
+        if (deps.fillWine && (kept || (await sameWine().catch(() => false)))) {
           // as one place, never field by field: "Alsace" from the label with the AI's Germany is no place at all
           const w = detail.wine;
           const patch = fillPlace(w, checkOrigin(result.value, fresh));

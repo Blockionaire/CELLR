@@ -3306,7 +3306,9 @@ one stays and the answer is kept beside it. (`scripts/db-avatar-and-merge-concur
 - **0096 replaces the whole text of `merge_wines`.** This file does not write that function out. It takes the one in the
   database and adds one line, so 0096's text stays exactly what it is. Both ends are pinned by their md5: it starts from
   0096's text and no other, and what comes out has to be the text that was reviewed, with the same owner, the empty search
-  path, and an owner who may call the new function. With anything else it stops and nothing is applied. **The other way round
+  path, and an owner who may call the new function. With anything else it stops and nothing is applied. It does not check who
+  else may run `merge_wines`: replacing a function keeps those rights as they are, and it is the comparison of `proacl` before
+  and after, below, that shows it. **The other way round
   is wrong:** 0096 applied after this one would drop the line again. The same holds for every later migration that replaces
   `merge_wines`, 0102 the first: it comes after this one and must have the line. The database test `99_vintage_profile_texts`
   fails when it is gone.

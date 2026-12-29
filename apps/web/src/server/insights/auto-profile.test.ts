@@ -689,12 +689,15 @@ describe("the automatic profile goes through what a tap goes through, and more s
     }
   });
 
-  it("a tap is not held to it: it reads the wine once, as before", async () => {
-    const vintage = vi.fn(async () => detail);
-    const { calls, service } = profiles({ vintage });
-    await service.generate("v1");
-    expect(calls).toHaveLength(1);
-    expect(vintage).toHaveBeenCalledTimes(2); // the start, and once more for the answer, as before
+  it("a tap is not held to it: nothing is read again before it is paid for", async () => {
+    const paidAtEachLook: number[] = [];
+    const w: ReturnType<typeof profiles> = profiles({
+      vintage: async () => (paidAtEachLook.push(w.calls.length), detail),
+    });
+    await w.service.generate("v1");
+    expect(w.calls).toHaveLength(1);
+    // the start; then, with the answer there, whether it is still the same wine before it is kept, and the page
+    expect(paidAtEachLook).toEqual([0, 1, 1]);
   });
 
   it("a deadline too near for a whole call: no paid call is started", async () => {
