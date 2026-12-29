@@ -35,6 +35,7 @@ import { unsafeText, unwantedClaim } from "./public-text";
 import type { LabelFacts } from "./scan";
 import {
   derivePlace,
+  exactPlace,
   fillPlace,
   knownPlace,
   placeContradicts,
@@ -53,9 +54,13 @@ import {
  *
  * Of a list of aromas or dishes only the wrong item goes; the field counts as left out when nothing of it remains.
  *
- * A doubtful fact must not live on in a sentence. Nothing is rewritten: every figure, grape and dropped name in a text
- * has to be one of the fields that are kept, or that whole text is left out. The summary is the one text a profile
- * cannot do without, so when it rests on a dropped fact the profile stays private.
+ * A doubtful fact must not live on in a sentence. Nothing is rewritten, only left out:
+ * - a text that rests on a fact that was dropped goes as a whole: the next sentence builds on it without naming it;
+ * - a sentence with a figure, a year or a grape that no field has, or with a claim a profile should not make, goes
+ *   alone, with what follows it when that points back ("This makes it ...").
+ * The summary is the one text a profile cannot do without: when nothing of it is left, the profile stays private.
+ *
+ * A shared text is a stranger's text (./public-text): shown as plain text, and data in any later prompt.
  */
 
 /** Raise it when a rule below becomes stricter: a profile shared under older rules is checked again. */
@@ -422,6 +427,10 @@ export function checkSharedProfile(input: SharedProfileInput): SharedProfileChec
   const facts: KeptFacts = {
     identity,
     grapes: grapes.names,
+    // the ones that were offered, or read, and are not kept
+    grapesDropped: [...readGrapes(raw.grapes).names, ...readGrapes(reading.grapes).names].filter(
+      (g) => !grapes.names.some((k) => sameVariety(g, k)),
+    ),
     abv: abv.value,
     abvDropped: abv.result?.status === "uncertain",
     serving,
@@ -431,9 +440,9 @@ export function checkSharedProfile(input: SharedProfileInput): SharedProfileChec
   };
   const text = (field: "summary" | "style" | "tasting" | "aging"): string => {
     if (raw[field].trim() === "") return "";
-    const wrong = textProblem(raw[field], facts);
-    fields[field] = wrong ? doubt(wrong) : ESTIMATE;
-    return wrong ? "" : raw[field];
+    const { kept, wrong } = keptText(raw[field], facts);
+    fields[field] = kept === "" ? doubt(wrong ?? "rests_on_dropped_field") : ESTIMATE;
+    return kept;
   };
   const summary = text("summary");
   const style = text("style");
@@ -602,7 +611,7 @@ function judgePlace(wine: CheckedWineIdentity, read: LabelFacts, origin: PlaceFi
     if (mine === null) continue;
     if (printed !== null)
       fields[key] =
-        placeKey(printed) === placeKey(mine)
+        exactPlace(printed).key === exactPlace(mine).key
           ? ok("confirmed", "read_from_label")
           : conflict("differs_from_label");
     else if (knownPlace(mine))
@@ -736,6 +745,7 @@ function judgeAbv(
  * stranger.
  */
 function publicSources(sources: InsightOutput["sources"]): InsightOutput["sources"] {
+  const seen = new Set<string>();
   return sources.flatMap((s) => {
     const url = cleanUrl(s.url);
     if (!url || url.username || url.password || url.port || url.href.length > 500) return [];
@@ -743,6 +753,10 @@ function publicSources(sources: InsightOutput["sources"]): InsightOutput["source
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
     // a public site: no address in numbers, no name without a dot
     if (!/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(host) || host.length > 80) return [];
+    // what stands behind the "?" may say who looked, or from where
+    url.search = "";
+    if (seen.has(url.href)) return [];
+    seen.add(url.href);
     return [{ name: host, url: url.href }];
   });
 }
@@ -752,6 +766,7 @@ function publicSources(sources: InsightOutput["sources"]): InsightOutput["source
 interface KeptFacts {
   identity: CheckedWineIdentity;
   grapes: readonly GrapeName[];
+  grapesDropped: readonly GrapeName[];
   abv: number | null;
   abvDropped: boolean;
   serving: { minC: number; maxC: number } | null;
@@ -793,17 +808,66 @@ const SPAN = /\b(?:years?|jaar|jaren|decades?|decennia|decennium)\b/;
 
 const figure = (text: string) => Number(text.replace(",", "."));
 
-/** Why a text may not be shared, or null. Every figure and grape in it has to be one that is kept. */
+/** Where a next sentence begins, but not after "St." or an initial: then two are judged as one. */
+const NEXT_SENTENCE = /(?<=[.!?…]["”')]?)\s+(?=["“'(]?[\p{Lu}\d])/u;
+const NO_END =
+  /(?:^|[\s("“'])(?:\p{L}|ch|cht|dom|st|ste|sta|mt|dr|mr|mrs|no|nr|ca|approx|incl|vs|jr|sr|bv)\.$/iu;
+function sentences(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.trim().split(NEXT_SENTENCE)) {
+    const last = out.at(-1);
+    if (last !== undefined && NO_END.test(last)) out[out.length - 1] = `${last} ${part}`;
+    else out.push(part);
+  }
+  return out;
+}
+/** It says something about the sentence before it. */
+const POINTS_BACK =
+  /^(?:it|its|this|that|these|those|they|their|such|both|here|there|he|she|dit|dat|deze|die|ze|zij|hij|het|beide|zulke|daar\w*|hier\w*)\b/;
+
+/** What of a text may be shared, and why the rest may not. Nothing is changed in a sentence that stays. */
+function keptText(text: string, kept: KeptFacts): { kept: string; wrong: FieldReason | null } {
+  if (restsOnDropped(text, kept)) return { kept: "", wrong: "rests_on_dropped_field" };
+  let wrong: FieldReason | null = null;
+  let after = false;
+  const stay = sentences(text).filter((s) => {
+    const problem = textProblem(s, kept);
+    after = problem !== null || (after && POINTS_BACK.test(normalizeText(s)));
+    wrong ??= problem;
+    return !after;
+  });
+  if (wrong === null) return { kept: text, wrong };
+  const joined = stay.join(" ");
+  // two sentences that were apart may say something together
+  return { kept: textProblem(joined, kept) ? "" : joined, wrong };
+}
+
+/** Whether a text is about a fact that was offered and is not kept. */
+function restsOnDropped(text: string, kept: KeptFacts): boolean {
+  const words = normalizeText(text);
+  const harvest = kept.identity.vintage === "nv" ? 1900 : kept.identity.vintage;
+  const padded = ` ${words} `;
+  return (
+    kept.dropped.some((d) => padded.includes(` ${normalizeText(d)} `)) ||
+    grapesIn(text).some((g) => kept.grapesDropped.some((d) => sameVariety(g, d))) ||
+    (kept.abvDropped && (/\b(?:alcohol\w*|abv)\b/.test(words) || text.search(PERCENT) >= 0)) ||
+    (kept.windowDropped &&
+      (SPAN.test(words) ||
+        words.split(" ").some((w) => YEAR.test(w) && Number(w.slice(0, 4)) > harvest)))
+  );
+}
+
+/** Why a sentence or an item may not be shared, or null. Every figure and grape in it has to be one that is kept. */
 function textProblem(text: string, kept: KeptFacts): FieldReason | null {
   if (unwantedClaim(text)) return "unwanted_claim";
-  return repeatsOnlyKept(text, kept) ? null : "rests_on_dropped_field";
+  return !restsOnDropped(text, kept) && repeatsOnlyKept(text, kept)
+    ? null
+    : "rests_on_dropped_field";
 }
 
 function repeatsOnlyKept(text: string, kept: KeptFacts): boolean {
   const { identity } = kept;
   const words = normalizeText(text);
-  const padded = ` ${words} `;
-  if (kept.dropped.some((d) => padded.includes(` ${normalizeText(d)} `))) return false;
 
   // a grape in the wine's own name or place ("Vino Nobile di Montepulciano") is that name
   const own = [identity.producer, identity.name, identity.region, identity.appellation].flatMap(
@@ -812,7 +876,6 @@ function repeatsOnlyKept(text: string, kept: KeptFacts): boolean {
   if (grapesIn(text).some((g) => ![...kept.grapes, ...own].some((k) => sameVariety(g, k))))
     return false;
 
-  if (kept.abvDropped && /\b(?:alcohol\w*|abv)\b/.test(words)) return false;
   for (const [, n] of text.matchAll(PERCENT)) {
     const value = n === undefined ? null : figure(n);
     // "100% Nebbiolo" says what the list of one grape says
@@ -846,5 +909,5 @@ function repeatsOnlyKept(text: string, kept: KeptFacts): boolean {
       continue;
     return false;
   }
-  return !(kept.windowDropped && SPAN.test(words));
+  return true;
 }

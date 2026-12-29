@@ -5,8 +5,10 @@ import {
   allPlaces,
   ALSO_IN,
   ALSO_WORDS,
+  broadPlaces,
   CROSS_BORDER,
   derivePlace,
+  exactPlace,
   fillPlace,
   knownPlace,
   namesToChoose,
@@ -20,6 +22,29 @@ const place = (countryCode: string | null, region: string | null, appellation: s
   countryCode,
   region,
   appellation,
+});
+
+describe("a name to tell wines apart by", () => {
+  it("every broad name is one the table knows, so that a slip in the list shows", () => {
+    const known = allPlaces();
+    expect([...broadPlaces()].filter((name) => !known.has(name))).toEqual([]);
+  });
+
+  it.each([
+    ["Barolo Riserva DOCG", "barolo riserva", false],
+    ["Rioja DOCa", "rioja", false],
+    ["Ribera del Duero Tinto", "ribera del duero", false],
+    ["Douro DOC", "douro", false],
+    ["Pauillac, Bordeaux", "pauillac bordeaux", false],
+    ["Champagne", "champagne", false],
+    ["Bordeaux AOC", "bordeaux", false],
+    ["Bordeaux", "bordeaux", true],
+    ["Bordeaux, France", "bordeaux france", true],
+    ["Bordeaux France", "bordeaux france", true],
+    ["Spain", "spain", true],
+  ])("%s", (text, key, broad) => {
+    expect(exactPlace(text)).toEqual({ key, broad });
+  });
 });
 
 describe("the table", () => {

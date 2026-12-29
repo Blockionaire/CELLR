@@ -6,6 +6,7 @@ import {
   checkSharedProfile,
   publicWineProfile,
   PublicWineProfileSchema,
+  SHARED_PROFILE_RULES,
   type SharedProfileCheck,
   type SharedProfileInput,
 } from "./shared-profile";
@@ -169,6 +170,21 @@ describe("kept private, and why", () => {
     ["not added by the person", { confirmed: false }, "scan: not_confirmed"],
     ["nothing the server read", { reading: null }, "scan: no_reading"],
     ["no year known", { facts: { year: null } }, "vintage: missing"],
+    [
+      "nothing known of where it is from",
+      { facts: { appellation: null }, reading: { appellation: null } },
+      "place: missing",
+    ],
+    [
+      "a quality word with the place that the label does not have",
+      { facts: { appellation: "Rioja Superior Riserva" } },
+      "appellation: differs_from_label",
+    ],
+    [
+      "an edition on the label that nobody gave",
+      { text: "Bodegas Peñasol\nGran Reserva\nEdición 172\n2019" },
+      "release: label_says_more",
+    ],
     ["a size by default", { facts: { volumeStated: false } }, "size: assumed"],
     [
       "a producer that was hard to read",
@@ -392,8 +408,8 @@ describe("an uncertain optional field is left out", () => {
     [
       "a place the research makes up",
       {
-        facts: { appellation: null },
-        reading: { appellation: null },
+        facts: { appellation: null, region: "Rioja" },
+        reading: { appellation: null, region: "Rioja" },
         text: "",
         profile: quiet,
         origin: { countryCode: "ES", appellation: "Valle Inventado" },
@@ -405,16 +421,21 @@ describe("an uncertain optional field is left out", () => {
   });
 
   it("a known place the research adds is shared as supported", () => {
-    const c = check({ facts: { appellation: null }, reading: { appellation: null }, text: "" });
-    expect(c.outcome === "share" && c.profile.wine.appellation).toBe("Rioja");
+    const c = check({
+      facts: { appellation: null, region: "Rioja" },
+      reading: { appellation: null, region: "Rioja" },
+      text: "",
+      origin: { countryCode: "ES", region: "Rioja", appellation: "Rioja Alavesa" },
+    });
+    expect(c.outcome === "share" && c.profile.wine.appellation).toBe("Rioja Alavesa");
     expect(c.fields.appellation).toEqual({ status: "supported", reason: "exact_wine_research" });
   });
 });
 
 describe("the colour and the grapes", () => {
   const still = (name: string, grapes: string[], reading: Partial<LabelFacts> = {}): Over => ({
-    facts: { type: "white", name, appellation: null },
-    reading: { type: "white", name, appellation: null, grapes: [], ...reading },
+    facts: { type: "white", name },
+    reading: { type: "white", name, grapes: [], ...reading },
     text: "",
     origin: {},
     profile: { summary: "Dry and round.", grapes, structure: null },
@@ -544,6 +565,40 @@ describe("a dropped fact does not live on in a sentence", () => {
     expect(check({ profile: { tasting } }).outcome).toBe("share");
   });
 
+  it("a text that rests on it goes whole, also the sentence that does not name it", () => {
+    const tasting = "Mostly Merlot. Plum comes first, then cedar.";
+    const c = check({
+      profile: { grapes: ["Tempranillo", "Merlot"], tasting, summary: "A firm red." },
+    });
+    expect(c.outcome === "share_without" && c.profile.tasting).toBeNull();
+  });
+
+  // harmless, but no field of ours says it: only that sentence goes
+  it.each<[string, string]>([
+    ["shares of the blend", "The blend is 80% Tempranillo and 20% Graciano."],
+    ["a fermentation temperature", "Fermentation is at 28 °C in steel."],
+    ["another percentage", "About 30% of the barrels are new."],
+    ["a year of its history", "The family bought the slope in 1987."],
+    ["another grape, to compare", "Think of a cool Syrah."],
+    ["a claim", "It won a gold medal."],
+    ["another vintage", "Riper than the 2017."],
+    ["what points back to it", "The family bought the slope in 1987. That was a good year."],
+  ])("only the sentence goes: %s", (_, sentence) => {
+    const summary = `A firm, traditional Rioja. ${sentence} Cedar and dried cherry linger.`;
+    const c = check({ profile: { summary } });
+    expect(c.outcome).toBe("share");
+    expect(c.outcome === "share" && c.profile.summary).toBe(
+      "A firm, traditional Rioja. Cedar and dried cherry linger.",
+    );
+  });
+
+  it("a sentence does not end at St. or at an initial", () => {
+    const c = check({
+      profile: { summary: "Firm. Made by J. Peñasol near St. Bru in 1987. Dry." },
+    });
+    expect(c.outcome === "share" && c.profile.summary).toBe("Firm. Dry.");
+  });
+
   it("no public text names what was left out", () => {
     const c = check({
       profile: {
@@ -557,6 +612,86 @@ describe("a dropped fact does not live on in a sentence", () => {
     });
     expect(c.outcome).toBe("share_without");
     expect(c.outcome === "share_without" && JSON.stringify(c.profile)).not.toMatch(/merlot|12/i);
+  });
+});
+
+it("a source is a page, without what stands behind the question mark, and once", () => {
+  const url = "https://www.penasol.example/gran-reserva";
+  const c = check({
+    profile: {
+      sources: [
+        { name: "a", url: `${url}?visitor=anna&utm_source=x#top` },
+        { name: "b", url },
+        { name: "c", url: "https://wines.example/p?id=7" },
+      ],
+    },
+  });
+  expect(c.outcome === "share" && c.profile.sources).toEqual([
+    { name: "penasol.example", url },
+    { name: "wines.example", url: "https://wines.example/p" },
+  ]);
+});
+
+/** What a stranger gets, letter for letter. A change here is a change of the rules: raise SHARED_PROFILE_RULES. */
+it("a shared profile, pinned", () => {
+  const c = check({
+    profile: { tasting: "Dried cherry and cedar. It has 80% new oak.", structure: null },
+  });
+  expect(SHARED_PROFILE_RULES).toBe(1);
+  expect(c.outcome === "share" && c.profile).toEqual({
+    identityRules: 1,
+    profileRules: 1,
+    profileVersion: PROFILE_VERSION,
+    language: "en",
+    wine: {
+      producer: "Bodegas Peñasol",
+      name: "Gran Reserva",
+      countryCode: "ES",
+      region: null,
+      appellation: "Rioja",
+      type: "red",
+      colour: "red",
+      vintage: 2019,
+      volumeMl: 750,
+      release: null,
+    },
+    summary: "A firm, traditional Rioja of Tempranillo and Graciano, with 14% alcohol.",
+    style: "Structured, oak-aged red",
+    tasting: "Dried cherry and cedar.",
+    aging: "At its best between 2027 and 2038.",
+    grapes: ["Tempranillo", "Graciano"],
+    abvPercent: 14,
+    serving: { minC: 16, maxC: 18 },
+    decantMinutes: 60,
+    drinkWindow: { from: 2026, until: 2040 },
+    structure: { body: null, tannin: null, sweetness: null, acidity: null },
+    flavors: [{ group: "red_fruit", notes: ["Dried cherry"] }],
+    pairings: ["Roast lamb"],
+    pairingKinds: ["lamb"],
+    sources: [{ name: "penasol.example", url: "https://www.penasol.example/gran-reserva" }],
+    basis: {
+      producer: { status: "confirmed", reason: "read_from_label" },
+      name: { status: "confirmed", reason: "read_from_label" },
+      type: { status: "confirmed", reason: "read_from_label" },
+      colour: { status: "confirmed", reason: "read_from_label" },
+      country: { status: "confirmed", reason: "read_from_label" },
+      vintage: { status: "confirmed", reason: "read_from_label" },
+      size: { status: "confirmed", reason: "read_from_label" },
+      appellation: { status: "confirmed", reason: "read_from_label" },
+      grapes: { status: "confirmed", reason: "read_from_label" },
+      abv: { status: "confirmed", reason: "read_from_label" },
+      serving: { status: "estimate", reason: "model_estimate" },
+      decanting: { status: "estimate", reason: "model_estimate" },
+      drinkWindow: { status: "estimate", reason: "model_estimate" },
+      summary: { status: "estimate", reason: "model_estimate" },
+      style: { status: "estimate", reason: "model_estimate" },
+      tasting: { status: "estimate", reason: "model_estimate" },
+      aging: { status: "estimate", reason: "model_estimate" },
+      flavors: { status: "estimate", reason: "model_estimate" },
+      pairings: { status: "estimate", reason: "model_estimate" },
+      pairingKinds: { status: "estimate", reason: "model_estimate" },
+      sources: { status: "supported", reason: "exact_wine_research" },
+    },
   });
 });
 

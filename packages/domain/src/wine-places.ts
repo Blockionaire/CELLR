@@ -427,8 +427,21 @@ const TRAILING = new Set(
 
 const squeeze = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** Those of them that only say the colour. */
+const COLOURS = new Set(
+  "rouge blanc rose rosso bianco rosato tinto blanco rosado red white".split(" "),
+);
+
+interface LookedUp {
+  key: string;
+  known: KnownPlace | null;
+  /** It had its legal words with it: "Toscana IGT". */
+  legal: boolean;
+  /** What followed the name about quality or colour. */
+  rest: readonly string[];
+}
 /** One name, without its legal words and without what follows it about quality or colour. */
-function lookUp(piece: string): { key: string; known: KnownPlace | null } {
+function lookUp(piece: string): LookedUp {
   const said = normalizeText(piece);
   const table = places();
   const bare = squeeze(said.replace(LEGAL, " "));
@@ -438,19 +451,83 @@ function lookUp(piece: string): { key: string; known: KnownPlace | null } {
   const asPlace = (known: KnownPlace): KnownPlace =>
     known.word && legal && known.countries.length === 1 ? { ...known, word: false } : known;
   const direct = table.get(said);
-  if (direct) return { key: said, known: direct };
+  if (direct) return { key: said, known: direct, legal: false, rest: [] };
   const words = plain.split(" ");
   for (let n = words.length; n > 0; n--) {
     const key = words.slice(0, n).join(" ");
     const known = table.get(key);
-    if (known) return { key, known: asPlace(known) };
+    if (known) return { key, known: asPlace(known), legal, rest: words.slice(n) };
     if (!TRAILING.has(words[n - 1]!)) break;
   }
-  return { key: plain, known: null };
+  return { key: plain, known: null, legal, rest: [] };
 }
 
 /** One name as this table keeps it, without its legal words and what follows about quality: "Barolo DOCG" → "barolo". */
 export const placeKey = (text: string): string => lookUp(text).key;
+
+/**
+ * Names of a whole region, with many appellations in it or none of its own: as the only thing known of where a wine is
+ * from, they do not tell two wines of one estate apart, and they are what is left when the real name was not read.
+ * Not here: a region whose name is the appellation on nearly every bottle (Champagne, Alsace, Mosel, Rioja).
+ */
+const BROAD = new Set(
+  // France
+  (
+    "bordeaux,bordelais,bordeaux rouge,bordeaux blanc,bordeaux rose,bourgogne,bourgogne rouge,bourgogne blanc,burgundy," +
+    "beaujolais,loire,val de loire,loire valley,vallee de la loire,rhone,rhone valley,vallee du rhone,provence," +
+    "languedoc,languedoc roussillon,roussillon,sud ouest,south west france,southwest france,jura,savoie,savoy,savoyen," +
+    "corse,corsica,korsika,vin de france,sud de france," +
+    // Italy
+    "piemonte,piedmont,langhe,toscana,tuscany,maremma,veneto,lombardia,lombardy,lombardije,lombardei,trentino," +
+    "trentino alto adige,alto adige,sudtirol,suedtirol,south tyrol,zuid tirol,friuli,friuli venezia giulia,friaul," +
+    "liguria,ligurie,ligurien,emilia romagna,emilia,romagna,umbria,umbrie,umbrien,marche,lazio,latium,abruzzo,abruzzi," +
+    "abruzzen,molise,campania,campanie,kampanien,puglia,apulia,apulie,apulien,salento,basilicata,calabria,calabrie," +
+    "kalabrien,sicilia,sicily,sicilie,sizilien,terre siciliane,sardegna,sardinia,sardinie,sardinien,vino d italia," +
+    "delle venezie,venezie,tre venezie," +
+    // Spain and Portugal
+    "vino de espana,castilla y leon,castilla la mancha,castilla,aragon,extremadura,catalunya,cataluna,catalonia,galicia," +
+    "andalucia,andalusia,mallorca,islas canarias,canary islands,vinho de portugal,lisboa,tejo,alentejano,duriense,minho," +
+    // elsewhere in Europe
+    "deutscher wein,burgenland,niederosterreich,niederoesterreich,lower austria,neder oostenrijk,steiermark,styria," +
+    "england,english,wales,balaton,dalmatia,dalmacija,peloponnese,peloponnisos,crete,kriti,kreta,macedonia," +
+    // other continents
+    "california,oregon,washington,washington state,new york state,virginia,north coast,central coast,ontario," +
+    "british columbia,mendoza,cuyo,patagonia,valle central,central valley,south australia,south eastern australia," +
+    "south east australia,western australia,new south wales,victoria,tasmania,western cape,coastal region,westkaap"
+  ).split(","),
+);
+
+export interface ExactPlace {
+  /** The name without its legal words, with what it says about quality: "Barolo Riserva DOCG" → "barolo riserva". */
+  key: string;
+  /** Only a country or a whole region, and not said to be the appellation itself ("Toscana IGT" is). */
+  broad: boolean;
+}
+/**
+ * A name to tell wines apart by. `placeKey` answers where a wine is from, and there "Barolo Riserva" is Barolo; here
+ * it is another wine than a Barolo, so nothing is dropped but legal words and the colour.
+ */
+export function exactPlace(text: string): ExactPlace {
+  const whole = lookUp(text);
+  // "Douro DOC" stands in the table beside "Douro"
+  const bare = squeeze(whole.key.replace(LEGAL, " "));
+  const name = bare !== "" && places().has(bare) ? bare : whole.key;
+  const wide = (piece: string): boolean => {
+    if (countryNamed(piece) !== null) return true;
+    const { key, legal } = lookUp(piece);
+    if (BROAD.has(key)) return !legal;
+    // "Bordeaux France"
+    const words = key.split(" ");
+    return words.length > 1 && countryNamed(words.at(-1)!) !== null
+      ? wide(words.slice(0, -1).join(" "))
+      : false;
+  };
+  return {
+    key: [name, ...whole.rest.filter((w) => !COLOURS.has(w))].join(" "),
+    broad: pieces(text).every(wide),
+  };
+}
+export const broadPlaces = (): ReadonlySet<string> => BROAD;
 
 /** The names in one field: "Pauillac, Bordeaux" and "Rioja (Alavesa)" hold two. */
 const pieces = (text: string) =>

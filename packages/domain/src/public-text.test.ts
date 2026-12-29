@@ -13,6 +13,10 @@ describe("text that is not only about wine", () => {
     ["＜script＞", "markup"],
     ["Fine &lt;wine&gt;", "markup"],
     ["[a link](here)", "markup"],
+    ["A **very** good wine", "markup"],
+    ["A château at ch.de", "link"],
+    ["Bel 30.123.456", "contact"],
+    ["Bel 030.000.000", "contact"],
     ["See https://wine.example/buy", "link"],
     ["Visit www.example", "link"],
     ["More at some-shop.com today", "link"],
@@ -36,6 +40,9 @@ describe("text that is not only about wine", () => {
     "Een stevige wijn: rijp fruit, zachte tannine en een lange afdronk.",
     "Κτήμα Αμπέλι",
     "Cuvée Ω",
+    "Auslese ** Goldkapsel, Auslese ***",
+    "Jaarlijks 30.000.000 flessen, of 12,500,000 bottles.",
+    "Ch.de Peñasol",
   ])("is wine: %s", (text) => {
     expect(unsafeText(text)).toBeNull();
   });
@@ -60,6 +67,7 @@ describe("what a wine profile should not say", () => {
     "Decant for an hour; a wide decanter helps.",
     "Lekker bij belegen kaas.",
     "Cured ham and hard cheese.",
+    "One of the most prized slopes.",
   ])("is fine: %s", (text) => {
     expect(unwantedClaim(text)).toBeNull();
   });

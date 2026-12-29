@@ -102,6 +102,30 @@ describe("an identity exists only when every part of it is known", () => {
       "place",
       "contradiction",
     ],
+    ["no place", RIOJA, { appellation: null }, "place", "missing"],
+    ["only a region", RIOJA, { countryCode: "FR", appellation: "Bordeaux" }, "place", "too_broad"],
+    [
+      "only a region, in its own field",
+      RIOJA,
+      { countryCode: "IT", appellation: null, region: "Tuscany" },
+      "place",
+      "too_broad",
+    ],
+    [
+      "a region with its country",
+      RIOJA,
+      { countryCode: "FR", appellation: "Bordeaux, France" },
+      "place",
+      "too_broad",
+    ],
+    ["a country for a place", RIOJA, { appellation: null, region: "Spain" }, "place", "too_broad"],
+    [
+      "the year a solera began as the harvest",
+      PORT,
+      { name: "Solera 1927", year: 1927, nonVintage: false },
+      "vintage",
+      "contradiction",
+    ],
     ["no type", RIOJA, { type: null }, "type", "missing"],
     ["a sparkling wine without a colour", BRUT, { colour: null }, "colour", "missing"],
     ["a red wine said to be white", RIOJA, { colour: "white" }, "colour", "contradiction"],
@@ -138,6 +162,23 @@ describe("an identity exists only when every part of it is known", () => {
       { appellation: null, region: "Red Hill", name: "Red Hill Brut" },
     ],
     ["a year of before 1900 in the name", RIOJA, { name: "Cuvée 1872" }],
+    ["a solera, non-vintage", PORT, { name: "Solera 1927" }],
+    ["a solera, with a harvest", RIOJA, { name: "Solera desde 1927" }],
+    [
+      "a region said to be the appellation",
+      RIOJA,
+      { countryCode: "IT", appellation: "Toscana IGT" },
+    ],
+    [
+      "a region whose name is the appellation",
+      RIOJA,
+      { type: "white", name: "Riesling", countryCode: "FR", appellation: "Alsace" },
+    ],
+    [
+      "a region beside the appellation",
+      RIOJA,
+      { countryCode: "FR", region: "Bordeaux", appellation: "Pauillac" },
+    ],
   ])("is no contradiction: %s", (_, base, over) => {
     expect(of(base, over)).toMatchObject({ ok: true });
   });
@@ -150,11 +191,13 @@ describe("an identity exists only when every part of it is known", () => {
     expect(identityOf(of(RIOJA, { name: "Gran Reserva 2019" })).name).toBe("Gran Reserva");
     expect(identityOf(of(BRUT, { name: "Brut NV" })).name).toBe("Brut");
     expect(identityOf(of(RIOJA, { name: "2019" })).name).toBe("2019");
+    expect(identityOf(of(PORT, { name: "Solera 1927 NV" })).name).toBe("Solera 1927");
   });
 
   it("a lot code is no release", () => {
     expect(identityOf(of(BRUT, { release: "L 240117" })).release).toBeNull();
-    expect(identityOf(of(BRUT, { release: "Lot 21" })).release).toBe("Lot 21");
+    for (const release of ["Lot 21", "Lot 2019", "L 2020"])
+      expect(identityOf(of(BRUT, { release })).release).toBe(release);
   });
 });
 
@@ -272,6 +315,103 @@ describe("whether two are exactly the same wine", () => {
       "place",
     ],
     ["a place on one side only", RIOJA, {}, { appellation: null }, "unresolved", "place"],
+    [
+      "no place on either",
+      RIOJA,
+      { appellation: null },
+      { appellation: null },
+      "unresolved",
+      "place",
+    ],
+    [
+      "only a region on both",
+      RIOJA,
+      { countryCode: "FR", appellation: "Bordeaux" },
+      { countryCode: "FR", appellation: "Bordeaux" },
+      "unresolved",
+      "place",
+    ],
+    [
+      "Barolo and Barolo Riserva",
+      RIOJA,
+      { name: "Vigna Lunga", countryCode: "IT", appellation: "Barolo DOCG" },
+      { name: "Vigna Lunga", countryCode: "IT", appellation: "Barolo Riserva DOCG" },
+      "unresolved",
+      "place",
+    ],
+    [
+      "a Crianza and a Reserva, said with the place",
+      RIOJA,
+      { name: "Tinto", appellation: "Ribera del Duero Crianza" },
+      { name: "Tinto", appellation: "Ribera del Duero Reserva" },
+      "unresolved",
+      "place",
+    ],
+    [
+      "Cava and Cava Gran Reserva",
+      BRUT,
+      { countryCode: "ES", appellation: "Cava" },
+      { countryCode: "ES", appellation: "Cava Gran Reserva" },
+      "unresolved",
+      "place",
+    ],
+    [
+      "a grand cru champagne",
+      BRUT,
+      {},
+      { appellation: "Champagne Grand Cru" },
+      "unresolved",
+      "place",
+    ],
+    [
+      "the colour said with the place",
+      RIOJA,
+      { appellation: "Ribera del Duero" },
+      { appellation: "Ribera del Duero Tinto" },
+      "same",
+      null,
+    ],
+    [
+      "Lot 2019 and Lot 2020",
+      BRUT,
+      { release: "Lot 2019" },
+      { release: "Lot 2020" },
+      "different",
+      "release",
+    ],
+    ["two soleras", PORT, { name: "Solera 1927" }, { name: "Solera 1950" }, "different", "name"],
+    [
+      "Ch. and Château",
+      RIOJA,
+      { producer: "Château Peñasol" },
+      { producer: "Ch. Peñasol" },
+      "unresolved",
+      "producer",
+    ],
+    [
+      "St. and Saint",
+      RIOJA,
+      { producer: "Domaine Saint Peñasol" },
+      { producer: "Dom. St. Peñasol" },
+      "unresolved",
+      "producer",
+    ],
+    [
+      "St. and Saint in the name",
+      RIOJA,
+      { name: "Clos Saint Bru" },
+      { name: "Clos St. Bru" },
+      "unresolved",
+      "name",
+    ],
+    [
+      "Ch. and Château of two houses",
+      RIOJA,
+      { producer: "Château Peñasol" },
+      { producer: "Ch. Montesol" },
+      "different",
+      "producer",
+    ],
     ["another colour of port", PORT, {}, { colour: "white" }, "different", "colour"],
   ])("%s", (_, base, a, b, verdict, field) => {
     const [x, y] = [of(base, a), of(base, b)];
@@ -293,6 +433,58 @@ describe("whether two are exactly the same wine", () => {
       reason: "rules_differ",
     });
   });
+});
+
+/**
+ * The keys as they are, letter for letter: they are stored, and looked up by. A change of these words comes from a change
+ * in the places, in `normalizeText`, in `nameMarks` or in a rule here. It is only right together with a higher
+ * IDENTITY_RULES: a wine that is stored under its old key would else be paid for again, or found by another wine.
+ */
+it.each<[string, ConfirmedWineFacts, Partial<ConfirmedWineFacts>, string]>([
+  [
+    "accents",
+    RIOJA,
+    {},
+    '[1,"bodegas penasol","gran reserva","ES","rioja","red","red",2019,750,null]',
+  ],
+  [
+    "legal words, and what is said about quality",
+    RIOJA,
+    {
+      producer: "Cascina Ørsted & Figli",
+      name: "Vigna Straße",
+      countryCode: "IT",
+      appellation: "Barolo Riserva D.O.C.G.",
+    },
+    '[1,"cascina orsted figli","vigna strasse","IT","barolo riserva","red","red",2019,750,null]',
+  ],
+  [
+    "signs, and the colour said with the place",
+    RIOJA,
+    {
+      name: "Auslese ** 2019",
+      type: "white",
+      countryCode: "AT",
+      appellation: "Wachau Weiss",
+      volumeMl: 375,
+    },
+    '[1,"bodegas penasol","auslese **","AT","wachau weiss","white","white",2019,375,null]',
+  ],
+  [
+    "non-vintage, with a release",
+    BRUT,
+    { name: "Brut Nature N.V.", release: "Édition n° 172", volumeMl: 1500 },
+    '[1,"maison fauvrelle","brut nature","FR","champagne","sparkling","white","nv",1500,"edition n 172 °"]',
+  ],
+  [
+    "a legal word that is in the table",
+    PORT,
+    { name: "Reserva", type: "red", appellation: "Douro DOC", year: 2020, nonVintage: false },
+    '[1,"quinta do solnado","reserva","PT","douro","red","red",2020,750,null]',
+  ],
+])("the key, pinned: %s", (_, base, over, key) => {
+  expect(IDENTITY_RULES).toBe(1);
+  expect(identityKey(identityOf(of(base, over)))).toBe(key);
 });
 
 describe("the label's own text against the identity", () => {
@@ -326,6 +518,23 @@ describe("the label's own text against the identity", () => {
       [],
     ],
     ["a release that is not", BRUT, { release: "For Aunt Bea" }, "Fauvrelle Brut", ["release"]],
+    ["an edition nobody gave", BRUT, {}, "Fauvrelle Brut\nEdición 172", ["release"]],
+    ["its number first", BRUT, {}, "Fauvrelle Brut\n172ème Édition", ["release"]],
+    [
+      "another edition",
+      BRUT,
+      { release: "Edition 171" },
+      "Edition 171\nEdition N° 172",
+      ["release"],
+    ],
+    ["the edition it has", BRUT, { release: "Edition 172" }, "Fauvrelle Brut\nEdition 172", []],
+    ["an edition in its name", BRUT, { name: "Brut Édition 172" }, "Brut\nÉdition 172", []],
+    ["an edition without a number", BRUT, {}, "Fauvrelle Brut\nEdition Roseline", ["release"]],
+    ["a numbered cuvée", BRUT, {}, "Fauvrelle Brut\nCuvée n° 738", ["release"]],
+    ["a cuvée of this year", RIOJA, {}, "Gran Reserva\nCuvée 2019", []],
+    ["a numbered lot", BRUT, {}, "Fauvrelle Brut\nLot 21", ["release"]],
+    ["a lot code", BRUT, {}, "Fauvrelle Brut\nLot 24 01 17", []],
+    ["a solera's year", PORT, { name: "Solera 1927" }, "Quinta do Solnado\nSolera 1927", []],
   ])("%s", (_, base, over, text, fields) => {
     expect(labelProblems(identityOf(of(base, over)), text, NOW).map((p) => p.field)).toEqual(
       fields,

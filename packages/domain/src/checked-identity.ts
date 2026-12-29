@@ -1,7 +1,13 @@
 import { identityRelation, nameMarks } from "./catalog-identity";
 import { normalizeText, WINE_COUNTRIES, type WineSummary, type WineType } from "./cellar";
-import { COLOUR_WORDS, labelLines, textContradiction, vintageFromLabel } from "./label-text";
-import { derivePlace, placeContradicts, placeIssue, placeKey } from "./wine-places";
+import {
+  COLOUR_WORDS,
+  FOUNDED,
+  labelLines,
+  textContradiction,
+  vintageFromLabel,
+} from "./label-text";
+import { derivePlace, exactPlace, placeContradicts, placeIssue, placeKey } from "./wine-places";
 import { APPELLATION_KINDS } from "./wine-type-hint";
 
 /**
@@ -10,6 +16,8 @@ import { APPELLATION_KINDS } from "./wine-type-hint";
  * exists when every part of it is known, and two are the same only when every part is equal.
  *
  * - A year that was not read is missing, never "non-vintage"; a size nobody read or chose is missing, never 750 ml.
+ * - A wine of which no more is known than its country or a whole region ("Bordeaux") has no identity: one estate makes
+ *   several of those.
  * - The name is the whole name, with its cuvée, edition and reserve words. A verified alias is not decided here: a
  *   caller that recognised a catalogue wine passes the catalogue's own producer and name.
  * - No household, bottle, scan or person is part of it.
@@ -72,8 +80,8 @@ export interface CheckedWineIdentity {
   match: {
     producer: string;
     name: string;
-    /** The appellation, or the region where there is none; null when neither is known. */
-    place: string | null;
+    /** The appellation, or the region where there is none, with its words about quality ("barolo riserva"). */
+    place: string;
     release: string | null;
   };
 }
@@ -96,6 +104,8 @@ export type IdentityProblemReason =
   | "missing"
   /** A default, nobody's reading or choice. */
   | "assumed"
+  /** Only a country or a whole region: it does not say which of an estate's wines it is. */
+  | "too_broad"
   /** Not a value a wine can have. */
   | "implausible"
   | "too_long"
@@ -103,7 +113,7 @@ export type IdentityProblemReason =
   | "contradiction"
   /** The label's own text says something else. */
   | "label_contradicts"
-  /** The label has a reserve or selection word the name lacks. */
+  /** The label has a reserve or selection word, or an edition, that the identity lacks. */
   | "label_says_more"
   | "not_on_label";
 export interface IdentityProblem {
@@ -129,14 +139,24 @@ const words = (text: string | null) =>
 /** A year on its own in a name. */
 const YEARS = /(?<![\p{L}\p{N}])(?:19|20)\d\d(?![\p{L}\p{N}])/gu;
 const NON_VINTAGE = /(?<![\p{L}\p{N}])(?:n\.?v\.?|non[ -]vintage)(?![\p{L}\p{N}])/giu;
-/** "L 240117": a lot code. It traces a bottling day and tells no two wines apart. "Lot 21" is a name. */
-const LOT_CODE = /^l(?:ot)?(?: ?\d){4,}$/;
+/** "L 240117": a lot code. It traces a bottling day and tells no two wines apart. "Lot 21" and "Lot 2019" are names. */
+const LOT_CODE = /^l(?:ot)?(?: ?\d){5,}$/;
+/** The years of a name that may be its harvest: not "Solera 1927" or "desde 1921". */
+const harvests = (name: string) =>
+  [...name.matchAll(YEARS)].filter(({ 0: year, index }) => {
+    const before = words(name.slice(0, index)).slice(-2);
+    const [after] = words(name.slice(index + year.length));
+    return after !== "solera" && !before.some((w) => w === "solera" || FOUNDED.has(w));
+  });
 
 /** The name without the wine's own vintage in it, unless that is all it says. */
 export function nameWithoutVintage(name: string, vintage: number | "nv"): string {
-  const cut = name.replace(vintage === "nv" ? NON_VINTAGE : YEARS, (found) =>
-    vintage === "nv" || Number(found) === vintage ? " " : found,
-  );
+  let cut = name;
+  if (vintage === "nv") cut = name.replace(NON_VINTAGE, " ");
+  else
+    for (const { 0: year, index } of harvests(name).reverse())
+      if (Number(year) === vintage)
+        cut = `${cut.slice(0, index)} ${cut.slice(index + year.length)}`;
   return normalizeText(cut) === "" ? name : cut.replace(/\s+/g, " ").trim();
 }
 
@@ -208,8 +228,13 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
     problem("vintage", "implausible");
   else vintage = facts.year;
   // "Reserva 2018" with 2019 beside it: one of the two was misread
-  if (vintage !== null && (said?.match(YEARS) ?? []).some((y) => Number(y) !== vintage))
-    problem("vintage", "contradiction");
+  if (vintage !== null && said !== null) {
+    const harvested = harvests(said).map(([y]) => Number(y));
+    // the year a solera or a house began, given as the harvest
+    const began = (said.match(YEARS) ?? []).map(Number).filter((y) => !harvested.includes(y));
+    if (harvested.some((y) => y !== vintage) || began.some((y) => y === vintage))
+      problem("vintage", "contradiction");
+  }
 
   // ---- the size
   if (facts.volumeMl === null) problem("size", "missing");
@@ -231,6 +256,10 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
   const issue = placeIssue({ ...place, countryCode: country });
   if (issue?.kind === "differs")
     problem(issue.field === "region" ? "place" : "country", "contradiction");
+  const at =
+    [appellation, givenRegion].flatMap((t) => (t ? [exactPlace(t)] : [])).find((p) => !p.broad)
+      ?.key ?? null;
+  if (at === null) problem("place", appellation || givenRegion ? "too_broad" : "missing");
 
   // ---- the type and the colour
   const { type } = facts;
@@ -264,12 +293,12 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
     colour === null ||
     vintage === null ||
     country === null ||
+    at === null ||
     facts.volumeMl === null
   )
     return { ok: false, problems };
 
   const name = nameWithoutVintage(said, vintage);
-  const at = appellation ?? givenRegion;
   return {
     ok: true,
     identity: {
@@ -287,7 +316,7 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
       match: {
         producer: normalizeText(producer),
         name: matchText(name),
-        place: at ? placeKey(at) : null,
+        place: at,
         release: release ? matchText(release) : null,
       },
     },
@@ -295,8 +324,8 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
 }
 
 /**
- * Where the label's own text says something else than the identity: another colour or country, a reserve word the name
- * lacks, another year, or a release that is not printed. The text is only read, never kept. No text says nothing.
+ * Where the label's own text says something else than the identity: another colour or country, a reserve word or an
+ * edition the identity lacks, another year, or a release that is not printed. The text is only read, never kept. No text says nothing.
  */
 export function labelProblems(
   identity: CheckedWineIdentity,
@@ -321,7 +350,34 @@ export function labelProblems(
     !` ${printed.join(" ")} `.includes(` ${normalizeText(identity.release)} `)
   )
     problems.push({ field: "release", reason: "not_on_label" });
+  else if (lines.some((line) => otherEdition(line, identity)))
+    problems.push({ field: "release", reason: "label_says_more" });
   return problems;
+}
+
+const EDITION = new Set(
+  "edition editions edicion edicio edizione edicao editie ausgabe".split(" "),
+);
+/** With a number behind them these name one too; without one they say nothing. */
+const NUMBERED = new Set("release batch lot lote lotto cuvee".split(" "));
+const NUMBER_SIGN = new Set("n no nr num numero nummer number".split(" "));
+
+/** Whether a line names an edition or a numbered release that the identity does not have: "Edición 172". */
+function otherEdition(line: readonly string[], identity: CheckedWineIdentity): boolean {
+  const own = new Set([identity.producer, identity.name, identity.release].flatMap(words));
+  return line.some((word, i) => {
+    const edition = EDITION.has(word);
+    if (!edition && !NUMBERED.has(word)) return false;
+    const rest = line.slice(i + (NUMBER_SIGN.has(line[i + 1] ?? "") ? 2 : 1));
+    const end = rest.findIndex((t) => !/^\d+$/.test(t));
+    const digits = rest.slice(0, end < 0 ? undefined : end);
+    if (word.startsWith("lot") && digits.join("").length >= 5) return false; // a lot code
+    // "172ème édition"
+    const number = digits[0] ?? (edition ? /^\d+/.exec(line[i - 1] ?? "")?.[0] : undefined);
+    if (number === String(identity.vintage)) return false;
+    if (number !== undefined) return ![...own].some((w) => /^\d+/.exec(w)?.[0] === number);
+    return edition && ![...own].some((w) => EDITION.has(w));
+  });
 }
 
 /** One text for the whole identity, to look it up by. Two identities are `same` exactly when these are equal. */
@@ -382,11 +438,13 @@ export function compareIdentities(a: IdentityResult, b: IdentityResult): Identit
   for (const [field, differs] of differing)
     if (differs) return answer("different", field, "other_value");
 
-  const { relation } = identityRelation(x, y);
+  const raw = identityRelation(x, y).relation;
+  const written = raw === "same" ? raw : identityRelation(inFull(x), inFull(y)).relation;
+  const relation = raw !== "same" && written === "same" ? "variant" : written;
   if (relation === "different_producer") return answer("different", "producer", "other_wine");
   if (relation.startsWith("different")) return answer("different", "name", "other_wine");
   const [p, q] = [x.match.place, y.match.place];
-  if (p !== q && p && q && contradict(x.countryCode, p, q))
+  if (p !== q && contradict(x.countryCode, p, q))
     return answer("different", "place", "other_value");
   const [r, s] = [x.match.release, y.match.release];
   if (r !== s && r && s && !sameNumbers(r, s)) return answer("different", "release", "other_value");
@@ -401,6 +459,23 @@ export function compareIdentities(a: IdentityResult, b: IdentityResult): Identit
   if (r !== s) return answer("unresolved", "release", r && s ? "other_spelling" : "less_precise");
   return answer("same", null, "equal");
 }
+
+/** "Ch. Margaux" and "Château Margaux" may well be one wine: that is for a person, and never "another". */
+const SHORT: Readonly<Record<string, string>> = {
+  ch: "chateau",
+  cht: "chateau",
+  chat: "chateau",
+  dom: "domaine",
+  st: "saint",
+  ste: "sainte",
+  bod: "bodegas",
+  wgt: "weingut",
+};
+const inFull = (wine: CheckedWineIdentity) => {
+  const full = (text: string) =>
+    text.replace(/\p{L}+\.?/gu, (w) => SHORT[normalizeText(w)] ?? w).trim();
+  return { producer: full(wine.producer), name: full(wine.name) };
+};
 
 const contradict = (countryCode: string, p: string, q: string) =>
   placeContradicts({ countryCode, region: p, appellation: q }) ||
