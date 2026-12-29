@@ -2574,21 +2574,47 @@ the producer and name of the wine that goes in it. Under the name of the wine th
 server does not wait for it, so moving the row would change nothing except when both wines have exactly the same names. It
 stays as 0090 decided. The most it can cost is one lookup, and only when a person asks for it.
 
-**Someone else changing the same wines at that moment.** The merge takes the years and the grapes of both wines before the
-wines themselves (0089 took only the wines and their wishes). A correction of a year, its alcohol or the grapes holds just
-that row: without this the merge read the old value and deleted the new one with the wine, or moved what was known about
-2015 to a year that had just become 2016. Taking them first is also the order in which a bottle, a tasting, a value or a
-price is added (year, then wine), so those and a merge no longer wait for each other. One that comes during a merge waits
-for it, and is refused when its wine is gone.
+**Not filled in.** An empty region, appellation, classification, country or bottle style of the wine that stays is not
+taken from the wine that goes. They describe one wine together: half of one beside half of the other can be wrong (a region
+in another country). The person can enter them on the wine that stays.
+
+**Someone else changing the same wines at that moment.** The merge takes the years and then the grapes before the wines
+themselves (0089 took only the wines and their wishes). A correction of a year, its alcohol or the grapes holds just that
+row: without this the merge read the old value and deleted the new one with the wine, or moved what was known about 2015 to
+a year that had just become 2016.
+
+| Rows                                    | Lock                | Why                                                                                                                               |
+| --------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The household                           | `for key share`     | first, as in 0089                                                                                                                 |
+| Years and grapes of the wine that goes  | `for update`        | they are deleted; nobody may hold on to them                                                                                      |
+| Years and grapes of the wine that stays | `for no key update` | only kept from being edited; rows that point at them (a bottle, a photo, a price) are added meanwhile as always                   |
+| Years and grapes of a catalogue wine    | none beforehand     | the merge writes neither. A year it puts bottles on is taken `for key share`, so one being corrected at that moment is waited for |
+| Both wines, in the order of their ids   | `for update`        | as in 0089; after it the years and grapes are taken once more, for what was added while the merge waited                          |
+
+Years first is also the order in which a bottle, a tasting, a value or a price is added (year, then wine), so one of those
+and a merge wait for each other in turn. One for the wine that goes that comes during a merge waits, and is refused because
+its wine is gone.
 
 **The order with the app is free.** The old server and apps call the same function and get the same answer. The new ones
 add one sentence before a merge ("If you set your own value on both wines for the same year, the one on … stays and the
-other goes."), which is true for 0089's function too.
+other goes."), which is true for 0089's function too, and what this choice would lose: grapes or alcohol, and published
+reviews (`GET /wines/:id/merge?into=`, read only). Those are 0096's losses. Until 0096 is applied the old function also
+loses the grapes and alcohol that a household's own empty wine would now get, without the screen saying so: another reason
+to apply 0096 before, or soon after, the app.
 
 **Before you start.** Two reviews and the owner's yes; the checks are green on the head; a recent production backup is
-checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows the version before `20270115000096` in
-`supabase/migrations` as the last one applied remotely (0094 and 0095 are releases of their own; `db push` would send them
-along if they are in the checkout and not applied yet). **Anything else: stop.** Then, read-only, on each target:
+checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows **0095 as the last version applied remotely**, with
+`20270115000096` the only one that is local and not remote. The dry run below must name **exactly one file**. Anything else:
+**stop** (`db push` would send an earlier release along). The file is the one that was reviewed: its blob is the hash the
+two reviews and the owner's yes name.
+
+```bash
+git fetch origin main
+git rev-parse origin/main:supabase/migrations/20270115000096_merge_keeps_data.sql   # the reviewed blob
+git hash-object supabase/migrations/20270115000096_merge_keeps_data.sql             # the same: this is what is sent
+```
+
+Another hash means another text: stop, and have that one reviewed. Then, read-only, on each target:
 
 ```sql
 -- the function is exactly 0089's: true. False: somebody changed it since; stop, this release would undo that change
@@ -2630,7 +2656,14 @@ value.
 - A price lookup that is running for the wine that goes when the merge happens is lost, though it was paid for: its answer
   arrives for a wine that is gone. The person asks again.
 - A published review gives way when its tasting moves to another wine (0052); the person can publish it again there. The
-  merge screen does not say so.
+  merge screen says so before it is confirmed, with the number of reviews and not whose they are.
+- A grape that is being added to the wine that stays at that very moment, written but not yet checked against its wine, is
+  invisible to the merge. It then stands beside the grapes that were copied, and can be taken off by hand. (On the wine that
+  goes, that same write is refused.) A fix is to save a wine's grapes as one statement that takes the wine first.
+- A write that takes the wine first and one of its years later can meet a merge head-on: a bottle photo sent in, or bottles
+  of two years of the wine that goes added in one go (an import, a scan session). The database aborts one side whole
+  (40P01). A merge then says "Someone else was changing this wine at the same moment", and trying either again works. Cases
+  w and x of `scripts/db-avatar-and-merge-concurrency.sh` try both.
 - Someone whose photo of the wine that goes was rejected can earn its points once more by sending a photo of the wine that
   stays: the ledger still names the wine that is gone. A photo that waits, was approved or was used blocks that, as before.
 - A merge can meet a member's account deletion on one more kind of row (reminders). As in §2j, the database then aborts one

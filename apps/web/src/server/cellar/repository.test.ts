@@ -660,6 +660,58 @@ describe("a merge undone because the household's members changed at that moment 
   });
 });
 
+describe("a merge undone by the database because someone else was changing one of the wines (a deadlock)", () => {
+  it("says so, and that trying again is fine", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const undone = mergeWinesError({ code: "40P01", message: "deadlock detected" });
+    expect(undone.code).toBe("CONFLICT");
+    expect(undone.retryable).toBe(true);
+    expect(undone.message).toBe(
+      "Someone else was changing this wine at the same moment, so nothing was merged. Try again.",
+    );
+  });
+});
+
+describe("what a merge would take away", () => {
+  const SOURCE = "00000000-0000-4000-8000-000000000001";
+  const TARGET = "00000000-0000-4000-8000-000000000002";
+  const row = (id: string, status: string, abv: number | null, grapes: number[]) => ({
+    id,
+    status,
+    wine_vintages: [{ year: 2015, abv }],
+    wine_grapes: grapes.map((grape_id) => ({ grape_id, pct: null })),
+  });
+  const lossesOf = async (rows: unknown[], reviews = 0) => {
+    const { createCellarRepository } = await import("./repository");
+    const asked: unknown[] = [];
+    const db = {
+      from: () => ({
+        select: () => ({ in: async () => ({ data: rows, error: null }) }),
+      }),
+    };
+    const calls = {
+      publishedReviewsOn: async (...a: unknown[]) => (asked.push(a), reviews),
+    };
+    const repo = createCellarRepository(
+      db as unknown as Parameters<typeof createCellarRepository>[0],
+      calls as unknown as Parameters<typeof createCellarRepository>[1],
+    );
+    return { losses: await repo.mergeLosses("house", SOURCE, TARGET), asked };
+  };
+
+  it("tells the two wines apart, whatever order they are answered in, and counts the reviews of the one that goes", async () => {
+    const { losses, asked } = await lossesOf(
+      [row(TARGET, "canonical", null, []), row(SOURCE, "provisional", 13.5, [7])],
+      2,
+    );
+    expect(losses).toEqual({ shared: true, grapes: true, alcohol: true, reviews: 2 });
+    expect(asked).toEqual([["house", SOURCE]]);
+  });
+  it("answers null when one of the two is not there for this person", async () => {
+    expect((await lossesOf([row(SOURCE, "provisional", 13.5, [7])])).losses).toBeNull();
+  });
+});
+
 describe("a merge undone because a wish was added at that moment (0089)", () => {
   it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
     const { mergeWinesError } = await import("./repository");

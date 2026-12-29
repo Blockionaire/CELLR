@@ -2220,6 +2220,8 @@ const edges: SystemEdge[] = [
     expo("api/wines.ts", "api.put(`/wines/${at(wineId)}/favorite`"),
     expo("api/wines.ts", "api.patch<WineDetail>(`/wines/${at(wineId)}`"),
     expo("api/wines.ts", "`/wines/${at(wineId)}/merge`"),
+    // what that merge would take away, asked before it is confirmed
+    expo("api/wines.ts", "`/wines/${at(wineId)}/merge?into=${at(intoWineId)}`"),
     expo("api/wines.ts", "api.get<WineSourcesData>(`/wines/${at(wineId)}/sources`"),
     expo("api/wines.ts", "api.get<WineRatingsData>(`/wines/${at(wineId)}/ratings`"),
     expo("api/extras.ts", "api.get<ExtrasView>(`/cellar/${at(vintageId)}/extras`"),
@@ -3785,7 +3787,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value, a price arrives, or a year, its alcohol or the grapes are being corrected, which loses none of them, never mixes grapes, and never deadlocks with a bottle being added (0096)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value, a price arrives, or a year, its alcohol or the grapes are being corrected, which loses none of them, never mixes grapes, and never deadlocks with a bottle being added (0096); where a photo or bottles of two years meet a merge head-on, at most one of the two is undone, whole",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),

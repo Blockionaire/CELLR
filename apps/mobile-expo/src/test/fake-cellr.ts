@@ -914,6 +914,12 @@ export function fakeCellr() {
       return jsonResponse(200, { vintageId, imageId, attached: true });
     }
     const merge = /^\/wines\/([^/]+)\/merge$/.exec(path);
+    if (method === "GET" && merge) {
+      const both = [decodeURIComponent(merge[1]!), query.get("into")];
+      if (!both.every((id) => h.wines.some((w) => w.id === id)))
+        return error(404, "NOT_FOUND", "We couldn't find that wine.");
+      return jsonResponse(200, { shared: false, grapes: false, alcohol: false, reviews: 0 });
+    }
     if (method === "POST" && merge) {
       const source = decodeURIComponent(merge[1]!);
       const { intoWineId, year } = body as { intoWineId: string; year: number | null };

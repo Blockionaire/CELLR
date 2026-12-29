@@ -42,6 +42,7 @@ import {
   type ImageSide,
   type ImportRequest,
   type ImportStatus,
+  type MergeLosses,
   type MergeWine,
   type MergeWineResult,
   type PlacedBottle,
@@ -927,6 +928,14 @@ export function createCellarService(
       const moved = await repo.mergeWines(sourceWineId, input.intoWineId);
       const vintageId = await vintageOf(target, input.year);
       return { moved, wineId: input.intoWineId, vintageId };
+    },
+
+    /** What merging these two would take away for good, so that the screen can say it first. Changes nothing. */
+    async mergeLosses(sourceWineId: string, intoWineId: string): Promise<MergeLosses> {
+      const { id } = await household();
+      const losses = await repo.mergeLosses(id, sourceWineId, intoWineId);
+      if (!losses) throw new DomainError("NOT_FOUND", "We couldn't find that wine.");
+      return losses;
     },
 
     /** Bottles that have left the cellar, with a way back. */

@@ -3,6 +3,7 @@ import {
   DomainError,
   grapeKey,
   legacyEditProblem,
+  mergeFactsLost,
   normalizeText,
   textureRevision,
   type LegacyEditProblem,
@@ -236,7 +237,7 @@ export function createCellarRepository(
   db: Db,
   calls: Pick<
     ServerCalls,
-    "catalogVintage" | "recordCatalogConfirmation" | "mergeWines"
+    "catalogVintage" | "recordCatalogConfirmation" | "mergeWines" | "publishedReviewsOn"
   > | null = null,
 ): CellarRepository {
   const server = () => {
@@ -846,6 +847,28 @@ export function createCellarRepository(
       });
       if (error) throw mergeWinesError(error);
       return Number(data ?? 0);
+    },
+
+    async mergeLosses(householdId, sourceWineId, targetWineId) {
+      const [facts, reviews] = await Promise.all([
+        db
+          .from("wines")
+          .select("id, status, wine_vintages(year, abv), wine_grapes(grape_id, pct)")
+          .in("id", [sourceWineId, targetWineId]),
+        server().publishedReviewsOn(householdId, sourceWineId),
+      ]);
+      if (facts.error) throw mapDbError(facts.error);
+      const [source, target] = [sourceWineId, targetWineId].map((id) => {
+        const wine = facts.data.find((w) => w.id === id);
+        return wine
+          ? {
+              shared: wine.status === "canonical",
+              grapes: wine.wine_grapes.map((g) => ({ id: g.grape_id, pct: g.pct })),
+              years: wine.wine_vintages.map((v) => ({ year: v.year, abv: v.abv })),
+            }
+          : null;
+      });
+      return source && target ? { ...mergeFactsLost(source, target), reviews } : null;
     },
 
     async listGone(householdId, limit) {
@@ -1465,6 +1488,14 @@ export function mergeWinesError(error: { code?: string; message?: string }): Dom
     return new DomainError(
       "CONFLICT",
       "The members of this household changed at the same moment, so nothing was merged. Try again.",
+      { cause: error, retryable: true },
+    );
+  // Someone else wrote to one of the two wines at that very moment, and the database undid the merge as a whole to let
+  // that go first (a deadlock; 0096 names when that can still happen).
+  if (error.code === "40P01")
+    return new DomainError(
+      "CONFLICT",
+      "Someone else was changing this wine at the same moment, so nothing was merged. Try again.",
       { cause: error, retryable: true },
     );
   return mapDbError(error);

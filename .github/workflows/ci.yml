@@ -244,6 +244,7 @@ jobs:
       # refused; never a photo on the profile, or a file, that nothing lists. A wish added to either wine at the moment
       # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
       # Two members merging into one wine, and an own value, a price, a year or its alcohol saved at that moment (0096): kept, never a mix.
+      # A photo sent in, or bottles of two years added in one go, head-on: at most one side undone, whole, and tried again.
       - name: Profile photo during an account deletion, and merging wines, under concurrency (0089, 0096)
         run: bash scripts/db-avatar-and-merge-concurrency.sh
       # Unfinished accounts (0093): a friend request to the account at the moment of the purge, in either order, a code
