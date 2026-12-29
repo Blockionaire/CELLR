@@ -696,7 +696,7 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan. The model's time ends 5 s before the route's limit, counted from when the request came in (server/ai/label-deadline.ts, shared with Koopcheck), so the usage is recorded and a failed scan given back before the platform stops the request; a request to the model that no longer fits is not sent.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [
@@ -1265,7 +1265,10 @@ const components = [
       W + "server/ai/index.ts",
       W + "server/ai/consent.ts",
       W + "server/ai/evaluation.ts",
+      W + "server/ai/label-deadline.ts",
       W + "server/ai/openai.ts",
+      // tests only: the provider above on a clock the test holds
+      W + "server/ai/slow-provider.fixture.ts",
       W + "server/ai/budget.ts",
       W + "server/ai/models.ts",
       W + "server/ai/pricing.ts",
@@ -1295,7 +1298,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on. Since 1.164.0 (B9) a label scan and a Koopcheck photo take a ticket (limiter.ticket): their place in the scans budget is reserved atomically before the AI call (reserve_app_rate_limit, migration 0097) and given back when no label was read (release_app_rate_limit: only the person's own, only app:scans, only once, only within 120 s), so a refused, timed-out, unreadable, empty or failed-on-our-side reading never counts, and parallel scans can never pass the budget. What the AI charged is recorded for the budgets either way. Without 0097 (function missing) the scan is counted up front as before. Failing on purpose stays bounded by the uploads budget, which is never given back, the person's money share and the platform budget.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -2467,6 +2470,17 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "api-v1",
+    "ai-gateway",
+    "control",
+    "the two label photo routes (POST /scans, Koopcheck's recognize) set the model's time from when the request came in; they call no model themselves",
+    web("app/api/v1/scans/route.ts", "const timeLeftMs = labelTimeLeft(startedAt);"),
+    web(
+      "app/api/v1/sommelier/purchase-check/recognize/route.ts",
+      "const timeLeftMs = labelTimeLeft(startedAt);",
+    ),
+  ),
+  edge(
+    "api-v1",
     "svc-auth",
     "request",
     "sign-in routes (no context yet)",
@@ -3002,7 +3016,7 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "rate-limiter",
     "scan limit, sized by the household's plan",
-    "const spendScan = async () => limiter.enforce(scanLimitOf(",
+    "const scanRoom = async () => limiter.ticket(scanLimitOf(",
   ),
   edge(
     "svc-scans",
@@ -3488,6 +3502,10 @@ const edges: SystemEdge[] = [
     web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     // reads only: when a refused person can go on (0080)
     web("server/privileged/rate-limits.ts", '.rpc("app_rate_limit_retry_after"'),
+    // B9 (0097, not applied yet; the app counts up front without it): a scan's place reserved, and given back when
+    // no label was read, at most 20 times per person and hour
+    web("server/privileged/rate-limits.ts", 'db.rpc("reserve_app_rate_limit"'),
+    web("server/privileged/rate-limits.ts", 'db.rpc("release_app_rate_limit"'),
     // admin reads only: the use of each limit, counts without user ids (0080)
     web("server/privileged/admin.ts", '"admin_rate_limit_usage"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
@@ -3971,7 +3989,7 @@ const edges: SystemEdge[] = [
     "rate-limiter",
     "request",
     "scan limit",
-    web("server/purchase-check/service.ts", "spendScan"),
+    web("server/purchase-check/service.ts", "ticket = await deps.scanRoom()"),
   ),
   edge(
     "svc-purchase-check",

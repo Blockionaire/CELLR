@@ -2886,6 +2886,75 @@ value.
   side whole (40P01), and trying again works.
 - There is no undo of a merge, and the screens say so.
 
+## 2s. Release 0097 (a failed scan never counts): any order with the app, after 0094, 0095 and 0096
+
+**Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes.
+
+One pull request ("feat/fair-scans", B9) with one file, `20270116000097_scan_reservations.sql`, applied only with the
+owner's go and after two strict reviews of the migration. It only adds two functions for the service role:
+`reserve_app_rate_limit` (counts one scan exactly as `consume_app_rate_limit` does, under the same per-person lock, and
+answers the event's id, or null when the budget is spent) and `release_app_rate_limit` (gives one such event back:
+only the person's own, only `app:scans`, only one of the last 120 seconds, only once, and at most 20 per person in
+any hour, remembered as events of the bucket `scan_giveback` in `private.rate_events`). No table, budget or right
+changes; the only rows it writes are those events, and only when the server calls it. How the app uses them: [`SCAN-COUNTING.md`](SCAN-COUNTING.md).
+
+**The order with the app is free.** The server that is live today never calls the two functions. The new server works
+without them: when `reserve_app_rate_limit` is missing (`PGRST202`, or a `42883` that names it) it counts each scan up front with
+`consume_app_rate_limit`, exactly as before, so it is never more open. Only with 0097 does a failed scan give its place
+back.
+
+**Version order: 0094, 0095, 0096, then 0097.** 0094, 0095 and 0096 (the wine-merge fix) go first: `db push` refuses
+a version older than the newest one applied without `--include-all`, so 0097 applied before any of them would block
+it. If one of them is not applied on a target yet, apply it there first (its own runbook), or wait.
+
+**Before you start.** The pull request is approved, with two strict reviews of the migration and the owner's go. On
+each target `pnpm exec supabase migration list --linked` shows 0096 (the wine-merge fix) as the last version applied
+remotely. **Anything else: stop**, and compare with §5. The branch contains 0094, 0095 and 0096 from `main` (merge
+`main` in once they are merged): `ls supabase/migrations` shows them before `20270116000097`, and the checks,
+`pnpm db:types:check` among them, are green on the head. Push from a checkout of exactly that head. **Never answer a
+differing history with `migration repair`.** Then, read-only, that neither function exists yet (a function of the same
+name would make the push abort) and that no give-back was ever counted:
+
+```sql
+select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
+-- no rows; anything else: stop
+
+select count(*) from private.rate_events where bucket = 'scan_giveback';
+-- 0; anything else: stop
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270116000097_scan_reservations.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor,
+       p.prosecdef                                               as definer,
+       p.proconfig = array['search_path=""']                     as empty_path,
+       position('scan_giveback' in p.prosrc) > 0                 as counts_give_backs
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
+-- two rows: release_app_rate_limit t, f, f, t, t, t; reserve_app_rate_limit t, f, f, t, t, f
+
+select bucket, budget, window_seconds from private.app_rate_limits() order by bucket;
+-- the same rows as before the push: 0097 changes no budget
+```
+
+Do not call the functions on production to try them: a reservation is a counted scan of a real person. The database
+test (`supabase/tests/99_scan_reservations.test.sql`) and the concurrency script
+(`scripts/db-scan-reservation-concurrency.sh`) show their behaviour in CI.
+
+**Rolling back: the app only.** A server without the B9 code never calls the functions; with them gone it counts up
+front again. Dropping them is a later forward migration, once no deployment calls them.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0097 is applied. The
+file takes no table lock; a failure is most likely a function of the same name that already exists. STOP, compare with
+§5 and report; do not work around it.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

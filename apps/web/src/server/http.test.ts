@@ -412,6 +412,23 @@ describe("route wrappers", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toBe("nope");
   });
+  it("authed: startedAt is when the request came in, before the sign-in and the household check", async () => {
+    let t = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => t);
+    activeHousehold.mockImplementationOnce(async () => {
+      t += 3_000; // a slow database
+      return { id: ACTIVE, currency: "EUR" };
+    });
+    try {
+      const res = await authed(async ({ startedAt }) => ({ startedAt, now: t }))(
+        post({}, { "x-cellr-household": ACTIVE }),
+        { params: Promise.resolve({}) },
+      );
+      expect(await res.json()).toEqual({ startedAt: 1_000, now: 4_000 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it("open: does not require a session but still checks the origin", async () => {
     const handler = open<{ id: string }>(async () => ({ ok: true }));
     expect((await handler(post({}), ctxFor())).status).toBe(200);
