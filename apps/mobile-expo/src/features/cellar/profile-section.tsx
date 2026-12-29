@@ -36,6 +36,7 @@ export function WineProfile({
   insight: UseQueryResult<VintageInsightView>;
 }) {
   const styles = useStyles();
+  const locale = useLocale();
   const t = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
   const tCommon = useTranslations("common");
