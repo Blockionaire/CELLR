@@ -1079,7 +1079,6 @@ function Loaded({
               onPress={addMore}
             />
           ) : null}
-          <WantAgain context={context} detail={detail} />
           <RecommendButton
             key={detail.vintageId}
             householdId={context.householdId}
@@ -1088,6 +1087,7 @@ function Loaded({
             vintageId={detail.vintageId}
             wine={`${name} ${vintage}`}
           />
+          <WantAgain context={context} detail={detail} />
         </View>
 
         <DrinkSection detail={detail} facts={facts} />

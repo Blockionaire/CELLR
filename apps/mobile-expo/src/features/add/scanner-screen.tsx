@@ -632,7 +632,6 @@ function Draft(props: {
   if (draft.saved)
     return (
       <>
-        <WishesAfterAdd saved={[draft.saved]} scope={scope} t={t} />
         <AddedDone
           anotherLabel={t("scan.another")}
           onAnother={props.onAnother}
@@ -642,6 +641,8 @@ function Draft(props: {
           saved={draft.saved}
           t={t}
         />
+        {/* under the buttons: it comes once the list is read, and may not move what a finger is on its way to */}
+        <WishesAfterAdd saved={[draft.saved]} scope={scope} t={t} />
       </>
     );
 

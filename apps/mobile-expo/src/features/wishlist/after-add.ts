@@ -1,4 +1,7 @@
 import type { AddBottlesResult, WishlistItem } from "@cellr/domain";
+import type { ApiClient } from "../../api/client";
+import { mayHaveHappened } from "../../api/write-runner";
+import { stillWished, takeOff } from "./writes";
 
 /** WHICH WISHES A PURCHASE MEETS, apart from React Native, so that it runs under Node (after-add.test.ts). */
 
@@ -27,6 +30,50 @@ export function wishesMet(
     if (saved.some((one) => meets(wish, one)) && !next.some((k) => samePlace(k, wish)))
       next.push(wish);
   return next.length === known.length ? known : next;
+}
+
+/** What a question about a wish came to. */
+export type WishAnswer = "removed" | "kept";
+
+export interface WishQuestion {
+  /** Whether "Take it off" may have gone through without an answer: then "Keep it" has to ask the list. */
+  unsure: () => boolean;
+  /** For the runner's `run`. */
+  take: () => Promise<WishAnswer>;
+  keep: () => Promise<WishAnswer>;
+}
+
+/**
+ * Take a wish off, or keep it. "Kept" is only said of a wish that is there: after a removal whose answer was lost the
+ * list decides, and when it cannot be read that is the failure, not "it stays".
+ */
+export function createWishQuestion(
+  api: ApiClient,
+  wish: WishlistItem,
+  current: () => boolean,
+): WishQuestion {
+  let unsure = false;
+  return {
+    unsure: () => unsure,
+    async take() {
+      try {
+        await takeOff(api, wish.id, current);
+      } catch (error) {
+        if (mayHaveHappened(error)) unsure = true;
+        throw error;
+      }
+      unsure = false;
+      return "removed";
+    },
+    async keep() {
+      if (unsure && !(await stillWished(api, wish, current))) {
+        unsure = false;
+        return "removed";
+      }
+      unsure = false;
+      return "kept";
+    },
+  };
 }
 
 /**

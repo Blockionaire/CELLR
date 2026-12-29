@@ -31,6 +31,7 @@ import { checkWish, createWishAdd, EMPTY_WISH, type WishAdded, type WishText } f
  *
  * "Want again" on a wine's page opens it with `vintage`: that wine is chosen already, for any vintage, since the shop
  * may have another year by now. A page the phone no longer holds for this household starts with the choice of a wine.
+ * The server refuses a second wish only for the same wine and vintage; a wish for another year may stand beside it.
  */
 export function AddWishScreen() {
   const scope = useAddScope();

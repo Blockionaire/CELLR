@@ -327,6 +327,14 @@ export function BatchList({
           onPress={onEnd}
         />
       ) : null}
+      {/* under every button: it comes once the list is read, and may not move what a finger is on its way to */}
+      {done ? (
+        <WishesAfterAdd
+          saved={batch.items.flatMap((i) => (i.saved ? [i.saved] : []))}
+          scope={scope}
+          t={t}
+        />
+      ) : null}
     </View>
   );
 }
@@ -1676,11 +1684,6 @@ function Summary({
           ) : null}
         </View>
       ) : null}
-      <WishesAfterAdd
-        saved={batch.items.flatMap((i) => (i.saved ? [i.saved] : []))}
-        scope={scope}
-        t={t}
-      />
       <Button
         disabled={batch.saving || batch.preparing > 0}
         label={t("mobile.batch.openCellar")}

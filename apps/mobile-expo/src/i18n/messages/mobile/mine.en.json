@@ -64,7 +64,8 @@
       "question": "Take it off, or keep it for next time?",
       "takeOff": "Take it off",
       "keep": "Keep it",
-      "kept": "It stays on your wishlist."
+      "kept": "It stays on your wishlist.",
+      "unsure": "It may have come off your wishlist already. “Keep it” checks your list first."
     }
   },
   "ratings": {

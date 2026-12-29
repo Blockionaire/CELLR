@@ -64,7 +64,8 @@
       "question": "Eraf halen, of laten staan voor de volgende keer?",
       "takeOff": "Haal eraf",
       "keep": "Laat staan",
-      "kept": "Hij blijft op je verlanglijst staan."
+      "kept": "Hij blijft op je verlanglijst staan.",
+      "unsure": "Hij is misschien al van je verlanglijst af. “Laat staan” kijkt eerst op je lijst."
     }
   },
   "ratings": {

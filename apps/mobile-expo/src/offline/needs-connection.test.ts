@@ -269,7 +269,6 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "wishlist/want-again.tsx": ['t("wishlist.savedTitle")'],
   "wishlist/wish-screen.tsx": ['t("wishlist.seeWishlist")', "formatVintage(v.year)"],
-  "wishlist/wishes-after-add.tsx": ['t("mobile.mine.wishlist.after.keep")'],
   "wishlist/wishlist-screen.tsx": ['t("mobile.mine.wishlist.clearSearch")'],
 };
 
