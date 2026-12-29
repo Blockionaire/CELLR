@@ -40,6 +40,9 @@ export function serverCalls(userId: string) {
     recordCatalogConfirmation: (a: ArgsOf<"catalog_record_confirmation_as_user">) =>
       writer().rpc("catalog_record_confirmation_as_user", as(a)),
     mergeWines: (a: ArgsOf<"merge_wines_as_user">) => writer().rpc("merge_wines_as_user", as(a)),
+    // who made a wine of the household's own (0100)
+    correctProducer: (a: ArgsOf<"correct_wine_producer">) =>
+      writer().rpc("correct_wine_producer", as(a)),
     sendFriendRequest: (a: ArgsOf<"send_friend_request_as_user">) =>
       writer().rpc("send_friend_request_as_user", as(a)),
     // blocking and reporting (0086)

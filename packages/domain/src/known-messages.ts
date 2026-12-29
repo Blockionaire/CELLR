@@ -105,6 +105,17 @@ export const KNOWN_MESSAGES = {
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",
+  "You already have this wine under that producer. Move the bottles there instead.": "makerWine",
+  "Someone else changed the producer in the meantime. Open the wine again to see it.":
+    "makerChanged",
+  "This wine's profile or price is being looked up right now, so the producer was not changed. Try again in a few minutes.":
+    "makerBusy",
+  "There is a published review of this wine, so its producer can't be changed. The review has to be taken back first.":
+    "makerReviewed",
+  "That is the same producer, spelled another way. Only another producer can be filled in here.":
+    "makerSpelling",
+  "The producer can't be corrected here yet.": "makerNotYet",
+  "This wine was changed at the same moment, so nothing was done. Try again.": "wineChanged",
   "You are not friends (any more).": "notFriends",
   "You have already rated this bottle.": "alreadyRated",
   "You're the last owner. Delete the household instead, or hand it over first.": "lastOwner",

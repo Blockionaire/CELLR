@@ -15,6 +15,7 @@ import {
   slotsFor,
   heroArtWines,
   tonightWines,
+  normalizeText,
   pickExistingWine,
   countryConflict,
   orderBottles,
@@ -81,6 +82,11 @@ import { logError } from "@/server/log";
 import type { FoundBy, SearchedWine } from "./found-by";
 import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
 import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
+import {
+  producerChanged,
+  wineOfThatProducer,
+  type ProducerCorrection,
+} from "./producer-correction";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 import { noteOpenChecks } from "./wine-checks";
 
@@ -539,8 +545,11 @@ export function createCellarService(
     importOnce,
     foundBy,
     profiles,
+    producers,
   }: {
     userId: string;
+    /** Corrects who made a wine (migration 0100). Missing, or its database step not taken = nobody is offered it. */
+    producers?: ProducerCorrection;
     /** Brings a backup over once (migration 0091). Missing, or its database step not taken = as before it. */
     importOnce?: ImportOnce;
     /**
@@ -588,6 +597,58 @@ export function createCellarService(
   const vintageOf = async (wine: WineSummary, year: number | null): Promise<string> =>
     (wine.catalog ? await repo.catalogVintage(wine.id, year) : null) ??
     (await repo.findOrCreateVintage(wine.id, year));
+  /**
+   * Hangs a wine of the household's own under the producer who really made it (producer-correction.ts). The producer is
+   * found or made as when a wine is added. False when that is its producer already: an edit sent once more after a
+   * lost answer. `edit`: the name and country the same edit gives it, for the question whether that wine is there already.
+   */
+  const correctProducer = async (
+    householdId: string,
+    wine: WineSummary,
+    edit: Pick<UpdateWine, "name" | "countryCode">,
+    producer: string,
+    seen: string,
+  ): Promise<boolean> => {
+    const same = (a: string, b: string) => normalizeText(a) === normalizeText(b);
+    if (same(producer, seen))
+      throw new DomainError(
+        "VALIDATION",
+        "That is the same producer, spelled another way. Only another producer can be filled in here.",
+      );
+    if (same(producer, wine.producer)) return false;
+    if (!same(seen, wine.producer)) throw producerChanged();
+    if (!producers || !(await producers.available()))
+      throw new DomainError("CONFLICT", "The producer can't be corrected here yet.");
+    const wanted = {
+      producer,
+      name: edit.name ?? wine.name,
+      type: wine.type,
+      countryCode: edit.countryCode === undefined ? wine.countryCode : edit.countryCode,
+    };
+    const there = (
+      await repo.findWinesByIdentity(householdId, producer, wanted.name, wanted.type)
+    ).filter((w) => w.id !== wine.id);
+    const own = there.filter((w) => !w.catalog);
+    if (
+      pickExistingWine(
+        wanted,
+        own,
+        there.filter((w) => w.catalog),
+      )
+    )
+      throw wineOfThatProducer();
+    const from = await producers.current(wine.id);
+    if (!from) throw new DomainError("NOT_FOUND");
+    if (!same(from.name, seen)) throw producerChanged();
+    const to = await repo.findOrCreateProducer(
+      householdId,
+      producer,
+      wanted.countryCode ?? null,
+      own.some((w) => countryConflict(wanted.countryCode, w.countryCode)),
+    );
+    await producers.correct(wine.id, from.id, to);
+    return true;
+  };
   /** A repeated add whose bottles can no longer be read back: what was added cannot be told, and nothing is added. */
   const addedAndGone = () =>
     new DomainError(
@@ -1134,7 +1195,7 @@ export function createCellarService(
         const own = await repo.getMyTasting(userId, asked.id);
         if (own && own.vintageId === rows.vintageId) tastings.push(own);
       }
-      return toVintageDetail({
+      const detail = toVintageDetail({
         rows,
         tastings,
         backImage,
@@ -1146,6 +1207,9 @@ export function createCellarService(
         now: now(),
         asked,
       });
+      return !rows.wine.catalog && producers && (await producers.available())
+        ? { ...detail, wine: { ...detail.wine, producerEditable: true } }
+        : detail;
     },
 
     /**
@@ -1296,35 +1360,42 @@ export function createCellarService(
 
     /** Corrects a wine the household added itself (the shared catalogue is read-only). */
     async updateWine(wineId: string, patch: UpdateWine): Promise<WineSummary> {
-      await household();
+      const { id: householdId } = await household();
+      const shared = () =>
+        new DomainError(
+          "FORBIDDEN",
+          "That wine comes from the shared catalogue, so it can't be edited.",
+        );
       const wine = await repo.getWine(wineId);
       if (!wine) throw new DomainError("NOT_FOUND");
-      const { grapes = [], grapesRemoved = [], ...fields } = patch;
+      if (wine.catalog) throw shared();
+      const { grapes = [], grapesRemoved = [], producer, producerWas, ...fields } = patch;
       // Every grape is looked up before anything is written: one that is not there refuses the whole edit, so a wine
       // never loses the grapes it has to a name that could not be saved.
-      const [add, remove] = wine.catalog
-        ? []
-        : await Promise.all([repo.findGrapes(grapes), repo.findGrapes(grapesRemoved)]);
-      if (add?.missing.length || remove?.missing.length)
+      const [add, remove] = await Promise.all([
+        repo.findGrapes(grapes),
+        repo.findGrapes(grapesRemoved),
+      ]);
+      if (add.missing.length || remove.missing.length)
         throw new DomainError(
           "VALIDATION",
           "One of those grapes is not known here yet, so nothing was changed.",
         );
+      // the producer first: it is what can be refused, and then nothing else is changed either
+      const corrected =
+        producer !== undefined &&
+        (await correctProducer(householdId, wine, fields, producer, producerWas ?? ""));
       const changesFields = Object.values(fields).some((v) => v !== undefined);
-      const updated = wine.catalog
-        ? null
-        : changesFields
-          ? await repo.updateWine(wineId, fields)
+      const updated = changesFields
+        ? await repo.updateWine(wineId, fields)
+        : corrected
+          ? await repo.getWine(wineId)
           : wine;
-      if (!updated)
-        throw new DomainError(
-          "FORBIDDEN",
-          "That wine comes from the shared catalogue, so it can't be edited.",
-        );
-      if (changesFields)
+      if (!updated) throw shared();
+      if (changesFields || corrected)
         noteOpenChecks("edit", { ...updated, appellation: fields.appellation, grapes });
-      if (add?.ids.length || remove?.ids.length)
-        await repo.changeWineGrapes(wineId, add?.ids ?? [], remove?.ids ?? []);
+      if (add.ids.length || remove.ids.length)
+        await repo.changeWineGrapes(wineId, add.ids, remove.ids);
       return updated;
     },
 

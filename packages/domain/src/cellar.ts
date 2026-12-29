@@ -687,9 +687,16 @@ const nullableText = (max: number) =>
     .transform((v) => (v === "" ? null : v))
     .nullable();
 
-/** Fields a person can correct on a wine they added themselves. Producer and colour are fixed. */
+/** Fields a person can correct on a wine they added themselves. The colour is fixed. */
 export const UpdateWineSchema = z
   .object({
+    /**
+     * Who made it, when `producerEditable` says that it can be corrected. Never without `producerWas`. What was looked up
+     * for the other maker (the AI profile, the prices) goes with it.
+     */
+    producer: z.string().trim().min(1, "Who makes it?").max(120),
+    /** The producer the person saw: another by now means somebody else changed it, and nothing is written. */
+    producerWas: z.string().max(240),
     name: z.string().trim().min(1, "What is it called?").max(160),
     region: nullableText(120),
     countryCode: CountryCodeSchema.nullable(),
@@ -703,7 +710,11 @@ export const UpdateWineSchema = z
     grapesRemoved: EditedGrapesSchema(2 * MAX_GRAPES), // a wine can have more than it may get
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, "Nothing to update.");
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update.")
+  .refine((v) => (v.producer === undefined) === (v.producerWas === undefined), {
+    message: "Nothing to update.",
+    path: ["producer"],
+  });
 export type UpdateWine = z.infer<typeof UpdateWineSchema>;
 
 /** What was paid and where: applies to every bottle of the vintage that is still in the cellar. */
@@ -858,6 +869,8 @@ export interface WineDetail extends WineSummary {
   grapes?: string[];
   /** Whether the signed-in person has starred this wine. */
   favorite: boolean;
+  /** The server can correct who made this wine (migration 0100, a wine of the household's own). Absent: no field for it. */
+  producerEditable?: boolean;
 }
 
 /** One vintage of one wine: what you own, where it is, what it cost, and what you have already opened. */

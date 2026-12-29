@@ -24,6 +24,7 @@ import {
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createArrivalsRepository } from "@/server/cellar/arrivals";
 import { createFoundBy } from "@/server/cellar/found-by";
+import { createProducerCorrection } from "@/server/cellar/producer-correction";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarPages, createVintagePages } from "@/server/cellar/pages";
 import { createImportOnce } from "@/server/cellar/import-once";
@@ -182,6 +183,8 @@ export function servicesFor(ctx: RequestContext) {
     addOnce: createBottleAddOnce(ctx.db),
     // a Wijnkelder backup comes over once (0091); without the database step: as before
     importOnce: createImportOnce(ctx.db),
+    // who made a wine can be corrected (0100); without the database step nobody is offered it
+    producers: createProducerCorrection(ctx.db, calls),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
