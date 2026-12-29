@@ -8,6 +8,7 @@ import { AFTER_BOTTLE_CHANGE } from "../../api/keys";
 import { refreshKinds } from "../../api/query-cache";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { useLargeText } from "../../ui/large-text";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
@@ -124,6 +125,7 @@ function Details({
 }) {
   const t = useText();
   const styles = useStyles();
+  const large = useLargeText();
   const router = useRouter();
   const owner = detail.role === "owner";
   const invite = useAccountWrite(scope);
@@ -238,7 +240,7 @@ function Details({
 
       <Section variant="group" title={t("profile.members")}>
         {detail.members.map((m) => (
-          <View key={m.userId} style={styles.member}>
+          <View key={m.userId} style={[styles.member, large ? styles.memberUnder : null]}>
             <PersonAvatar
               accessToken={accessToken}
               base={base}
@@ -246,7 +248,7 @@ function Details({
               size={40}
               url={m.avatarUrl}
             />
-            <View style={styles.grow}>
+            <View style={[styles.grow, large ? styles.nameWide : null]}>
               <ListRow
                 subtitle={m.role === "owner" ? t("profile.roleOwner") : t("profile.roleMember")}
                 title={`${m.displayName ?? unnamed}${m.isYou ? ` (${t("profile.you")})` : ""}`}
@@ -454,6 +456,9 @@ function Settings({
 const useStyles = makeStyles(() => ({
   head: { gap: space.xs },
   member: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  // large text: Remove goes under the name
+  memberUnder: { flexWrap: "wrap" },
+  nameWide: { flexBasis: 200 },
   grow: { flex: 1 },
   code: { textAlign: "center", letterSpacing: 2 },
 }));

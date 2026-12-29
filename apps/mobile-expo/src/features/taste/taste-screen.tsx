@@ -18,6 +18,7 @@ import { Card } from "../../ui/card";
 import { Chip, ChipGroup } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { ListRow } from "../../ui/list-row";
 import { Section } from "../../ui/section";
 import { Text } from "../../ui/text";
@@ -215,6 +216,7 @@ function Profile({
 function Hero({ data, t }: { data: TasteProfileView; t: Translate }) {
   const styles = useStyles();
   const { overview: o } = data;
+  const large = useLargeText();
   const figure = (label: string, value: string, spoken: string, star = false) => (
     <View accessibilityLabel={spoken} accessible style={styles.figure}>
       <View style={styles.value}>
@@ -231,7 +233,10 @@ function Hero({ data, t }: { data: TasteProfileView; t: Translate }) {
   const average = t("taste.average");
   return (
     <Card>
-      <View accessibilityLabel={t("taste.heroLabel")} style={styles.figures}>
+      <View
+        accessibilityLabel={t("taste.heroLabel")}
+        style={large ? styles.figuresUnder : styles.figures}
+      >
         {figure(tasted, String(o.winesTasted), `${tasted}: ${o.winesTasted}`)}
         {figure(rated, String(o.winesRated), `${rated}: ${o.winesRated}`)}
         {o.average === null
@@ -365,6 +370,7 @@ const useStyles = makeStyles(({ colors }) => ({
   // The web's offer: the raised fill at the card's radius, no edge and no shadow.
   offer: { borderRadius: radii.card },
   figures: { flexDirection: "row", gap: space.sm },
+  figuresUnder: { gap: space.lg },
   figure: { flex: 1, alignItems: "center", gap: space.xs },
   value: { flexDirection: "row", alignItems: "center", gap: space.xs },
   centered: { textAlign: "center" },

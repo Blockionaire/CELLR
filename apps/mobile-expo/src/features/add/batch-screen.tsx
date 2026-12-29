@@ -30,6 +30,7 @@ import {
   nearOf,
   placeChangeable,
   placedCountsOf,
+  placeGone,
   planItemsOf,
   quickLookOf,
   ready,
@@ -48,6 +49,7 @@ import {
 import { refusedHalfway, stopOver } from "../../scan/batch-item";
 import {
   AUTO_PLACE,
+  placesLeft,
   planPlaces,
   unitsForPicking,
   type PlaceChoice,
@@ -140,7 +142,11 @@ export function BatchList({
   const partShown = Math.min(openPart, parts.length - 1);
   // Where every bottle goes: planned over the places as they are (scan/batch-places.ts), the same plan `save` sends.
   const racks = useRacks(scope);
-  const units = useMemo(() => racks.data?.units ?? [], [racks.data]);
+  // without a place the server said is gone, whatever the places read before that still show
+  const units = useMemo(
+    () => placesLeft(racks.data?.units ?? [], batch.lost),
+    [racks.data, batch.lost],
+  );
   const planItems = useMemo(
     () => planItemsOf(batch, units, racks.data?.unplaced ?? []),
     [batch, units, racks.data],
@@ -548,7 +554,13 @@ function Row({
           ? t("mobile.batch.lostBody")
           : t("mobile.batch.lostNoBatch")
         : state === "notSaved"
-          ? `${addErrorText(t, item.saveError, { offline, locale }) ?? ""} ${t("mobile.batch.retryNote")}`
+          ? [
+              addErrorText(t, item.saveError, { offline, locale }),
+              // a place that is gone is not tried again: the line below says what to do
+              placeGone(item.saveError) ? null : t("mobile.batch.retryNote"),
+            ]
+              .filter(Boolean)
+              .join(" ")
           : state === "unsure" || state === "unclear"
             ? // why it was not certain, when the server said something: still perhaps in the cellar
               [
@@ -871,6 +883,7 @@ function Editor({
       draft={{
         choice: item.choice,
         fields: item.fields,
+        record: item.record,
         editingNew: item.editingNew,
         year: item.year,
         saved: item.saved,
@@ -878,7 +891,7 @@ function Editor({
       }}
       flow={{
         choose: (choice) => flow.choose(item.key, choice),
-        editNew: (next) => flow.editNew(item.key, next),
+        editNew: (next, record) => flow.editNew(item.key, next, record),
         setYear: (year) => flow.setYear(item.key, year),
       }}
       footer={(vintageReady) => (
@@ -965,10 +978,10 @@ function QuickConfirm({
           ) : wine.choice.kind === "new" ? (
             <Text weight="medium">
               {t(
-                wine.source === "typed" ? "mobile.batch.quick.typed" : "mobile.batch.quick.reading",
-                {
-                  wine: described(wine.choice),
-                },
+                wine.source === "typed" || wine.source === "record"
+                  ? `mobile.batch.quick.${wine.source}`
+                  : "mobile.batch.quick.reading",
+                { wine: described(wine.choice), provider: wine.provider ?? "" },
               )}
             </Text>
           ) : null
@@ -1105,7 +1118,14 @@ function placeText(
       };
     }
     case "gone":
-      return { text: t("mobile.batch.place.gone", { place: planned.label }), problem: true };
+      return {
+        text: planned.slot
+          ? t("mobile.batch.place.spotGone", {
+              where: whereLabel(t, { unit: planned.label, ...planned.slot }),
+            })
+          : t("mobile.batch.place.gone", { place: planned.label }),
+        problem: true,
+      };
   }
 }
 

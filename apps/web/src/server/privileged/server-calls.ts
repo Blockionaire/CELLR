@@ -41,8 +41,9 @@ export function serverCalls(userId: string) {
       writer().rpc("catalog_record_confirmation_as_user", as(a)),
     mergeWines: (a: ArgsOf<"merge_wines_as_user">) => writer().rpc("merge_wines_as_user", as(a)),
     /**
-     * How many published reviews hang on this household's tastings of a wine: only the number, since a review is
-     * readable for the server alone (0052). The person's membership is checked first. 0 before that database step.
+     * How many reviews this person published from this household's tastings of a wine: only the number, since a review
+     * is readable for the server alone (0052). Someone else's are not counted: a merge that would delete one is refused
+     * (0096). The person's membership is checked first. 0 before that database step.
      */
     async publishedReviewsOn(householdId: string, wineId: string): Promise<number> {
       const db = writer();
@@ -54,6 +55,7 @@ export function serverCalls(userId: string) {
           head: true,
         })
         .eq("status", "published")
+        .eq("user_id", userId)
         .eq("tastings.household_id", householdId)
         .eq("tastings.wine_vintages.wine_id", wineId);
       if (error && isMissingTable(error)) return 0;

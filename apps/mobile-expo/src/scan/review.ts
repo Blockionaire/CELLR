@@ -2,6 +2,8 @@ import {
   CreateWineSchema,
   draftOrigins,
   existingWineOrigins,
+  fieldsOfHit,
+  fillFromRecord,
   grapesInput,
   MATCH,
   RESOLVE_REASONS,
@@ -10,11 +12,14 @@ import {
   typeHint,
   vintageOrigin,
   WINE_FIELDS,
+  WINE_TYPES,
+  type CatalogSearchHit,
   type CreateWine,
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
   type NewWineField,
+  type RecordSuggestion,
   type ResolveReason,
   type ScanResult,
   type TypeHint,
@@ -158,8 +163,45 @@ export function reviewOf(result: ScanResult): Review {
   };
 }
 
-/** The new wine these fields make, as the server takes it; null while something it needs is missing or wrong. */
-export function newWineOf(fields: DraftFields): CreateWine | null {
+/**
+ * An external source's record the person used for the new wine. `before`: the fields that hold its values now, with
+ * what each held before, so that going on without it puts back exactly that. A field the person changed since is
+ * theirs, also when they typed the same words.
+ */
+export interface UsedRecord {
+  id: string;
+  before: Partial<Pick<DraftFields, WineField>>;
+}
+
+/** The fields that hold the record's values now. */
+export const filledBy = (record: UsedRecord | null): WineField[] =>
+  record ? WINE_FIELDS.filter((f) => f in record.before) : [];
+
+/** The record to credit: the one used, while something of it is in the fields. */
+export const creditOf = (record: UsedRecord | null): string | null =>
+  filledBy(record).length > 0 ? record!.id : null;
+
+/** The record used after the fields changed: `given` says which from now on; left out, less what the person changed. */
+export function recordAfter(
+  now: UsedRecord | null,
+  was: DraftFields,
+  fields: DraftFields,
+  given?: UsedRecord | null,
+): UsedRecord | null {
+  if (given !== undefined || !now) return given ?? null;
+  const kept = filledBy(now).filter((f) => fields[f] === was[f]);
+  return { id: now.id, before: Object.fromEntries(kept.map((f) => [f, now.before[f]])) };
+}
+
+/**
+ * The new wine these fields make, as the server takes it; null while something it needs is missing or wrong.
+ * `record`: the external source's record used, which the server credits when something of it is in the fields.
+ */
+export function newWineOf(
+  fields: DraftFields,
+  record: UsedRecord | null = null,
+): CreateWine | null {
+  const recordId = creditOf(record);
   if (fields.type === null) return null;
   const parsed = CreateWineSchema.safeParse({
     producer: fields.producer,
@@ -169,6 +211,7 @@ export function newWineOf(fields: DraftFields): CreateWine | null {
     ...(fields.region.trim() ? { region: fields.region.trim() } : {}),
     ...(fields.appellation?.trim() ? { appellation: fields.appellation.trim() } : {}),
     ...grapesInput(fields.grapes),
+    ...(recordId ? { sourceRecordId: recordId } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -181,16 +224,100 @@ export function fieldsProblem(fields: DraftFields): "producer" | "name" | "type"
   return newWineOf(fields) ? null : "other";
 }
 
-/** Where each field of the new wine comes from now: as started, unless the person changed it since. */
+/**
+ * The records of an external source that may be the wine on the label (at most three, the server's choice), offered
+ * under a new wine: never when a wine was found, nor for a label that was not read. An older server sends none.
+ */
+export function recordsOf(result: ScanResult): RecordSuggestion[] {
+  if (result.outcome === "found" || result.outcome === "unread") return [];
+  const records: unknown = result.resolution?.records;
+  return Array.isArray(records) ? records.filter(isSuggestion) : [];
+}
+
+const objectOf = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+const textOrNull = (value: unknown) => value === null || typeof value === "string";
+
+/** What the review shows of a suggestion is there and of the right kind; one that is not is left out, never shown half. */
+function isSuggestion(value: unknown): value is RecordSuggestion {
+  const suggestion = objectOf(value);
+  const hit = objectOf(suggestion?.hit);
+  const provider = objectOf(hit?.provider);
+  return (
+    hit !== null &&
+    provider !== null &&
+    Array.isArray(suggestion!.reasons) &&
+    suggestion!.reasons.every(isText) &&
+    hit.kind === "record" &&
+    isText(hit.recordId) &&
+    isText(hit.producer) &&
+    isText(hit.name) &&
+    (hit.type === null || (WINE_TYPES as readonly unknown[]).includes(hit.type)) &&
+    textOrNull(hit.countryCode) &&
+    textOrNull(hit.region) &&
+    isText(provider.id) &&
+    isText(provider.name) &&
+    typeof provider.license === "string" &&
+    textOrNull(provider.licenseUrl) &&
+    textOrNull(provider.attribution)
+  );
+}
+
+/** The record the person used, as the server gave it with this scan. */
+export const recordOf = (result: ScanResult, record: UsedRecord | null): CatalogSearchHit | null =>
+  (record && recordsOf(result).find(({ hit }) => hit.recordId === record.id)?.hit) ?? null;
+
+/** The fields with this record used: only what the label did not say is filled in. */
+export function withRecord(
+  review: Review,
+  result: ScanResult,
+  fields: DraftFields,
+  hit: CatalogSearchHit,
+): { fields: DraftFields; record: UsedRecord } {
+  const filled = fillFromRecord(fields, review.start, result.facts, hit);
+  const changed = WINE_FIELDS.filter((f) => filled[f] !== fields[f]);
+  return {
+    fields: filled,
+    record: { id: hit.recordId!, before: Object.fromEntries(changed.map((f) => [f, fields[f]])) },
+  };
+}
+
+/** One value of the record taken over where it said something else than the fields. */
+export function takeFromRecord(
+  fields: DraftFields,
+  record: UsedRecord,
+  field: WineField,
+  hit: CatalogSearchHit,
+): { fields: DraftFields; record: UsedRecord } {
+  return {
+    fields: { ...fields, [field]: fieldsOfHit(hit)[field] },
+    record: { id: record.id, before: { [field]: fields[field], ...record.before } },
+  };
+}
+
+/** The fields without the record again: each that holds a value of it gets back what it held before. */
+export const withoutRecord = (fields: DraftFields, record: UsedRecord): DraftFields => ({
+  ...fields,
+  ...record.before,
+});
+
+/**
+ * Where each field of the new wine comes from now: as started, unless the person changed it since; the fields the
+ * external source's `record` filled in are said to be the source's.
+ */
 export function newWineOrigins(
   review: Review,
   fields: DraftFields,
+  record: UsedRecord | null = null,
 ): Record<NewWineField, FieldOrigin> {
   const suggested: NewWineField[] =
     review.startedFrom === "label"
       ? [...(review.hintedType ? (["type"] as const) : []), ...review.derived]
       : [];
-  return draftOrigins(fields, review.start, review.startedFrom, suggested);
+  const origins = draftOrigins(fields, review.start, review.startedFrom, suggested);
+  for (const f of filledBy(record)) origins[f] = { source: "record" };
+  return origins;
 }
 
 /** Where each part of a wine that exists comes from, and what the label says that differs from it. */

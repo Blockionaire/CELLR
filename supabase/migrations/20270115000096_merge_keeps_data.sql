@@ -1,6 +1,6 @@
 -- Merging two wines keeps what the household knows about the wine that goes. merge_wines is replaced with 0089's text and
--- the parts marked 0096: same signature, answer, refusals, settings and grants; it takes two more kinds of rows before it
--- begins (years and grapes). No table, column, trigger, policy or right changes, and no row is changed by applying this.
+-- the parts marked 0096: same signature, answer, settings and grants, 0089's refusals and four more (below); it takes more
+-- rows before it begins (photos sent in, links, tastings, years and grapes). No table, column, trigger, policy or right changes, and no row is changed by applying this.
 -- The server and the apps from before work with it as they are, and the ones after it work with 0089's
 -- (docs/MIGRATIONS.md, "Release 0096").
 --
@@ -17,16 +17,24 @@
 --   wishlist_items.max_price_cents   to the wish for the same year that stays, when it has none
 --   drink_notices             a person already reminded is not reminded again
 --   bottle_photo_submissions  the photo stays with the wine: its sender sees it, can take it back, and does not send it twice
+-- REFUSED from here on, with nothing changed:
+--   merge_photos_twice        one person's photos would stand twice under one wine: only the newest can be seen and taken
+--                             back (0061), so an older one still waiting would be out of its sender's reach
+--   merge_photo_other_wine    a photo already reviewed would come to stand under a catalogue wine that its review, or a
+--                             verified link, says it is not: there it could be published (0085)
+--   merge_review_of_other     another member's published review would be deleted, words and all
+--   merge_lookup_running      a price or profile of the extra is being looked up and paid for right now (0087)
 -- Lost ON PURPOSE, unchanged:
 --   valuation_misses          a year whose price lookup found nothing waits 14 days for the next one. That is about the
 --                             question asked, with the extra's name in it (0090): under the target's name it is another
 --                             question, which does not wait
---   private.ai_spend_claims, private.shared_profile_claims   minutes long, of a request under way
+--   private.ai_spend_claims, private.shared_profile_claims   minutes long; one that still runs refuses the merge (above)
 --   catalog_evidence, wine_links   what the extra's own name was evidence for, or was verified to be: never inherited by a
 --                             wine with another name (as a rename drops it, 0024)
 --   wine_aliases              other names of the extra, which goes with its own name
 --   wine_bottle_art           a picture published for the extra: its file is named after that wine
---   community_reviews         a review is about the wine it was published on, and gives way when its tasting moves (0052)
+--   community_reviews         the caller's own, which the screen says first: a review is about the wine it was published on, and
+--                             gives way when its tasting moves (0052)
 --   master_audit              the history of the extra itself (0030)
 --   bottle_images.text_wine_id   a measurement of the label reader; emptied
 -- NOT FILLED IN:            region, appellation, classification, country and bottle style of a target that has none. They
@@ -54,6 +62,11 @@ declare
   n int;
   uncopied int;
   one uuid;
+  k uuid;
+  shared uuid;
+  held bigint[];
+  lock_key bigint;
+  active constant text[] := array['pending', 'approved', 'used'];
 begin
   if uid is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   if p_source is null or p_target is null or p_source = p_target then
@@ -86,6 +99,19 @@ begin
   -- holds anything. Held to the end; the merge's own rows that point at the household need it anyway.
   perform 1 from public.households x where x.id = hid for key share;
   if not found then raise exception 'not_found' using errcode = '22023'; end if;
+  -- 0096: sending a bottle photo and taking one back hold one lock per person and wine identity (0061, 0074), and take rows
+  -- only after it. The merge takes the same locks before any row, always in the same order: of everyone in the household
+  -- (only they can send one of the extra) and of whoever sent one of it before, for the identities of both wines.
+  select coalesce(array_agg(distinct pg_catalog.hashtextextended('bottle_photo:' || u.id::text || ':' || i.key::text, 0)), '{}')
+    into held
+    from (select m.user_id as id from public.household_members m where m.household_id = hid
+          union
+          select s.user_id from public.bottle_photo_submissions s where s.source_wine_id = p_source) u
+   cross join (values (private.bottle_photo_key(p_source)), (private.bottle_photo_key(p_target))) as i(key)
+   where i.key is not null;
+  for lock_key in select x from unnest(held) as x order by x loop
+    perform pg_catalog.pg_advisory_xact_lock(lock_key);
+  end loop;
   -- 0096: first the years and then the grapes of the wines, each wine in the order of the ids, and only then the wines.
   -- Someone correcting a year, its alcohol or the grapes holds only that row, not the wine: they are waited for here, so
   -- that what they save is what the merge reads. Before the wines, as a bottle, tasting, value or price being added takes
@@ -95,8 +121,17 @@ begin
   -- A write that takes the wine first and one of its years later (a bottle photo sent in, bottles of two years of the
   -- extra added in one go) can still meet a merge head-on. The database then undoes one of the two whole (40P01), and
   -- trying again works.
+  -- Before those, what else a check below or the merge itself is about: the extra's own pictures and then the photos sent of
+  -- it (the order in which a picture is published and an account deletion takes them, 0085), the links to catalogue wines
+  -- (a reviewer holds the photo, then the link, then the wines), and its tastings (publishing a review holds its tasting,
+  -- then the wine the review is about).
   -- Twice: what was added while the wines were waited for is seen the second time.
   for look in 1..2 loop
+    perform 1 from public.wine_bottle_art a where a.wine_id = p_source order by a.id for update;
+    perform 1 from public.bottle_photo_submissions s where s.source_wine_id = p_source order by s.id for update;
+    perform 1 from public.wine_links l where l.source_wine_id in (p_source, p_target) order by l.source_wine_id for update;
+    perform 1 from public.tastings t where t.vintage_id in (select v.id from public.wine_vintages v where v.wine_id = p_source)
+      order by t.id for update;
     foreach one in array array[least(p_source, p_target), greatest(p_source, p_target)] loop
       if one = p_source then
         perform 1 from public.wine_vintages v where v.wine_id = one order by v.id for update;
@@ -140,6 +175,54 @@ begin
   end if;
   if tgt.status = 'provisional' and tgt.owner_household_id is distinct from hid then
     raise exception 'not_yours' using errcode = '42501';
+  end if;
+
+  -- 0096: another person's published review goes when its tasting moves (0052), and its words are theirs: refused. The
+  -- caller's own gives way, as the screen says before.
+  if exists (select 1 from public.community_reviews r
+               join public.tastings t on t.id = r.tasting_id
+               join public.wine_vintages v on v.id = t.vintage_id
+              where v.wine_id = p_source and r.status = 'published' and r.user_id <> uid) then
+    raise exception 'merge_review_of_other' using errcode = 'P0001';
+  end if;
+
+  -- 0096: one active photo contribution per person and wine identity, as sending one demands. The identity of the wine that
+  -- stays is read again, now that its link is held: when it is not one of those locked above, the merge is undone (40001,
+  -- nothing changed, to be tried again).
+  k := private.bottle_photo_key(p_target);
+  if exists (select 1 from public.bottle_photo_submissions s
+              where s.source_wine_id = p_source and s.status = any (active)
+                and pg_catalog.hashtextextended('bottle_photo:' || s.user_id::text || ':' || k::text, 0) <> all (held)) then
+    raise exception 'merge_photos_changed' using errcode = '40001';
+  end if;
+  if exists (select 1 from public.bottle_photo_submissions s
+               join public.bottle_photo_submissions o on o.user_id = s.user_id and o.id <> s.id and o.status = any (active)
+              where s.source_wine_id = p_source and s.status = any (active)
+                and (o.source_wine_id = p_source
+                     or o.canonical_wine_id in (k, s.canonical_wine_id)
+                     or private.bottle_photo_key(o.source_wine_id) in (k, s.canonical_wine_id))) then
+    raise exception 'merge_photos_twice' using errcode = 'P0001';
+  end if;
+  -- 0096: a photo somebody reviewed keeps the identity it was reviewed as. The catalogue wine that the wine that stays is,
+  -- or is verified to be, may not contradict the one chosen in the review, nor what the extra was verified to be or not to
+  -- be. A photo that nobody reviewed yet is judged by its reviewer.
+  shared := case when tgt.status = 'canonical' then p_target else private.bottle_art_mapping(p_target) end;
+  if exists (select 1 from public.bottle_photo_submissions s
+              where s.source_wine_id = p_source and (s.status <> 'pending' or s.reviewed_at is not null)
+                and (s.canonical_wine_id <> shared
+                     or (s.canonical_wine_id is not null and private.link_contradicts(p_target, s.canonical_wine_id))
+                     or (shared is not null and (private.link_contradicts(p_source, shared)
+                                                 or private.bottle_art_mapping(p_source) <> shared)))) then
+    raise exception 'merge_photo_other_wine' using errcode = 'P0001';
+  end if;
+
+  -- 0096: an answer being paid for right now would arrive for a wine that is gone. The years are held, so no new claim
+  -- begins; one being taken over is waited for. A claim ends by itself within five minutes (0087).
+  perform 1 from private.ai_spend_claims c where c.vintage_id in (select v.id from public.wine_vintages v where v.wine_id = p_source)
+    order by c.household_id, c.vintage_id, c.kind for update;
+  if exists (select 1 from private.ai_spend_claims c join public.wine_vintages v on v.id = c.vintage_id
+              where v.wine_id = p_source and c.expires_at > clock_timestamp()) then
+    raise exception 'merge_lookup_running' using errcode = 'P0001';
   end if;
 
   -- 0096: the grapes, with their shares, when the wine that stays has none. One that has any keeps its own: never a mix of

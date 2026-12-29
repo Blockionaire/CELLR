@@ -821,7 +821,7 @@ export interface MergeLosses {
   grapes: boolean;
   /** The same for the alcohol of at least one of its years. */
   alcohol: boolean;
-  /** Published reviews by anyone in the household, which go when their tasting moves to another wine. Never whose. */
+  /** The person's own published reviews, which go when their tasting moves. Someone else's refuses the merge (0096). */
   reviews: number;
 }
 

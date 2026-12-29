@@ -42,12 +42,32 @@ declare moved int; begin
   perform test.su();
   return moved;
 end $$;
+-- the same, answering how it was refused; '' when it was not
+create function test.m_refused(n int, a uuid, b uuid) returns text language plpgsql as $$
+declare said text; begin
+  perform test.as_service();
+  said := test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(n), a, b));
+  perform test.su();
+  return said;
+end $$;
+-- a photo user n sent of wine w, `age` days ago; reviewed as catalogue wine c when it is no longer pending
+create sequence test.m_photos;
+create function test.m_photo(n int, h uuid, w uuid, s text default 'pending', c uuid default null, age int default 1)
+  returns uuid language plpgsql security definer as $$
+declare id uuid; begin
+  insert into public.bottle_photo_submissions (user_id, household_id, source_wine_id, canonical_wine_id, producer_text, wine_text, wine_type,
+    photo_path, width, height, consent_granted_at, status, reviewed_at, created_at)
+    values (test.uid(n), h, w, c, 'Domaine', 'Photo', 'red', test.uid(n) || '/p' || nextval('test.m_photos') || '.jpg', 1200, 1600, now(), s,
+            case when s <> 'pending' then now() end, now() - make_interval(days => age))
+    returning bottle_photo_submissions.id into id;
+  return id;
+end $$;
 create function test.m_vintage(w uuid, y int) returns uuid language sql security definer as $$
   select id from public.wine_vintages where wine_id = w and year is not distinct from y $$;
 
 do $$
 declare h uuid; h2 uuid; code text; canon uuid; a uuid; b uuid; c uuid; va uuid; vb uuid; v uuid; cv uuid; s uuid; s2 uuid; art uuid;
-        t uuid; img uuid; cand uuid; seen text; expected text;
+        t uuid; img uuid; pair record; cand uuid; seen text; expected text;
 begin
   perform test.mk_users(3);
   perform test.as_user(1); h := public.create_household('One'); code := public.create_invite(h);
@@ -197,13 +217,121 @@ begin
   perform test.m_merge(1, b, canon);
   perform test.rec('merge keeps photos sent: into the shared catalogue it is a photo of that wine, for a reviewer to judge',
     exists (select 1 from public.bottle_photo_submissions x where x.id = s and x.source_wine_id = canon and x.canonical_wine_id = canon and x.status = 'pending'));
-  c := test.m_wine(null, 'Shared too'); a := test.m_wine(h, 'Photo C');
-  insert into public.bottle_photo_submissions (user_id, source_wine_id, canonical_wine_id, producer_text, wine_text, wine_type,
-    photo_path, width, height, consent_granted_at, status)
-    values (test.uid(2), a, c, 'Domaine', 'Photo C', 'red', test.uid(2) || '/m2.jpg', 1200, 1600, now(), 'approved') returning id into s2;
-  perform test.m_merge(1, a, canon);
+  c := test.m_wine(null, 'Shared too'); a := test.m_wine(h, 'Photo C'); b := test.m_wine(h, 'Photo D');
+  s2 := test.m_photo(2, h, a, 'approved', c);
+  perform test.m_merge(1, a, b);
   perform test.rec('merge keeps photos sent: the catalogue wine a reviewer chose is never changed',
-    (select canonical_wine_id from public.bottle_photo_submissions where id = s2) = c);
+    (select source_wine_id = b and canonical_wine_id = c and status = 'approved' from public.bottle_photo_submissions where id = s2));
+
+  -- ---- two photos of one person never under one wine -----------------------------------------------------------------
+  for pair in select * from (values ('pending', 'used', 1, 2), ('pending', 'used', 2, 1), ('used', 'pending', 1, 2), ('used', 'pending', 2, 1),
+                                    ('pending', 'pending', 2, 1), ('approved', 'pending', 2, 1)) as k(mine, theirs, mine_age, theirs_age) loop
+    a := test.m_wine(h, 'Twice A ' || nextval('test.m_photos')); b := test.m_wine(h, 'Twice B ' || nextval('test.m_photos'));
+    s := test.m_photo(1, h, a, pair.mine, null, pair.mine_age); s2 := test.m_photo(1, h, b, pair.theirs, null, pair.theirs_age);
+    perform test.rec(format('merge refused: one person sent a photo of both (%s on the one that goes, %s on the other, %s first)', pair.mine, pair.theirs,
+        case when pair.mine_age > pair.theirs_age then pair.mine else pair.theirs end),
+      test.m_refused(1, a, b) = 'P0001:merge_photos_twice'
+      and (select source_wine_id from public.bottle_photo_submissions where id = s) = a
+      and (select source_wine_id from public.bottle_photo_submissions where id = s2) = b);
+    perform test.as_user(1);
+    perform test.rec('merge refused: both are still in their sender''s reach',
+      (select count(*) from public.bottle_photo_active(array[a, b]) x where x.submission_id in (s, s2)) = 2);
+    perform test.as_service();
+    perform public.withdraw_bottle_photos_as_user(test.uid(1), case when pair.mine = 'used' then s2 else s end);
+    perform test.su();
+    code := test.m_refused(1, a, b);
+    perform test.rec('merge: once one of the two is taken back it goes on, and the other stays with the wine',
+      code = ''
+      and (select source_wine_id from public.bottle_photo_submissions where id in (s, s2)) = b);
+  end loop;
+  a := test.m_wine(h, 'Two people A'); b := test.m_wine(h, 'Two people B');
+  s := test.m_photo(1, h, a); s2 := test.m_photo(2, h, b);
+  code := test.m_refused(2, a, b);
+  perform test.rec('merge: photos of two different people are no obstacle', code = ''
+    and (select count(*) from public.bottle_photo_submissions where id in (s, s2) and source_wine_id = b) = 2);
+  a := test.m_wine(h, 'Rejected A'); s := test.m_photo(1, h, a, 'rejected'); s2 := test.m_photo(2, h, a, 'rejected');
+  code := test.m_refused(2, a, b);
+  perform test.rec('merge: a rejected one is no obstacle beside an active one', code = ''
+    and (select count(*) from public.bottle_photo_submissions where source_wine_id = b) = 4);
+  a := test.m_wine(h, 'Other sends A'); b := test.m_wine(h, 'Other sends B');
+  s := test.m_photo(2, h, a); s2 := test.m_photo(2, h, b);
+  perform test.rec('merge refused: also when somebody else merges what the sender sent twice',
+    test.m_refused(1, a, b) = 'P0001:merge_photos_twice');
+  a := test.m_wine(h, 'Twice before A'); b := test.m_wine(h, 'Twice before B');
+  s := test.m_photo(1, h, a); s2 := test.m_photo(1, h, a, 'pending', null, 2);
+  perform test.rec('merge refused: two on the wine that goes, from before one was the rule', test.m_refused(1, a, b) = 'P0001:merge_photos_twice');
+
+  -- the identity is what a wine is verified to be: other wines of the household, and of another one, can share it
+  a := test.m_wine(h, 'Mapped A'); b := test.m_wine(h, 'Mapped B'); c := test.m_wine(h, 'Mapped C'); s := test.m_photo(1, h, a);
+  cv := test.m_wine(null, 'Mapped shared'); t := test.m_wine(h2, 'Mapped elsewhere');
+  insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (b, cv, 'verified'), (c, cv, 'verified'), (t, cv, 'verified');
+  s2 := test.m_photo(1, h, c, 'used');
+  perform test.rec('merge refused: into a wine verified as the catalogue wine that a third wine with a photo is too',
+    test.m_refused(1, a, b) = 'P0001:merge_photos_twice');
+  perform test.rec('merge refused: into that catalogue wine itself', test.m_refused(1, a, cv) = 'P0001:merge_photos_twice');
+  update public.bottle_photo_submissions set source_wine_id = t, household_id = h2 where id = s2;
+  perform test.rec('merge refused: the third wine is in another household', test.m_refused(1, a, b) = 'P0001:merge_photos_twice');
+  update public.bottle_photo_submissions set source_wine_id = null, canonical_wine_id = cv where id = s2;
+  perform test.rec('merge refused: a photo known only by the catalogue wine it was used for', test.m_refused(1, a, b) = 'P0001:merge_photos_twice');
+  update public.bottle_photo_submissions set user_id = test.uid(2), photo_path = test.uid(2) || '/m3.jpg' where id = s2;
+  code := test.m_refused(1, a, b);
+  perform test.rec('merge: somebody else''s photo of that identity is no obstacle', code = '');
+
+  -- ---- a reviewed photo keeps the identity it was reviewed as ----------------------------------------------------------
+  c := test.m_wine(null, 'Reviewed as'); cv := test.m_wine(null, 'Reviewed not as');
+  foreach seen in array array['approved', 'used', 'rejected'] loop
+    a := test.m_wine(h, 'Reviewed A ' || nextval('test.m_photos')); b := test.m_wine(h, 'Reviewed B ' || nextval('test.m_photos')); s := test.m_photo(2, h, a, seen, c);
+    insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (b, cv, 'verified');
+    perform test.rec(format('merge refused: a photo %s as one catalogue wine never comes under another, itself or by a link', seen),
+      test.m_refused(1, a, cv) = 'P0001:merge_photo_other_wine' and test.m_refused(1, a, b) = 'P0001:merge_photo_other_wine'
+      and (select source_wine_id = a and canonical_wine_id = c from public.bottle_photo_submissions where id = s));
+    update public.wine_links set canonical_wine_id = null where source_wine_id = b;
+    perform test.rec('merge refused: nor under a wine verified not to be it', test.m_refused(1, a, b) = 'P0001:merge_photo_other_wine');
+    code := test.m_refused(1, a, c);
+    perform test.rec('merge: into the wine it was reviewed as it goes on', code = ''
+      and (select source_wine_id = c and canonical_wine_id = c and status = seen from public.bottle_photo_submissions where id = s));
+    delete from public.bottle_photo_submissions where id = s;
+  end loop;
+  a := test.m_wine(h, 'Linked A'); s := test.m_photo(2, h, a, 'approved');
+  insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (a, c, 'verified');
+  perform test.rec('merge refused: a reviewed photo of a wine since verified to be another one', test.m_refused(1, a, cv) = 'P0001:merge_photo_other_wine');
+  update public.wine_links set canonical_wine_id = null where source_wine_id = a;
+  perform test.rec('merge refused: or verified to be none of the catalogue', test.m_refused(1, a, cv) = 'P0001:merge_photo_other_wine');
+  update public.bottle_photo_submissions set status = 'pending', reviewed_at = null where id = s;
+  code := test.m_refused(1, a, cv);
+  perform test.rec('merge: a photo nobody reviewed yet is left to its reviewer', code = ''
+    and (select source_wine_id = cv and canonical_wine_id = cv and status = 'pending' from public.bottle_photo_submissions where id = s));
+
+  -- ---- another member's published review -------------------------------------------------------------------------------
+  a := test.m_wine(h, 'Review A'); b := test.m_wine(h, 'Review B'); va := test.m_year(a, 2015);
+  insert into public.tastings (household_id, vintage_id, user_id, score) values (h, va, test.uid(2), 8) returning id into t;
+  insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+    values (t, test.uid(2), c, 2015, 8, 'Their own words', '2026-01-01');
+  perform test.rec('merge refused: another member''s published review would go, words and all', test.m_refused(1, a, b) = 'P0001:merge_review_of_other'
+    and (select body from public.community_reviews where tasting_id = t) = 'Their own words' and (select vintage_id from public.tastings where id = t) = va);
+  update public.community_reviews set status = 'hidden' where tasting_id = t;
+  code := test.m_refused(1, a, b);
+  perform test.rec('merge: one a moderator took down is no obstacle, and stays as the moderator left it', code = ''
+    and (select tasting_id is null and status = 'hidden' and body = 'Their own words' from public.community_reviews where user_id = test.uid(2)));
+  a := b; b := test.m_wine(h, 'Review C');
+  update public.community_reviews set status = 'published', tasting_id = t where user_id = test.uid(2);
+  perform test.rec('merge refused: also once it has been published again', test.m_refused(1, a, b) = 'P0001:merge_review_of_other');
+  code := test.m_refused(2, a, b);
+  perform test.rec('merge: whoever wrote it can merge, as the screen told them', code = '' and not exists (select 1 from public.community_reviews where user_id = test.uid(2)));
+
+  -- ---- an answer that is being paid for ----------------------------------------------------------------------------------
+  foreach seen in array array['value', 'profile'] loop
+    a := test.m_wine(h, 'Asked A ' || nextval('test.m_photos')); b := test.m_wine(h, 'Asked B ' || nextval('test.m_photos')); va := test.m_year(a, 2015); vb := test.m_year(b, 2015);
+    insert into private.ai_spend_claims (household_id, vintage_id, kind, expires_at, token) values
+      (h, va, seen, clock_timestamp() + interval '1 minute', gen_random_uuid()), (h, vb, seen, clock_timestamp() + interval '1 minute', gen_random_uuid());
+    perform test.rec(format('merge refused: a %s of the wine that goes is being looked up', seen), test.m_refused(1, a, b) = 'P0001:merge_lookup_running'
+      and (select count(*) from private.ai_spend_claims where vintage_id in (va, vb)) = 2);
+    update private.ai_spend_claims set expires_at = clock_timestamp() - interval '1 second' where vintage_id = va;
+    code := test.m_refused(1, a, b);
+    perform test.rec('merge: a claim that ran out is no obstacle, nor one of the wine that stays', code = ''
+      and (select count(*) from private.ai_spend_claims where vintage_id = vb) = 1);
+    delete from private.ai_spend_claims;
+  end loop;
 
   -- ---- lost on purpose ----------------------------------------------------------------------------------------------
   a := test.m_wine(h, 'Gone A'); b := test.m_wine(h, 'Gone B');
@@ -216,7 +344,7 @@ begin
   insert into public.catalog_evidence (candidate_id, household_id, user_id, wine_id, year, source, producer_text, name_text)
     values (cand, h, test.uid(1), a, 2015, 'manual', 'Domaine Gone A', 'Gone A');
   insert into public.valuation_misses (household_id, vintage_id, question) values (h, va, repeat('a', 64));
-  insert into private.ai_spend_claims (household_id, vintage_id, kind, expires_at, token) values (h, va, 'value', now() + interval '1 minute', gen_random_uuid());
+  insert into private.ai_spend_claims (household_id, vintage_id, kind, expires_at, token) values (h, va, 'value', now() - interval '1 minute', gen_random_uuid());
   insert into public.master_audit (entity_type, entity_id, wine_id, household_id, action) values ('wine', a, a, h, 'update_wine');
   insert into public.bottle_images (household_id, side, original_path, created_by, text_result, text_wine_id)
     values (h, 'front', h || '/m.jpg', test.uid(1), 'hit', a) returning id into img;
@@ -226,7 +354,7 @@ begin
   perform test.m_merge(1, a, b);
   perform test.rec('merge on purpose: the wait after a price that was not found is about the name that was asked, and ends',
     (select count(*) from public.valuation_misses where household_id = h) = 0);
-  perform test.rec('merge on purpose: a request under way loses its claim, and none is left behind',
+  perform test.rec('merge on purpose: a claim that ran out goes with the wine, and none is left behind',
     (select count(*) from private.ai_spend_claims where household_id = h) = 0);
   perform test.rec('merge on purpose: another wine never inherits what the extra was verified to be, or was evidence for',
     not exists (select 1 from public.wine_links where source_wine_id in (a, b))
@@ -237,7 +365,7 @@ begin
     and not exists (select 1 from public.master_audit where wine_id = a));
   perform test.rec('merge on purpose: a photo stays, without the label reader''s measurement',
     (select text_wine_id is null and text_result = 'hit' from public.bottle_images where id = img));
-  perform test.rec('merge on purpose: the tasting moves, and its published review gives way',
+  perform test.rec('merge on purpose: the tasting moves, and the caller''s own published review gives way',
     (select vintage_id from public.tastings where id = t) = vb and not exists (select 1 from public.community_reviews where user_id = test.uid(1)));
 
   -- ---- a merge that is refused changes nothing ------------------------------------------------------------------------

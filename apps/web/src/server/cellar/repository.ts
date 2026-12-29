@@ -1495,8 +1495,12 @@ export function mergeWinesError(error: { code?: string; message?: string }): Dom
       { cause: error, retryable: true },
     );
   // Someone else wrote to one of the two wines at that very moment, and the database undid the merge as a whole to let
-  // that go first (a deadlock; 0096 names when that can still happen).
-  if (error.code === "40P01")
+  // that go first (a deadlock; 0096 names when that can still happen), or the wine that stays was linked to another one
+  // meanwhile (0096: merge_photos_changed).
+  if (
+    error.code === "40P01" ||
+    (error.code === "40001" && error.message === "merge_photos_changed")
+  )
     return new DomainError(
       "CONFLICT",
       "Someone else was changing this wine at the same moment, so nothing was merged. Try again.",

@@ -12,7 +12,7 @@ import type { ConsentControl } from "./hooks";
 
 /**
  * THE WINE CONSENT, ASKED (WP3): the whole text of what is sent, to whom, why, and what happens without it (the
- * shared catalogue's `aiConsent.wine`), with "Allow" and "Not now" side by side, the same kind and the same size.
+ * shared catalogue's `aiConsent.wine`), with "Allow" and "Not now" one under the other, the same kind and the same size.
  * Shown in full whenever consent is not current (never asked, withdrawn, outdated), in the scanner and in Profile.
  *
  * - `scan`: in the scanner, over the photo just taken. After "Allow" the scan goes on with that photo

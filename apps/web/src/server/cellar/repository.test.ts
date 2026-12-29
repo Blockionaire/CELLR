@@ -672,6 +672,32 @@ describe("a merge undone by the database because someone else was changing one o
   });
 });
 
+describe("a merge the database refuses since 0096", () => {
+  it("says which of the four reasons it is, each in its own words, and that both languages have them", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const { knownMessage } = await import("@cellr/domain");
+    const said = [
+      "merge_photos_twice",
+      "merge_photo_other_wine",
+      "merge_review_of_other",
+      "merge_lookup_running",
+    ].map((message) => mergeWinesError({ code: "P0001", message }));
+    expect(said.map((e) => e.code)).toEqual(Array(4).fill("CONFLICT"));
+    expect(said.map((e) => knownMessage(e.message))).toEqual([
+      "mergePhotosTwice",
+      "mergePhotoOtherWine",
+      "mergeReviewOfOther",
+      "mergeLookupRunning",
+    ]);
+  });
+  it("asks to try again when the wine that stays was linked to another one meanwhile", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const undone = mergeWinesError({ code: "40001", message: "merge_photos_changed" });
+    expect([undone.code, undone.retryable]).toEqual(["CONFLICT", true]);
+    expect(undone.message).toContain("Try again.");
+  });
+});
+
 describe("what a merge would take away", () => {
   const SOURCE = "00000000-0000-4000-8000-000000000001";
   const TARGET = "00000000-0000-4000-8000-000000000002";

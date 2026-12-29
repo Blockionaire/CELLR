@@ -18,6 +18,7 @@ import { space } from "../../ui/tokens";
 import { askQuestion, isQuestion, toggle, type ListChoice } from "./list";
 import { tintOf } from "../../ui/bottle";
 import { Chip, ChipGroup } from "../../ui/chip";
+import { useLargeText } from "../../ui/large-text";
 import { Sheet } from "../../ui/sheet";
 
 /**
@@ -41,6 +42,7 @@ export function FilterSheet({
   matches: number;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const t = useTranslations("cellarFilters");
   const tTypes = useTranslations("wineTypes");
   const locale = useLocale();
@@ -52,14 +54,14 @@ export function FilterSheet({
   return (
     <Sheet
       footer={
-        <View style={styles.footer}>
+        <View style={large ? styles.footerUnder : styles.footer}>
           <Button
             disabled={activeFilterCount(filters) === 0 && sort === "recent"}
             kind="secondary"
             label={t("reset")}
             onPress={() => onChange({ ...choice, filters: NO_FILTERS, sort: "recent" })}
           />
-          <View style={styles.fill}>
+          <View style={large ? null : styles.fill}>
             <Button label={t("show", { count: matches })} onPress={onClose} />
           </View>
         </View>
@@ -160,5 +162,6 @@ export function FilterSheet({
 
 const useStyles = makeStyles(() => ({
   footer: { flexDirection: "row", gap: space.sm, alignItems: "center" },
+  footerUnder: { gap: space.sm },
   fill: { flex: 1 },
 }));

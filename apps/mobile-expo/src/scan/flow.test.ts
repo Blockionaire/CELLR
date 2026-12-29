@@ -579,6 +579,21 @@ describe("saying how many bottles of a scanned wine, where, and what they cost",
     expect(ctx.store.get()!.placed).toEqual(other);
   });
 
+  it("a place someone deleted meanwhile is no dead end either: another may be chosen, and the same key saves there", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save({
+      ...add,
+      place: { spot: { locationId: "rack-gone", row: 1, col: 1 }, label: "Old rack" },
+    });
+    expect(ctx.store.get()!.error).toMatchObject({ code: "NOT_FOUND" });
+    expect(ctx.home.bottles).toHaveLength(0);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save(add);
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+    expect(new Set(ctx.server.adds())).toEqual(new Set([ctx.store.get()!.key]));
+  });
+
   const other = { spot: { locationId: "rack-1", row: 2, col: 1 }, label: "Small rack" };
   const bottlesSent = (ctx: ReturnType<typeof setup>) =>
     ctx.server.requests
@@ -1367,6 +1382,32 @@ describe("the review after a scan: the web's rules", () => {
     expect(ctx.store.get()!.choice).toMatchObject({ kind: "new", wine: { type: "red" } });
   });
 
+  it("an external source's record used goes along with the new wine, until the person goes on without it", async () => {
+    const recordId = "11111111-1111-4111-8111-111111111111";
+    const used = { id: recordId, before: { region: "" } };
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({});
+    });
+    await ctx.flow.start("user-a", "camera");
+    const { fields } = ctx.store.get()!;
+    expect(ctx.store.get()!.record).toBeNull();
+    ctx.flow.editNew(fields, used);
+    // another field changed afterwards keeps it
+    ctx.flow.editNew({ ...fields, name: "Cuvée Corrigée" });
+    expect(ctx.store.get()!).toMatchObject({
+      record: used,
+      choice: { wine: { name: "Cuvée Corrigée", sourceRecordId: recordId } },
+    });
+    // the one it filled in, typed over: nothing of it is left to credit
+    ctx.flow.editNew({ ...fields, region: "Typed" });
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+    ctx.flow.editNew(fields, used);
+    ctx.flow.editNew(fields, null);
+    expect(ctx.store.get()!.record).toBeNull();
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+  });
+
   it("a found wine the label contradicts is not chosen without asking", async () => {
     const ctx = setup((h) => {
       h.scan = read({ producer: "Another House" }, [{ wine: WINE, score: 0.9 }]);
@@ -1440,8 +1481,11 @@ describe("a photo that was not read is filled in by hand", () => {
     await ctx.flow.start("user-a", "camera");
     const { id, photo, key } = ctx.store.get()!;
     const before = ctx.network.mock.calls.length;
+    // of an earlier reading: what is typed now is nobody else's
+    ctx.store.update(id, { record: { id: "a-record", before: { region: "" } } });
     ctx.flow.byHand();
     expect(ctx.store.get()).toMatchObject({
+      record: null,
       id,
       photo,
       key,

@@ -22,6 +22,7 @@ import { fetchTasteProfile } from "../../api/taste";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Chip, ChipGroup } from "../../ui/chip";
+import { useLargeText } from "../../ui/large-text";
 import { Segmented } from "../../ui/choice";
 import { EmptyState } from "../../ui/empty-state";
 import { Field } from "../../ui/field";
@@ -276,6 +277,7 @@ function Summary({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { summary: s } = data;
   const best = topRated(data.entries, 3);
   const most = Math.max(1, ...s.distribution);
@@ -285,7 +287,7 @@ function Summary({
   return (
     <>
       <Card>
-        <View style={styles.figures}>
+        <View style={large ? styles.figuresUnder : styles.figures}>
           <Figure label={t("ratings.entries")} value={String(s.entries)} />
           <Figure label={t("ratings.winesTasted")} value={String(s.wines)} />
           <Figure
@@ -404,6 +406,7 @@ function JournalCard({
 }) {
   const styles = useStyles();
   const locale = useLocale();
+  const large = useLargeText();
   const title = wineTitle(e);
   const day = formatDay(e.tastedAt, locale);
   const words = e.descriptors.map((d) => t(`tasting.descriptors.${d}`));
@@ -454,7 +457,7 @@ function JournalCard({
             </View>
           ) : null}
           {e.note ? (
-            <Text numberOfLines={4} variant="small">
+            <Text numberOfLines={large ? 0 : 4} variant="small">
               {e.note}
             </Text>
           ) : null}
@@ -482,6 +485,7 @@ const useStyles = makeStyles(({ colors }) => ({
   tools: { gap: space.md, paddingTop: space.lg },
   list: { gap: space.md },
   figures: { flexDirection: "row", gap: space.sm },
+  figuresUnder: { gap: space.lg },
   figure: { flex: 1, alignItems: "center", gap: space.xs },
   centered: { textAlign: "center" },
   bands: { gap: space.xs, paddingTop: space.sm },

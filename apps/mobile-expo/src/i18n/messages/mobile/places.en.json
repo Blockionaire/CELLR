@@ -153,6 +153,7 @@
     "offSome": "{moved} of {count} taken out of their places.",
     "noRoom": "No room here for {count, plural, one {# bottle} other {# bottles}}.",
     "open": "We couldn't hear back from {app}, so one more may have moved already. Moving a bottle twice is harmless.",
-    "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still to move: tap a free spot to go on."
+    "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still to move: tap a free spot to go on.",
+    "gone": "{count, plural, one {# bottle has} other {# bottles have}} left your cellar meanwhile."
   }
 }

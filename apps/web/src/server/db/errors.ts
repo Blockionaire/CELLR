@@ -11,7 +11,8 @@ interface DbError {
  * Codes we raise ourselves: 54000 rate_limited · P0001 last_owner, not_found · 23514 slot_out_of_bounds / location_in_use,
  * and since migrations 0043-0045 (Smart Cellar 3D): 23514 slot_index_ambiguous / layout_semantics_change /
  * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing;
- * since 0089 P0001 wish_notes_differ (and 40001 merge_wishes_changed, answered in server/cellar/repository.ts).
+ * since 0089 P0001 wish_notes_differ (and 40001 merge_wishes_changed, answered in server/cellar/repository.ts);
+ * since 0096 P0001 merge_photos_twice / merge_photo_other_wine / merge_review_of_other / merge_lookup_running.
  */
 export function mapDbError(error: DbError): DomainError {
   const code = error.code ?? "";
@@ -50,6 +51,27 @@ export function mapDbError(error: DbError): DomainError {
     return new DomainError(
       "CONFLICT",
       "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
+    );
+  // A merge that would put something out of its owner's reach, or lose what is being paid for (0096). Names no person.
+  if (message === "merge_photos_twice")
+    return new DomainError(
+      "CONFLICT",
+      "After this merge one wine would hold two sets of bottle photos from the same person, and only one can stay. On the CELLR website, open one of these wines and withdraw its photos, or ask whoever in your household sent them. Then merge again. Photos already used for a picture can't be withdrawn: if both sets were, keep both wines.",
+    );
+  if (message === "merge_photo_other_wine")
+    return new DomainError(
+      "CONFLICT",
+      "Bottle photos of this wine were reviewed as another wine than the one you chose. Merge it with the wine it really is, or keep both wines.",
+    );
+  if (message === "merge_review_of_other")
+    return new DomainError(
+      "CONFLICT",
+      "Someone else in your household published a review of this wine, and merging would delete it. Ask them to delete it first, or to merge the wines themselves if theirs is the only one.",
+    );
+  if (message === "merge_lookup_running")
+    return new DomainError(
+      "CONFLICT",
+      "A price or profile of this wine is being looked up right now, so it can't be merged yet. Try again in a few minutes.",
     );
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");

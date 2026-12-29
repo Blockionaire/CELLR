@@ -51,7 +51,7 @@ describe.skipIf(process.env.REAL_STACK !== "1")("what a merge loses, on the real
     return { id, db, repo, app: createCellarService(repo, { userId: id }) };
   }
 
-  it("counts everyone's published reviews in the household of the wine, not in the active one", async () => {
+  it("counts the person's own published reviews in the household of the wine, not in the active one", async () => {
     const admin = connect(service);
     const [me, partner, stranger] = [await person(), await person(), await person()];
     const household = async (name: string) =>
@@ -140,16 +140,16 @@ describe.skipIf(process.env.REAL_STACK !== "1")("what a merge loses, on the real
     };
     await review(me.id, other, extra.vintage, known.id);
     await review(partner.id, other, extra.vintage, known.id);
-    // and those that do not count: hidden, of the wine that stays, and in the active household
+    // and those that do not count: hidden, of the wine that stays, in the active household, and the partner's
     await review(partner.id, other, extra.vintage, second.id, "hidden");
     await review(me.id, other, stays.vintage, second.id);
     await review(me.id, active, known.vintage, third.id);
 
     expect(await me.app.mergeLosses(extra.id, stays.id)).toEqual({
-      ...{ shared: false, grapes: false, alcohol: false, reviews: 2 },
+      ...{ shared: false, grapes: false, alcohol: false, reviews: 1 },
     });
     expect(await me.app.mergeLosses(extra.id, known.id)).toEqual({
-      ...{ shared: true, grapes: false, alcohol: true, reviews: 2 },
+      ...{ shared: true, grapes: false, alcohol: true, reviews: 1 },
     });
     expect((await me.app.mergeLosses(stays.id, extra.id)).reviews).toBe(1);
     // someone who is not in that household learns nothing, not even through the count itself
@@ -161,7 +161,20 @@ describe.skipIf(process.env.REAL_STACK !== "1")("what a merge loses, on the real
       serverCalls(stranger.id).publishedReviewsOn(other, extra.id),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    // what was said is what happens
+    // the partner's review would go too, so the merge is refused until it is no longer there
+    await expect(me.repo.mergeWines(extra.id, stays.id)).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("Someone else in your household published a review"),
+    });
+    must(
+      await admin
+        .from("community_reviews")
+        .delete()
+        .eq("user_id", partner.id)
+        .eq("subject_wine_id", known.id)
+        .select("id"),
+    );
+    // and then what was said is what happens
     await me.repo.mergeWines(extra.id, stays.id);
     const { data: left } = await admin
       .from("community_reviews")

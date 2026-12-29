@@ -144,7 +144,7 @@ describe("what is said before a merge", () => {
       /^The grapes and alcohol of the two wines are different\./,
     );
     expect(say("en", "losesReviews", { count: 1 })).toBe(
-      "A published review of A will disappear, also when written by someone else in your household.",
+      "The review you published of A will disappear.",
     );
     expect(say("nl", "losesShared", { what: "alcohol" })).toContain(
       "Van A gaat het alcoholpercentage verloren.",
@@ -153,7 +153,7 @@ describe("what is said before a merge", () => {
       /^De druiven van de twee wijnen verschillen\./,
     );
     expect(say("nl", "losesReviews", { count: 2 })).toBe(
-      "Van A verdwijnen 2 gepubliceerde reviews, ook als iemand anders in je huishouden die schreef.",
+      "Van A verdwijnen de 2 reviews die je publiceerde.",
     );
   });
 });
