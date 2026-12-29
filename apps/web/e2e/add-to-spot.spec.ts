@@ -107,6 +107,10 @@ test.describe("adding a bottle on the spot you tapped", () => {
     await page.getByLabel("Search your wines, or add a new one").fill("Cuvée Exacte");
     await page.getByRole("button", { name: /as a new wine/ }).click();
     await page.getByLabel("Producer").fill("Domaine Spot");
+    await page
+      .getByRole("group", { name: "Colour or style" })
+      .getByRole("button", { name: "Red" })
+      .click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByTestId("add-spot")).toContainText("Stellingkast · Shelf 2 · Position 3");
 

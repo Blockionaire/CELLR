@@ -350,26 +350,33 @@ export function WindowTimeline({
 
 /**
  * A value over time, as a calm area under a line (accent colour), with the first and last month and the lowest and
- * highest amount written out. The numbers are in a list for screen readers; the drawing is decoration.
+ * highest amount that is known written out. Where no value is known (`cents` null) the line stops and goes on after it: no
+ * zero, and no line across. The numbers are in a list for screen readers, which says there that nothing is known
+ * (`unknown`); the drawing is decoration. With nothing known at all there is no chart, only those words.
  */
 export function ValueLine({
   label,
   points,
   format,
   monthLabel,
+  unknown,
 }: {
   label: string;
-  points: ReadonlyArray<{ month: string; cents: number }>;
+  points: ReadonlyArray<{ month: string; cents: number | null }>;
   format: (cents: number) => string;
   monthLabel: (month: string) => string;
+  /** What is said of a month without a known value. Left out where every value is known. */
+  unknown?: string;
 }) {
+  if (points.every((p) => p.cents === null))
+    return <p className="text-small text-ink-2">{unknown}</p>;
   const W = 320;
   const H = 120;
   const shape = valueLineShape(
     points.map((p) => p.cents),
     { width: W, height: H },
   );
-  const { line, area, min, max } = shape;
+  const { line, area, alone, min, max } = shape;
   const last = points.at(-1)!;
   const end = shape.points.at(-1)!;
   return (
@@ -396,13 +403,27 @@ export function ValueLine({
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
         />
-        <circle
-          cx={end.x}
-          cy={end.y}
-          r="3.5"
-          fill="var(--accent-fg)"
-          vectorEffect="non-scaling-stroke"
-        />
+        {/* a stroke of no length with round ends: the box is stretched, and a circle would be with it */}
+        {alone.length > 0 && (
+          <path
+            data-testid="value-alone"
+            d={alone.map(({ x, y }) => `M${x.toFixed(1)},${y.toFixed(1)} h0`).join(" ")}
+            fill="none"
+            stroke="var(--accent-fg)"
+            strokeWidth="5"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+        {end.y !== null && (
+          <circle
+            cx={end.x}
+            cy={end.y}
+            r="3.5"
+            fill="var(--accent-fg)"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
       <div aria-hidden="true" className="flex justify-between text-caption text-ink-3 tnum">
         <span>{monthLabel(points[0]!.month)}</span>
@@ -414,7 +435,7 @@ export function ValueLine({
       <ol aria-label={label} className="sr-only">
         {points.map((p) => (
           <li key={p.month}>
-            {monthLabel(p.month)}: {format(p.cents)}
+            {monthLabel(p.month)}: {p.cents === null ? unknown : format(p.cents)}
           </li>
         ))}
       </ol>

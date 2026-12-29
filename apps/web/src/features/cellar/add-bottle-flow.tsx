@@ -83,7 +83,7 @@ export function AddBottleFlow({
       ? { draft: draftOfRecordPage(initialRecord), credit: creditOfRecordPage(initialRecord) }
       : null,
   );
-  const inCellar = useInCellar(wine);
+  const { inCellar } = useInCellar(wine);
   /** The vintage as typed in the details, for the check list: also one that is still to come. */
   const [typedYear, setTypedYear] = useState<number | null | undefined>(undefined);
   const onYear = useCallback(

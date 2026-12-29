@@ -796,6 +796,12 @@ describe("a wine cooler built on the website, in 3D", () => {
         (b) => b.material === "digit" && Math.abs(b.at[1] - plate.at[1]) < plate.size[1] / 2,
       );
     const [head, bar] = [...plates].sort((a, b) => b.at[1] - a.at[1]);
+    // within the head and within the bar: neither stands before a bottle
+    const behind = (plate: Board) =>
+      boards(8, 12.5).find(
+        (b) => b.material === "frame" && b.at[0] === 0 && b.at[1] === plate.at[1] && b.size[0] > 1,
+      )!;
+    for (const plate of [head!, bar!]) expect(plate.size[1]).toBeLessThan(behind(plate).size[1]);
     // strokes: 8 has seven, ° four; 1 two, 2 five, the point one, 5 five, ° four
     expect(on(boards(8, 12.5), head!)).toHaveLength(7 + 4);
     expect(on(boards(8, 12.5), bar!)).toHaveLength(2 + 5 + 1 + 5 + 4);

@@ -111,7 +111,8 @@ export const fieldsOfDraft = (
 ): WineFieldsValue => ({
   producer: draft?.producer ?? "",
   name: draft?.name ?? initialName,
-  type: draft ? draft.type : "red",
+  // nobody said which kind it is: nothing is chosen for them, and a record used later can still say it
+  type: draft?.type ?? null,
   countryCode: draft?.countryCode ?? "",
   region: draft?.region ?? "",
   appellation: draft?.appellation ?? "",
@@ -172,7 +173,7 @@ export function NewWineForm({
   const [value, setValue] = useState<WineFieldsValue>(() => fieldsOfDraft(draft, initialName));
   const [error, setError] = useState<string | null>(null);
   const wines = useWines();
-  const inCellar = useInCellar(value, wines.data);
+  const { inCellar, near } = useInCellar(value, wines.data);
   // from the first name on: an empty form has nothing to check
   const started = value.producer.trim() !== "" || value.name.trim() !== "";
 
@@ -210,6 +211,8 @@ export function NewWineForm({
             yearLater: true,
             inCellar,
           })}
+          near={near}
+          onPick={onCreated}
         />
       )}
 

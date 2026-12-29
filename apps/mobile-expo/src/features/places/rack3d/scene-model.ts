@@ -233,18 +233,19 @@ export const displayText = (targetTempC: number | null): string | null =>
 function displayAt(
   at: readonly [number, number, number],
   room: number,
+  height: number,
   targetTempC: number | null,
 ): Board[] {
   const [x, y, z] = at;
-  const w = Math.min(room * 0.4, 0.62);
-  const h = Math.min(DISPLAY_HEIGHT, w * 0.5);
+  const w = Math.min(room * 0.4, height * 4);
+  const h = Math.min(height, w * 0.5);
   const out: Board[] = [{ material: "display", at, size: [w, h, 0.012] }];
   const text = displayText(targetTempC);
   if (text === null) return out;
   const figures = [...text].filter((c) => c !== ".");
   // as tall as the plate allows, and never wider than it
   const across = (figures.length - 1) * FIGURE.step + 1 + STROKE;
-  const tall = Math.min(h * 0.6, (w * 0.86) / (across * FIGURE.wide));
+  const tall = Math.min(h * 0.7, (w * 0.86) / (across * FIGURE.wide));
   const wide = tall * FIGURE.wide;
   const front = z + 0.008;
   const left = x - ((figures.length - 1) * FIGURE.step * wide) / 2;
@@ -274,9 +275,6 @@ function displayAt(
   return out;
 }
 
-/** As tall as can be read at arm's length without standing before the bottles beside it. */
-const DISPLAY_HEIGHT = 0.2;
-
 /**
  * Between two zones of a cooler: an insulated bar as thick as the room between two bottles allows, the display of the
  * zone below in its front and a light strip along its underside for that zone.
@@ -291,7 +289,8 @@ function zoneBar(
   const h = SHELF_ROOM * 0.95;
   const out: Board[] = [
     { material: "frame", at: [0, y, 0], size: [innerW, h, depth] },
-    ...displayAt([0, y, depth / 2 + 0.006], innerW, below),
+    // within the bar: taller, it would stand before the bottles above and below it
+    ...displayAt([0, y, depth / 2 + 0.006], innerW, h * 0.9, below),
   ];
   if (cooler.light !== "none")
     out.push({
@@ -324,6 +323,7 @@ function coolerShell(
     ...displayAt(
       [0, topY + headH / 2, depth / 2 + 0.006],
       outerW,
+      headH * 0.5,
       cooler.zones[0]?.targetTempC ?? null,
     ),
     {

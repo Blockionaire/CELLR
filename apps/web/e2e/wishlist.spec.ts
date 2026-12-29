@@ -42,6 +42,10 @@ test.describe("the wishlist", () => {
     await page.getByLabel("Search your wines, or add a new one").fill("Barolo Riserva");
     await page.getByRole("button", { name: /as a new wine/ }).click();
     await page.getByLabel("Producer").fill("Cascina Bella");
+    await page
+      .getByRole("group", { name: "Colour or style" })
+      .getByRole("button", { name: "Red" })
+      .click();
     await page.getByLabel("Country").selectOption({ label: "Italy" });
     await page.getByRole("button", { name: "Continue" }).click();
 
