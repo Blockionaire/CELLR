@@ -11,6 +11,7 @@ import {
 import { resolveProfile } from "./e2e/profiles/production-profile";
 import { INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
 import { STACK as STACK_URL } from "./e2e/stack";
+import { ADMIN_IDS } from "./e2e/admin-identity";
 
 const PORT = 3100;
 // A second copy of the same build with every Wine Intelligence feature switched on (CELLR_FEATURES=all). The default
@@ -66,8 +67,8 @@ const APP_ENV: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_localstack_0000000000",
   SUPABASE_SERVICE_ROLE_KEY: "sb_secret_localstack_00000000000000",
   DESIGN_GALLERY: "1",
-  // One fixed admin (e2e/feedback.spec.ts creates this user): the /admin dashboard is otherwise closed.
-  CELLR_ADMIN_USER_IDS: "00000000-0000-4000-8000-00000000ad01",
+  // Only the local fixtures in e2e/admin-session.ts sign in with these synthetic IDs.
+  CELLR_ADMIN_USER_IDS: ADMIN_IDS.join(","),
   // An OpenAI-compatible endpoint inside the local stack: tests program what it answers.
   OPENAI_API_KEY: "sk-local-stack-0000000000",
   AI_BASE_URL: STACK_URL + "/openai/v1",

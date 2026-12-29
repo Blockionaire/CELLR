@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { arrive, audit, signIn, sql } from "./helpers";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
+import { arrive, audit, signIn } from "./helpers";
 
 /**
  * System Intelligence sprint 1: /admin/system, the Architecture Control Center. Closed (a real 404, nothing of the
@@ -7,14 +8,9 @@ import { arrive, audit, signIn, sql } from "./helpers";
  * register, tracing, impact, path finding, search, filters, the other views and deep links work, it fetches nothing
  * after the page loads (so it does not depend on any other system), and it is usable on a phone.
  */
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 async function asAdmin(browser: Browser, phone: boolean) {
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext(
     phone
       ? {

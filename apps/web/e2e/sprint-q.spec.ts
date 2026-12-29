@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { arrive, makeJpeg, signIn, sql, STACK, chooseFile } from "./helpers";
 import { photoSize } from "./photo-size";
 
@@ -8,9 +9,6 @@ import { photoSize } from "./photo-size";
  * catalogue wine itself counts as accepted and never lands in the admin's correction inbox. Nothing changes.
  */
 test.skip(({ isMobile }) => !isMobile, "the phone");
-
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 /** A photo size no other test has: the stack hands them out, a block of its own for this file (photo-size.ts). */
 const uniqueSize = () => photoSize("feedback");
@@ -115,10 +113,7 @@ test("a corrected vintage is a scan misread, never evidence that the catalogue w
   ]);
 
   // ---- the admin: no catalogue correction to review; the misread shows under scan readings --------------------
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const admin = await context.newPage();
   await signIn(admin, ADMIN_EMAIL);

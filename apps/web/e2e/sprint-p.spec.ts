@@ -5,6 +5,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
+import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { api, apiClient, arrive, makeJpeg, sessionToken, signIn, sql, stamp } from "./helpers";
 
 /**
@@ -13,10 +14,6 @@ import { api, apiClient, arrive, makeJpeg, sessionToken, signIn, sql, stamp } fr
  * wine. A household's own wine keeps its picture to itself; a catalogue wine's picture is shared like the catalogue.
  */
 test.skip(({ isMobile }) => !isMobile, "the phone");
-
-/** The admin the test server is started with (playwright.config.ts → CELLR_ADMIN_USER_IDS). */
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 /** A canonical (catalogue) wine with one vintage, as the catalogue import would make it. */
 async function catalogueWine(name: string) {
@@ -86,10 +83,7 @@ async function sharePhoto(page: Page, vintageId: string, words: string) {
 }
 
 async function asAdmin(browser: Browser) {
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const admin = await context.newPage();
   await signIn(admin, ADMIN_EMAIL);
