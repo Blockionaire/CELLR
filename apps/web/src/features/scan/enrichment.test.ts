@@ -207,14 +207,22 @@ describe("the start policy", () => {
 
   it("a wine whose add did not say (a recovered add, an older stored batch) counts as one the server profiles", async () => {
     const w = world();
-    const unknown = wines(1, 2).map(({ serverProfiles: _, ...x }) => x);
+    const unknown = wines(1, 2).map((x) => ({
+      vintageId: x.vintageId,
+      wine: x.wine,
+      year: x.year,
+    }));
     await w.queue.sync(unknown);
     expect(w.paid()).toEqual([]);
     // one add of a vintage that says so is enough, whichever comes first
-    expect(distinctWines([...wines(4), { ...wines(4)[0]!, serverProfiles: true }])[0]).toMatchObject({
+    expect(
+      distinctWines([...wines(4), { ...wines(4)[0]!, serverProfiles: true }])[0],
+    ).toMatchObject({
       serverProfiles: true,
     });
-    expect(distinctWines([{ ...wines(4)[0]!, serverProfiles: true }, ...wines(4)])[0]).toMatchObject({
+    expect(
+      distinctWines([{ ...wines(4)[0]!, serverProfiles: true }, ...wines(4)])[0],
+    ).toMatchObject({
       serverProfiles: true,
     });
   });

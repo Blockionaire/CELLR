@@ -153,7 +153,11 @@ describe("after a wine is added", () => {
 
   describe("five is a real ceiling per person and window", () => {
     it("a Bulk Scan: the first five start one slot apart, the rest keep the button", async () => {
-      const burst = Array.from({ length: 8 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
+      const burst = Array.from({ length: 8 }, (_, i) => ({
+        householdId: "h1",
+        vintageId: `v${i}`,
+        at: at(i),
+      }));
       const outcomes: string[] = [];
       const waits: number[] = [];
       for (let i = 0; i < burst.length; i++) {
@@ -183,9 +187,9 @@ describe("after a wine is added", () => {
           firstsSince: async () => [...inA, ...inB],
           now: () => at(60 + i),
         });
-        expect(await profileAfterAdd(deps, added({ vintageId: `b${i}` }), T0 + (60 + i) * 1_000)).toBe(
-          "too-many",
-        );
+        expect(
+          await profileAfterAdd(deps, added({ vintageId: `b${i}` }), T0 + (60 + i) * 1_000),
+        ).toBe("too-many");
         expect(state.generated).toEqual([]);
       }
       // the same wine in two households is two arrivals, each in its own household's turn
@@ -200,7 +204,11 @@ describe("after a wine is added", () => {
     });
 
     it("a sixth wine later in the same window gets none either", async () => {
-      const five = Array.from({ length: 5 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
+      const five = Array.from({ length: 5 }, (_, i) => ({
+        householdId: "h1",
+        vintageId: `v${i}`,
+        at: at(i),
+      }));
       const late = { householdId: "h1", vintageId: "v5", at: at(400) };
       const { deps, state } = fakes({
         firstsSince: async () => [...five, late],
@@ -226,7 +234,11 @@ describe("after a wine is added", () => {
 
   describe("one absolute deadline for the route", () => {
     it("every wait plus a whole profile ends before the deadline, with time kept to settle", async () => {
-      const burst = Array.from({ length: 5 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(0) }));
+      const burst = Array.from({ length: 5 }, (_, i) => ({
+        householdId: "h1",
+        vintageId: `v${i}`,
+        at: at(0),
+      }));
       for (let i = 0; i < 5; i++) {
         const { deps, state } = fakes({ firstsSince: async () => burst });
         expect(await profileAfterAdd(deps, added({ vintageId: `v${i}` }), T0)).toBe("asked");

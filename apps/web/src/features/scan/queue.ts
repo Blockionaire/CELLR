@@ -501,13 +501,23 @@ function parseResult(v: unknown): ScanResult | null {
 
 function parseAdded(v: unknown): AddedSummary | null {
   if (!isObject(v)) return null;
-  const { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos, serverProfiles } = v;
+  const { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos, serverProfiles } =
+    v;
   if (typeof wineId !== "string" || typeof vintageId !== "string" || typeof wine !== "string")
     return null;
   if (year !== null && typeof year !== "number") return null;
   if (!isCount(bottles, 0) || !isCount(unplaced, 0) || !isCount(photos, 0)) return null;
   if (!textOrNull(placeLabel)) return null;
-  const summary: AddedSummary = { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos };
+  const summary: AddedSummary = {
+    wineId,
+    vintageId,
+    wine,
+    year,
+    bottles,
+    placeLabel,
+    unplaced,
+    photos,
+  };
   // anything but a stored true or false is "not known" (treated as true by the profile queue)
   if (typeof serverProfiles === "boolean") summary.serverProfiles = serverProfiles;
   return summary;

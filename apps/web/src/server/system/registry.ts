@@ -1020,11 +1020,19 @@ const components = [
     env: ["AI_PRICES_HOUSEHOLD_MONTHLY_USD", "CELLR_AUTO_PROFILE"],
     risks: [
       {
+        id: "R-INS-3",
+        severity: "medium",
+        title:
+          "CELLR_AUTO_PROFILE stays off until the follow-up 'before the switch may go on' is merged and reviewed",
+        detail:
+          "The money review of #443 found six gaps that only matter with the switch on: a restored web batch that lost the server's flag, a value looked up without a profile, a ceiling counted per household, a late budget hold left charged, the household not checked before the fallback, and a deadline counted after the session lookup. The follow-up (register 1.124.0) closes them; until it is merged and reviewed, and the owner decides, the switch stays off. The switch is on only for the exact value 'on'.",
+      },
+      {
         id: "R-INS-2",
         severity: "low",
         title: "The automatic profile's calm start times are a schedule, not a lock",
         detail:
-          "Each add computes the same start times and the same ceiling of five from the person's bottles' created_at (server/insights/auto-profile.ts); there is no queue in the database. Adds whose ten-minute windows see different earlier arrivals can start two profiles closer together than 35 s, never more than five in a window, and a wine that needed no paid call still holds its place. The household claim (0087) stops two requests paying for one wine AT THE SAME TIME; it is given back after a call that could not be kept, so a later request (a tap) may pay again: that is one automatic attempt per wine, not one payment. The web does not ask by itself while the server says it writes the profile (`autoProfile`), so the two never both start one. Two phones adding the same new wine at the very same moment can both see two bottles and start none (the button stays).",
+          "Each add computes the same start times and the same ceiling of five from the person's bottles' created_at (server/insights/auto-profile.ts); there is no queue in the database. Adds whose ten-minute windows see different earlier arrivals can start two profiles closer together than 35 s, never more than five in a window, and a wine that needed no paid call still holds its place. The household claim (0087) stops two requests paying for one wine AT THE SAME TIME; it is given back after a call that could not be kept, so a later request (a tap) may pay again: that is one automatic attempt per wine, not one payment. The web does not ask by itself for a wine whose add's answer said the server writes its profile (`autoProfile`): a single add asks for neither the profile nor a value, and each wine of a Bulk Scan keeps that flag (`serverProfiles`) with the stored batch, also across a reload, an unknown flag counting as yes; so the two never both start one. Two phones adding the same new wine at the very same moment can both see two bottles and start none (the button stays).",
       },
       {
         id: "R-INS-1",
@@ -4417,7 +4425,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.120.0",
+  version: "1.124.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
