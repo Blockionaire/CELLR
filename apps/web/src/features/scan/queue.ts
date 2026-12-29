@@ -5,7 +5,7 @@ import {
   type RateLimitInfo,
   type ScanResult,
 } from "@cellr/domain";
-import { limitOf as limitOfError } from "@/lib/api";
+import { limitOf as limitOfError, storageFullOf } from "@/lib/api";
 
 /**
  * THE BATCH QUEUE: photos of different wines, each read on its own (one label per photo, one paid reading per
@@ -185,6 +185,11 @@ export interface QueueDeps {
    * limit is not failed: it waits (paused, its photo kept), and so does the rest of the batch.
    */
   limitOf?: (error: unknown) => RateLimitInfo | null;
+  /**
+   * True when an error says the household's photos are full. That photo fails with the reason, and the rest of the
+   * batch waits (paused, photos kept): no next photo would be kept either.
+   */
+  storageFull?: (error: unknown) => boolean;
   /** The clock (ms), for when the batch may go on. */
   now?: () => number;
 }
@@ -694,6 +699,8 @@ export class ScanQueue {
   private stopped = false;
   /** When a limit stopped the batch: the moment (ms) the person can go on, if the server said. */
   private until: number | null = null;
+  /** The household's photo storage stopped the batch (not kept across a reload, like `until`). */
+  private full = false;
   private disposed = false;
   private gate: Promise<unknown> | null = null;
   private readonly deps: Required<QueueDeps>;
@@ -706,6 +713,7 @@ export class ScanQueue {
       id: () => crypto.randomUUID(),
       key: () => crypto.randomUUID(),
       limitOf: limitOfError,
+      storageFull: storageFullOf,
       now: () => Date.now(),
       ...deps,
     };
@@ -732,6 +740,10 @@ export class ScanQueue {
   /** When a per-person limit stopped the batch and the server said when it ends: that moment (ms). Else null. */
   get resumeAt() {
     return this.stopped ? this.until : null;
+  }
+  /** The household's photos are full: the batch stopped for that, not for a limit. */
+  get storageFull() {
+    return this.stopped && this.full;
   }
 
   subscribe = (fn: () => void) => {
@@ -883,6 +895,14 @@ export class ScanQueue {
           this.stop(limit);
           return;
         }
+        if (this.deps.storageFull(error)) {
+          // Refused before anything was read or charged, and no next photo would be kept either: this one fails with
+          // the reason (its photo kept, to read again), and the rest waits until the person resumes.
+          this.patch(item.id, { status: "failed", error: this.deps.describe(error) });
+          this.full = true;
+          this.stop();
+          return;
+        }
         this.patch(item.id, { status: "failed", error: this.deps.describe(error) });
       })
       .finally(() => {
@@ -906,6 +926,7 @@ export class ScanQueue {
   resume(): number {
     this.stopped = false;
     this.until = null;
+    this.full = false;
     const paused = this.list.filter((i) => i.status === "paused").length;
     this.list = this.list.map((i) => (i.status === "paused" ? { ...i, status: "waiting" } : i));
     this.emit();
@@ -919,6 +940,7 @@ export class ScanQueue {
     if (!item || !canReadAgain(item)) return false;
     this.stopped = false;
     this.until = null;
+    this.full = false;
     // Photos were merged into it for the answer it had: with a new answer on its way they stand alone again.
     this.setFree(item.n);
     // The earlier answer stays until the new one replaces it (its stored photo is the thumbnail meanwhile).
@@ -1122,6 +1144,7 @@ export class ScanQueue {
     this.list = [];
     this.counter = 0;
     this.stopped = false;
+    this.full = false;
     this.emit();
     return true;
   }

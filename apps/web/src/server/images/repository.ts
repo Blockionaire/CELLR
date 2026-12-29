@@ -1,6 +1,7 @@
 import "server-only";
 import { type ImageSide } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
+import { readHouseholdPhotoUse } from "@/server/privileged/photo-storage";
 import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { recordImageMeasurements } from "@/server/privileged/server-calls";
 import type { Database } from "@/server/db/database.types";
@@ -9,10 +10,12 @@ import { allRows } from "@/server/db/paging";
 import type { ImageRepository, ImageRow } from "./types";
 
 export const BUCKET = "bottle-images";
-const COLUMNS = "id, side, original_path, web_path, texture_path, width, height, blur_color";
+const COLUMNS =
+  "id, household_id, side, original_path, web_path, texture_path, width, height, blur_color";
 
 export const toImage = (r: {
   id: string;
+  household_id: string;
   side: string;
   original_path: string;
   web_path: string | null;
@@ -22,6 +25,7 @@ export const toImage = (r: {
   blur_color: string | null;
 }): ImageRow => ({
   id: r.id,
+  householdId: r.household_id,
   side: r.side as ImageSide,
   photoPath: r.original_path,
   thumbPath: r.web_path,
@@ -112,6 +116,17 @@ export function createImageRepository(ctx: RequestContext): ImageRepository {
       return data.flatMap((r) =>
         [r.original_path, r.web_path, r.texture_path].filter((p) => p !== null),
       );
+    },
+
+    photoUse: (householdId, signal) => readHouseholdPhotoUse(householdId, signal),
+
+    async fileSize(path) {
+      const slash = path.lastIndexOf("/");
+      const name = path.slice(slash + 1);
+      const { data, error } = await files.list(path.slice(0, slash), { search: name, limit: 10 });
+      if (error || !data) return null;
+      const size: unknown = data.find((f) => f.name === name)?.metadata?.size;
+      return typeof size === "number" && Number.isFinite(size) && size >= 0 ? size : null;
     },
 
     async getImage(id) {

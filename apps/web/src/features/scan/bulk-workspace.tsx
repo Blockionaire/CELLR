@@ -124,6 +124,7 @@ export function BulkWorkspace({
   items,
   paused,
   resumeAt = null,
+  storageFull = false,
   notices,
   adding,
   actions,
@@ -140,6 +141,8 @@ export function BulkWorkspace({
   paused: boolean;
   /** When an hourly limit stopped the batch: the moment (ms) the person can go on, if known. */
   resumeAt?: number | null;
+  /** The household's photos are full: that stopped the batch, and no photo can be read until there is room. */
+  storageFull?: boolean;
   /** Lines above the list: the batch was restored, the phone is offline. */
   notices?: ReactNode;
   /** The id of the photo being added right now by "Add all reviewed" (its row shows it), or null. */
@@ -286,9 +289,11 @@ export function BulkWorkspace({
           className="flex flex-col gap-2 rounded-card bg-raised p-3 ring-1 ring-hairline"
         >
           <p className="text-small text-ink">
-            {resumeAt === null
-              ? t("series.paused", { count: unsent, share: shareWord(share) })
-              : t("series.pausedLimit", { count: unsent, time: resumeClock(resumeAt, locale) })}
+            {storageFull
+              ? t("series.pausedStorage", { count: unsent })
+              : resumeAt === null
+                ? t("series.paused", { count: unsent, share: shareWord(share) })
+                : t("series.pausedLimit", { count: unsent, time: resumeClock(resumeAt, locale) })}
           </p>
           <Button
             size="sm"
