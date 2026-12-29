@@ -47,6 +47,26 @@ describe("rate limiter", () => {
       });
     }
   });
+  it("a failed look at the time is logged with its code only, never the error's words", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failure = Object.assign(new Error("secret words from the database"), { code: "57014" });
+      const { r } = repo(false, async () => Promise.reject(failure));
+      await expect(createRateLimiter(r).enforce(LIMITS.scans)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+      const lines = error.mock.calls.map((c) => String(c[0]));
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({
+        event: "rate_limit_retry_unknown",
+        bucket: "scans",
+        error: { code: "57014" },
+      });
+      expect(lines[0]).not.toContain("secret");
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
 
 describe("a ticket: reserved first, given back when the call failed (B9, 0097)", () => {

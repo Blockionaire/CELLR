@@ -82,6 +82,7 @@ import type { FoundBy, SearchedWine } from "./found-by";
 import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
 import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
+import { noteOpenChecks } from "./wine-checks";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
 const PLACEMENT_ATTEMPTS = 3;
@@ -719,6 +720,7 @@ export function createCellarService(
      * less certain (a similar name, two candidates, a different colour or country) makes a private wine as before.
      */
     async createWine(input: CreateWine): Promise<WineSummary> {
+      noteOpenChecks("create", input);
       // R-27: a wine started from an external record keeps where its data came from (the household's own wine
       // only; the database refuses a catalogue wine and a source that may not be shown). Best effort: the wine is the
       // person's either way, and a failing or missing step never stops them adding it.
@@ -1319,6 +1321,8 @@ export function createCellarService(
           "FORBIDDEN",
           "That wine comes from the shared catalogue, so it can't be edited.",
         );
+      if (changesFields)
+        noteOpenChecks("edit", { ...updated, appellation: fields.appellation, grapes });
       if (add?.ids.length || remove?.ids.length)
         await repo.changeWineGrapes(wineId, add?.ids ?? [], remove?.ids ?? []);
       return updated;

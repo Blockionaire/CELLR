@@ -715,6 +715,17 @@ describe("a caller's deadline (the sommelier's, per request)", () => {
     },
   );
 
+  it("a deadline that has passed: nothing is sent, nothing is paid, and the call ends timeout (never a throw)", async () => {
+    for (const left of [-5, 0, 0.5, MIN_ATTEMPT_MS - 1]) {
+      const { fetcher, calls } = fakeFetch(reply({ producer: "Bollinger" }));
+      const result = await createOpenAiProvider(env, fetcher).generateObject(
+        request({ timeoutMs: 30_000, timeLeftMs: () => left }),
+      );
+      expect(result).toMatchObject({ ok: false, kind: "timeout", usage: { notSent: true } });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
   it("the first request is still sent with exactly the least time left", async () => {
     const { waits, timeLeftMs } = clocked(MIN_ATTEMPT_MS);
     const { fetcher } = fakeFetch(reply({ producer: "Bollinger" }));

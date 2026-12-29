@@ -11,8 +11,8 @@ export const maxDuration = 60;
  * POST multipart { photo, labelText? } → Koopcheck, step 1: what wine the bottle in the shop is, to confirm or
  * correct. The photo is checked and read in memory and never kept; the answer may be "type it in".
  */
-export const POST = authed(async ({ request, ctx, receivedAt }) => {
-  const timeLeftMs = labelTimeLeft(receivedAt);
+export const POST = authed(async ({ request, ctx, startedAt }) => {
+  const timeLeftMs = labelTimeLeft(startedAt);
   const form = await readForm(request);
   const photo = form.get("photo");
   if (!(photo instanceof File)) throw new DomainError("VALIDATION");

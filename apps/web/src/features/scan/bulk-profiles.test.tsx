@@ -24,7 +24,8 @@ const entry = (
 });
 
 function view(entries: EnrichmentEntry[], over: Partial<EnrichmentView> = {}): EnrichmentView {
-  const count = (...s: EnrichState[]) => entries.filter((e) => s.includes(e.state)).length;
+  const count = (...s: EnrichState[]) =>
+    entries.filter((e) => s.includes(e.state) && !e.server).length;
   return {
     entries,
     phase: null,
@@ -32,6 +33,7 @@ function view(entries: EnrichmentEntry[], over: Partial<EnrichmentView> = {}): E
     total: entries.length,
     available: count("available"),
     missing: count("pending", "skipped"),
+    serverWriting: entries.filter((e) => e.server).length,
     failed: count("failed"),
     elsewhere: false,
     ...over,
@@ -51,6 +53,28 @@ const has = (html: string, testid: string) => html.includes(`data-testid="${test
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 describe("the profiles of a finished batch", () => {
+  it("wines the server is writing: said so, per row and once in all, and not in 'Write N'", () => {
+    const html = draw(
+      view([
+        entry(1, "pending"),
+        { ...entry(2, "pending"), server: true },
+        { ...entry(3, "pending"), server: true },
+      ]),
+    );
+    expect(html).toContain(
+      "2 profiles are being written. This may take a few minutes; any that do not appear can be asked for here.",
+    );
+    expect(count(html, "May take a few minutes")).toBe(2);
+    expect(html).toContain("Write 1 profile");
+    // only the server's: nothing to write, nothing to put off
+    const only = draw(view([{ ...entry(2, "pending"), server: true }]), "nl");
+    expect(only).toContain(
+      "1 profiel wordt geschreven. Dat kan een paar minuten duren; verschijnt het niet, dan kun je het hier aanvragen.",
+    );
+    for (const id of ["write", "not-now", "ask"])
+      expect(has(only, `bulk-profiles-${id}`), id).toBe(false);
+  });
+
   it("draws nothing before the batch added a wine", () => {
     expect(draw(view([]))).toBe("");
   });

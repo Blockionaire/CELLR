@@ -57,7 +57,7 @@ export function BulkProfilesView({
 }) {
   const t = useTranslations("bulkProfiles");
   if (view.total === 0) return null;
-  const pending = view.entries.filter((e) => e.state === "pending").length;
+  const pending = view.entries.filter((e) => e.state === "pending" && !e.server).length;
   const idle = view.phase === null && !view.elsewhere;
   const off = view.halt === "ai-off";
   // Stopped because the person has not allowed the AI: asked below; allowing it goes on with what waits.
@@ -119,6 +119,12 @@ export function BulkProfilesView({
         />
       )}
 
+      {view.serverWriting > 0 && (
+        <p className="text-small text-ink-2 text-pretty" data-testid="bulk-profiles-server">
+          {t("serverWriting", { count: view.serverWriting })}
+        </p>
+      )}
+
       {canWrite && (
         <p className="text-small text-ink-2 text-pretty" data-testid="bulk-profiles-ask">
           {t("ask", { count: view.missing })}
@@ -163,7 +169,11 @@ function Row({ entry }: { entry: EnrichmentEntry }) {
     entry.reason === "ai-off" || entry.reason === "consent" || entry.reason === null
       ? "error"
       : entry.reason;
-  const label = entry.state === "failed" ? t(`state.failed.${reason}`) : t(`state.${entry.state}`);
+  const label = entry.server
+    ? t("state.server")
+    : entry.state === "failed"
+      ? t(`state.failed.${reason}`)
+      : t(`state.${entry.state}`);
   return (
     <li data-testid="bulk-profile-row" data-state={entry.state}>
       {/* The whole row leads to the wine's page, where a profile can always be asked for. */}
@@ -180,7 +190,7 @@ function Row({ entry }: { entry: EnrichmentEntry }) {
           className={cn(
             "shrink-0 text-small tnum",
             entry.state === "available" ? "text-ink" : "text-ink-2",
-            entry.state === "working" && "motion-safe:animate-pulse",
+            (entry.state === "working" || entry.server) && "motion-safe:animate-pulse",
           )}
         >
           {label}

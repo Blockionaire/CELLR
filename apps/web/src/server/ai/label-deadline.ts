@@ -22,13 +22,10 @@ export const LABEL_SETTLE_MS = 5_000;
 export const MIN_LABEL_MS = MIN_ATTEMPT_MS;
 
 /**
- * The milliseconds the model may still take, for a request received at `receivedAt` (`authed`'s, on the clock of
- * `performance.now()`; absent: now). `tick` is for tests only.
+ * The milliseconds the model may still take, for a request that came in at `startedAt` (`authed`'s, taken before the sign-in;
+ * absent: now). `tick` is for tests only.
  */
-export function labelTimeLeft(
-  receivedAt?: number,
-  tick: () => number = () => performance.now(),
-): () => number {
-  const until = (receivedAt ?? tick()) + LABEL_ROUTE_MS - LABEL_SETTLE_MS;
+export function labelTimeLeft(startedAt?: number, tick: () => number = Date.now): () => number {
+  const until = (startedAt ?? tick()) + LABEL_ROUTE_MS - LABEL_SETTLE_MS;
   return () => until - tick();
 }

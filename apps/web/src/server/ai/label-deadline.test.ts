@@ -32,8 +32,8 @@ describe("the time of one label photo", () => {
       const source = fs.readFileSync(path.join(api, file), "utf8");
       const seconds = Number(/^export const maxDuration = (\d+);\r?$/m.exec(source)?.[1]);
       expect(seconds * 1_000).toBe(LABEL_ROUTE_MS);
-      expect(source).toContain("authed(async ({ request, ctx, receivedAt }) => {");
-      expect(source).toContain("const timeLeftMs = labelTimeLeft(receivedAt);");
+      expect(source).toContain("authed(async ({ request, ctx, startedAt }) => {");
+      expect(source).toContain("const timeLeftMs = labelTimeLeft(startedAt);");
       expect(source).toMatch(/^ +timeLeftMs,\r?$/m);
     },
   );

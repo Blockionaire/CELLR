@@ -15,6 +15,7 @@ import type { LocalPhoto } from "../api/scan";
 import { deferred, fakeFiles, fakeWipeParts } from "../test/fakes";
 import { wipeCleaners } from "../wipe";
 import {
+  ADDING_AT_MOST_MS,
   bottlesNowOf,
   canFillIn,
   canReadAgain,
@@ -1367,11 +1368,51 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
       }) as unknown as ScanResult;
     await ctx.shoot(2);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
-    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: "FR", region: null });
+    const nothing = { type: null, countryCode: null, region: null, grapes: null };
+    expect(workedOutOf(ctx.item(1))).toEqual({ ...nothing, countryCode: "FR" });
     // printed on the label: nothing to say
-    expect(workedOutOf(ctx.item(2))).toEqual({ countryCode: null, region: null });
+    expect(workedOutOf(ctx.item(2))).toEqual(nothing);
     ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "LU" });
-    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: null, region: null });
+    expect(workedOutOf(ctx.item(1))).toEqual(nothing);
+  });
+
+  it("names a kind and a grape that were worked out from the label's name", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({
+        ...unknownWine(),
+        facts: facts({ producer: "Trimbach", name: "Riesling", type: null, grapes: [] }),
+      }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(workedOutOf(ctx.item(1))).toMatchObject({ type: "white", grapes: "Riesling" });
+  });
+
+  it("never adds a grape as the producer by itself, nor a wine with something to look at", async () => {
+    const ctx = setup();
+    const alsace = { region: "Alsace", appellation: "Alsace", countryCode: "FR", grapes: [] };
+    const labels = [
+      // a label with one big word: read as the producer and as the name
+      { ...alsace, producer: "Gewurztraminer", name: "Gewurztraminer", type: null },
+      // a producer that is a place, and a white under a red's name: it may be right, and is looked at first
+      { producer: "Margaux", name: "Réserve", type: "red" },
+      { ...alsace, producer: "Trimbach", name: "Réserve", type: "white", countryCode: "IT" },
+      { ...alsace, producer: "Trimbach", name: "Réserve", type: "white" },
+    ];
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ({ ...unknownWine(), facts: facts(labels[n++] as never) }) as unknown as ScanResult;
+    await ctx.shoot(4);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({ wine: null, missing: "producer" });
+    expect(ctx.item(1).fields).toMatchObject({ producer: "", grapes: "Gewurztraminer" });
+    expect([1, 2, 3, 4].map((i) => stateOf(ctx.batch(), ctx.item(i)))).toEqual([
+      "check",
+      "check",
+      "check",
+      "found",
+    ]);
+    // the person may say that it is right
+    ctx.flow.confirm(key(2));
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
   });
 
   it("a spot taken meanwhile (409) adds nothing; the same key goes to the next proposal", async () => {
@@ -2246,6 +2287,16 @@ describe("a place somebody deleted, or made smaller, while the batch was on the 
     await ctx.flow.save([rack()]);
     expect(states(ctx)).toEqual(["unsure"]);
     const world = cellar(ctx);
+    // the server may still be busy with that try: it is not let go yet, however often it is tried
+    for (const ms of [0, ADDING_AT_MOST_MS - 1]) {
+      ctx.tick(ms);
+      await ctx.flow.save([rack()]);
+      expect(states(ctx)).toEqual(["unsure"]);
+      expect(placeChangeable(ctx.item(1))).toBe(false);
+      await ctx.flow.drop(key(1));
+      expect(ctx.item(1).dropped).toBe(false);
+    }
+    ctx.tick(1);
     await ctx.flow.save([rack()]);
     expect(states(ctx)).toEqual(["notSaved"]);
     expect(ctx.item(1)).toMatchObject({ mayHaveSaved: false, sent: null });
@@ -2255,6 +2306,92 @@ describe("a place somebody deleted, or made smaller, while the batch was on the 
     expect(new Set(sentKeys(ctx))).toEqual(new Set([key(1)]));
     expect(states(ctx)).toEqual(["saved"]);
     expect(world.bottles).toHaveLength(1);
+  });
+
+  it("perhaps added, and still on its way when its key is asked: the photo stays, and shows what it added", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), SMALL);
+    const world = cellar(ctx, rack());
+    const { bottles } = ctx.handlers;
+    let arrive: () => Promise<unknown> = async () => undefined;
+    ctx.handlers.bottles = async (body) => {
+      arrive = () => bottles(body);
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    ctx.handlers.bottles = bottles;
+    const { units } = world;
+    world.delete(RACK);
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["unsure"]);
+    // that first try had seen the place, and is done only now
+    world.units = units;
+    await arrive();
+    world.delete(RACK);
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(ctx.item(1).saved!.bottleIds).toEqual(world.bottles);
+    expect(world.bottles).toHaveLength(1);
+  });
+
+  it("a place deleted while another was filled: what was planned there waits until its new place was seen", async () => {
+    const FULL = [
+      { row: 1, col: 2 },
+      { row: 1, col: 3 },
+      { row: 2, col: 1 },
+      { row: 2, col: 2 },
+      { row: 2, col: 3 },
+    ];
+    const RACK_C = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const ctx = setup();
+    await ctx.shoot(3);
+    const old = [rack(FULL), other(), rack([], RACK_C, "Third rack")];
+    const world = cellar(ctx, ...old);
+    const places = () =>
+      planned(ctx, old).map((p) => (p.kind === "placed" ? p.locationId : p.kind));
+    expect(places()).toEqual([RACK, RACK_B, RACK_B]);
+    world.before.set(1, () => world.delete(RACK_B));
+    await ctx.flow.save(old, 1);
+    // no refusal at all: the places read after the first add no longer had it
+    expect(ctx.adds().map((a) => a.locationId)).toEqual([RACK]);
+    expect(states(ctx)).toEqual(["saved", "found", "found"]);
+    // the screen has read them again, and shows the third rack: now they go there
+    await ctx.flow.save(world.units, 2);
+    expect(ctx.adds().map((a) => a.locationId)).toEqual([RACK, RACK_C, RACK_C]);
+    expect(states(ctx)).toEqual(["saved", "saved", "saved"]);
+    expect(world.bottles).toHaveLength(3);
+  });
+
+  it("made smaller and back to its old size: the spot is there again once the places are read again", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), LOW);
+    const world = cellar(ctx, rack());
+    world.shrink(RACK, 1);
+    await ctx.flow.save([rack()], 1);
+    await ctx.flow.save([rack()], 1);
+    expect(sentKeys(ctx)).toEqual([key(1)]);
+    world.shrink(RACK, 2);
+    await ctx.flow.save([rack()], 2);
+    expect(ctx.adds().at(-1)).toMatchObject({ locationId: RACK, slot: { row: 2, col: 1 } });
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(world.bottles).toHaveLength(1);
+  });
+
+  it("an added bottle that is given a place or spot that is gone: neither is offered again", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    await ctx.flow.save();
+    const bottle = ctx.item(1).saved!.bottleIds[0]!;
+    const refuse = (error: ApiError) => (ctx.handlers.move = async () => Promise.reject(error));
+    refuse(new ApiError("VALIDATION", "That spot doesn't exist in this place.", false, null, 422));
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK, row: 2, col: 1 }, 7);
+    refuse(new ApiError("NOT_FOUND", "We couldn't find that place.", false, null, 404));
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK_B, row: 1, col: 1 }, 7);
+    expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "failed" });
+    const left = placesLeft([rack(), other()], ctx.batch().lost, 7);
+    expect(left).toMatchObject([{ id: RACK, lost: [{ row: 2, col: 1 }] }]);
   });
 
   it("perhaps added, and it was: the same refusal, and the photo shows what its key added, never a second bottle", async () => {

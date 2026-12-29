@@ -7,6 +7,7 @@ import {
   matchLabelSafely,
   recognizeLabelText,
   normalizeExtraction,
+  notAMaker,
   quadFromNumbers,
   confirmedFacts,
   recallScan,
@@ -465,7 +466,9 @@ export function createScanService(deps: ScanDeps) {
         const facts = normalizeExtraction(result.value, now());
         if (!facts) return unread("not-a-label");
         const { outcome, matches, resolution } = await matchReading(householdId, facts);
-        if (deps.noteRead && facts.producer && facts.name)
+        // a grape or a kind of wine read as the producer teaches the catalogue nothing: no wine is made by "Riesling"
+        const maker = notAMaker(facts.producer);
+        if (deps.noteRead && facts.producer && facts.name && (maker === null || maker === "place"))
           await deps
             .noteRead({
               imageId: image.id,

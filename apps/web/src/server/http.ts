@@ -8,6 +8,7 @@ import {
   DomainError,
   ERROR_HTTP_STATUS,
   forOlderClient,
+  FUTURE_VINTAGE,
   isDomainError,
   utf8Bytes,
   type ApiErrorBody,
@@ -146,7 +147,11 @@ export async function readJson<T>(
   }
 
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) throw new DomainError("VALIDATION");
+  if (!parsed.success) {
+    // said by name: an older app, and a photo of a batch, can then point to the year
+    const future = parsed.error.issues.some((issue) => issue.message === FUTURE_VINTAGE);
+    throw future ? new DomainError("VALIDATION", FUTURE_VINTAGE) : new DomainError("VALIDATION");
+  }
   return parsed.data;
 }
 
@@ -264,22 +269,22 @@ export function uuidParam(value: string): string {
  * reload or update, since such a client shows the server's own words for a code it does not know and has no card to
  * agree with. The refusal itself stands: nothing is sent to the AI either way.
  *
- * `receivedAt` is when the request came in, before the sign-in and these checks, on the clock of `performance.now()`: a
- * route with a deadline (its `maxDuration`) counts from there.
- *
  * What the client says it was put together for is checked next (`clientPreconditions`), after the session is verified
  * and before the route runs.
+ *
+ * `startedAt`: when the route was entered, before the origin check and the session lookup. A route with a deadline of
+ * its own (`maxDuration`) counts from this.
  */
 export function authed<P = Record<string, never>>(
   handler: (args: {
     request: Request;
     params: P;
     ctx: RequestContext;
-    receivedAt: number;
+    startedAt: number;
   }) => Promise<unknown>,
 ): (request: Request, context: RouteContext<P>) => Promise<Response> {
   return async (request, context) => {
-    const receivedAt = performance.now();
+    const startedAt = Date.now();
     try {
       const viaToken = bearerToken(request) !== null;
       if (!viaToken) checkOrigin(request);
@@ -288,7 +293,7 @@ export function authed<P = Record<string, never>>(
       // bearer by cookies; this keeps the exemption honest should that ever change.
       if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
       await clientPreconditions(request, ctx);
-      const result = await handler({ request, params: await context.params, ctx, receivedAt });
+      const result = await handler({ request, params: await context.params, ctx, startedAt });
       return await sent(
         toResponse(
           knowsConsent(request) || result instanceof Response ? result : forOlderClient(result),

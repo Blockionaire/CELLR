@@ -8,6 +8,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { ApiError, type ApiClient, type RequestOptions } from "./client";
+import { noteServerProfile } from "./server-profiles";
 
 /**
  * The writes this proof makes, through the same /api/v1 routes the web app uses, with the bearer token. Never a
@@ -40,18 +41,21 @@ export const addBottle = (
   bottle: NewBottle,
   options?: RequestOptions,
 ): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>(
-    "/bottles",
-    {
-      wineId: bottle.wineId,
-      year: bottle.year,
-      quantity: 1,
-      locationId: null,
-      ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
-      idempotencyKey: bottle.idempotencyKey,
-    },
-    options,
-  );
+  api
+    .post<AddBottlesResult>(
+      "/bottles",
+      {
+        wineId: bottle.wineId,
+        year: bottle.year,
+        quantity: 1,
+        locationId: null,
+        ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
+        idempotencyKey: bottle.idempotencyKey,
+      },
+      options,
+    )
+    // the server may write the profile itself: the wine's page reads it again for a while (server-profiles.ts)
+    .then(noteServerProfile);
 
 /** An add by hand (features/add/manual.ts): everything `POST /bottles` takes that the app offers. */
 export interface NewBottles {
@@ -98,22 +102,25 @@ export const addBottles = (
   input: NewBottles,
   options?: RequestOptions,
 ): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>(
-    "/bottles",
-    {
-      wineId: input.wineId,
-      year: input.year,
-      quantity: input.quantity,
-      locationId: input.locationId,
-      ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
-      priceCents: input.priceCents,
-      purchasedAt: input.purchasedAt,
-      ...(input.imageId ? { imageId: input.imageId } : {}),
-      ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
-      idempotencyKey: input.idempotencyKey,
-    },
-    options,
-  );
+  api
+    .post<AddBottlesResult>(
+      "/bottles",
+      {
+        wineId: input.wineId,
+        year: input.year,
+        quantity: input.quantity,
+        locationId: input.locationId,
+        ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
+        priceCents: input.priceCents,
+        purchasedAt: input.purchasedAt,
+        ...(input.imageId ? { imageId: input.imageId } : {}),
+        ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
+        idempotencyKey: input.idempotencyKey,
+      },
+      options,
+    )
+    // the server may write the profile itself: the wine's page reads it again for a while (server-profiles.ts)
+    .then(noteServerProfile);
 
 /** `GET /api/v1/racks`: every place of the household with what sits in each spot. */
 export const fetchRacks = (api: ApiClient, signal?: AbortSignal): Promise<RackView> =>

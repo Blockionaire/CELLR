@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { DomainError, ERROR_MESSAGES } from "@cellr/domain";
+import {
+  BottleYearSchema,
+  DomainError,
+  ERROR_MESSAGES,
+  FUTURE_VINTAGE,
+  latestVintage,
+} from "@cellr/domain";
 
 // Stands in for resolveSession: a well-formed bearer is resolved by the token, anything else by the cookie session
 // (x-test-via forces the answer, to test what authed does if that ever stops being true).
@@ -234,6 +240,16 @@ describe("readJson", () => {
       code: "VALIDATION",
     });
   });
+  it("says of a vintage that is still to come that it is the year", async () => {
+    const bottle = z.object({ year: BottleYearSchema });
+    await expect(readJson(post({ year: latestVintage() + 1 }), bottle)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: FUTURE_VINTAGE,
+    });
+    await expect(readJson(post({ year: 1700 }), bottle)).rejects.toMatchObject({
+      message: ERROR_MESSAGES.VALIDATION,
+    });
+  });
   it("rejects oversized bodies, declared or actual", async () => {
     await expect(
       readJson(post({}, { "content-length": String(MAX_BODY_BYTES + 1) }), schema),
@@ -396,19 +412,19 @@ describe("route wrappers", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toBe("nope");
   });
-  it("authed: receivedAt is when the request came in, before the sign-in and the household check", async () => {
+  it("authed: startedAt is when the request came in, before the sign-in and the household check", async () => {
     let t = 1_000;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => t);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => t);
     activeHousehold.mockImplementationOnce(async () => {
       t += 3_000; // a slow database
       return { id: ACTIVE, currency: "EUR" };
     });
     try {
-      const res = await authed(async ({ receivedAt }) => ({ receivedAt, now: t }))(
+      const res = await authed(async ({ startedAt }) => ({ startedAt, now: t }))(
         post({}, { "x-cellr-household": ACTIVE }),
         { params: Promise.resolve({}) },
       );
-      expect(await res.json()).toEqual({ receivedAt: 1_000, now: 4_000 });
+      expect(await res.json()).toEqual({ startedAt: 1_000, now: 4_000 });
     } finally {
       clock.mockRestore();
     }

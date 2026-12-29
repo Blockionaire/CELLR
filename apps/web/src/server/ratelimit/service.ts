@@ -77,6 +77,7 @@ export function createRateLimiter(repo: RateLimitRepository) {
     try {
       return await repo.retryAfter(bucket, limit, windowSeconds);
     } catch (error) {
+      // the error's code and name only, never its message
       logError("rate_limit_retry_unknown", error, { bucket });
       return null;
     }
