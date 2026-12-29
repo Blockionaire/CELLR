@@ -3096,8 +3096,9 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-community",
     "data-write",
-    "review moderation (admin, service role)",
+    "review moderation (admin, service role); how many published reviews of the household hang on a wine about to be merged (a member's question, only the number)",
     web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
+    web("server/privileged/server-calls.ts", '.from("community_reviews")'),
   ),
   edge(
     "data-community",
