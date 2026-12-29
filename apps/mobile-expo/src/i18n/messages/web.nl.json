@@ -79,6 +79,7 @@
       "summary": "{count, plural, =0 {Er valt niets op.} one {# ding om naar te kijken.} other {# dingen om naar te kijken.}}",
       "labelRead": "Etiket gelezen",
       "labelHard": "Een deel van het etiket was slecht te lezen",
+      "labelSeen": "Ik heb het bekeken",
       "labelUnread": "Het etiket is niet gelezen: je vult het zelf in",
       "makerOk": "Producent en naam ingevuld",
       "makerMissing": "Wie heeft de wijn gemaakt?",

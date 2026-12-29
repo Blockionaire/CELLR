@@ -8,6 +8,7 @@ import {
   DomainError,
   ERROR_HTTP_STATUS,
   forOlderClient,
+  FUTURE_VINTAGE,
   isDomainError,
   utf8Bytes,
   type ApiErrorBody,
@@ -146,7 +147,11 @@ export async function readJson<T>(
   }
 
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) throw new DomainError("VALIDATION");
+  if (!parsed.success) {
+    // said by name: an older app, and a photo of a batch, can then point to the year
+    const future = parsed.error.issues.some((issue) => issue.message === FUTURE_VINTAGE);
+    throw future ? new DomainError("VALIDATION", FUTURE_VINTAGE) : new DomainError("VALIDATION");
+  }
   return parsed.data;
 }
 

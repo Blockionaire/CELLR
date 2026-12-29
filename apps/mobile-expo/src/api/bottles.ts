@@ -1,12 +1,13 @@
-import type {
-  AddBottlesResult,
-  BottleActionResult,
-  CreateWine,
-  RackUnit,
-  RackView,
-  WineSummary,
+import {
+  knownMessage,
+  type AddBottlesResult,
+  type BottleActionResult,
+  type CreateWine,
+  type RackUnit,
+  type RackView,
+  type WineSummary,
 } from "@cellr/domain";
-import type { ApiClient, RequestOptions } from "./client";
+import { ApiError, type ApiClient, type RequestOptions } from "./client";
 
 /**
  * The writes this proof makes, through the same /api/v1 routes the web app uses, with the bearer token. Never a
@@ -73,6 +74,19 @@ export interface NewBottles {
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
+
+/**
+ * Whether `addBottles` was refused for where the bottles were to go, as someone else changed it meanwhile: the spot was
+ * taken (409), the place was deleted (404), or it has fewer shelves now (422). This try added nothing, and another place
+ * may be chosen for the same key: an earlier try that did go through is then still answered from that key. Not the 409
+ * that says these bottles were added before and have left the cellar since: no other place changes that.
+ */
+export const placeRefused = (error: unknown): boolean => {
+  if (!(error instanceof ApiError)) return false;
+  const why = knownMessage(error.serverMessage);
+  if (error.code === "CONFLICT") return why !== "addedAndGone";
+  return why === "placeMissing" || why === "spotMissing";
+};
 
 /**
  * `POST /api/v1/bottles` for an add by hand, or a scan's add with its details (scan/flow.ts, scan/batch.ts):

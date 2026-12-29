@@ -206,19 +206,30 @@ export function suggestWine(facts: LabelFacts): {
   grapes: readonly string[];
   /** What was worked out from the names on the label rather than read: to show as such. */
   derived: readonly ("countryCode" | "region" | "grapes")[];
-  /** What the label seemed to give as the producer, and why it is asked for instead. */
+  /**
+   * Why the producer is empty, when a name on the label could have stood there: what was read as the producer, or the
+   * only name on a label without one, and what that is instead.
+   */
   producerDoubt: { value: string; what: NotAMaker } | null;
 } {
   const what = notAMaker(facts.producer);
+  const named = notAMaker(facts.name);
   const producerDoubt =
-    facts.producer && what && what !== "place" ? { value: facts.producer, what } : null;
-  const standIn = notAMaker(facts.name) ? "" : (facts.name ?? "");
-  const producer = producerDoubt ? "" : (facts.producer ?? standIn);
+    facts.producer && what && what !== "place"
+      ? { value: facts.producer, what }
+      : !facts.producer && facts.name && named
+        ? { value: facts.name, what: named }
+        : null;
+  const producer = producerDoubt ? "" : (facts.producer ?? facts.name ?? "");
   const name =
     facts.name ?? producerDoubt?.value ?? facts.appellation ?? facts.region ?? facts.producer ?? "";
-  const named = facts.grapes.length > 0 ? [] : grapesNamed(facts.name);
+  const inName = facts.grapes.length > 0 ? [] : grapesNamed(facts.name);
   const grapes =
-    facts.grapes.length > 0 ? facts.grapes : named.length > 0 ? named : grapesNamed(facts.producer);
+    facts.grapes.length > 0
+      ? facts.grapes
+      : inName.length > 0
+        ? inName
+        : grapesNamed(facts.producer);
   // The region the appellation lies in, where that is known; else the appellation stands in for it, as before.
   const region = facts.region ? null : derivePlace(facts).region;
   return {

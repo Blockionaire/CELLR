@@ -105,7 +105,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
 
     const nextYear = nonVintage ? null : Number(year.trim());
+    // the year it has is not judged again: a bottle stored with one that is still to come can have its note changed
     const yearOk =
+      nextYear === detail.year ||
       nextYear === null ||
       (/^\d{4}$/.test(year.trim()) && BottleYearSchema.safeParse(nextYear).success);
     if (!yearOk) return setError(t("yearError"));

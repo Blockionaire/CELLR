@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, View, type HostInstance } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useStage } from "../../ui/bottle";
+import { useLargeText } from "../../ui/large-text";
 import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
@@ -90,6 +91,7 @@ function UnplacedBottle({
   onTap: (bottle: PlacedBottle) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const reduced = useReducedMotion();
   const stage = useStage(bottle.type);
   const source = useRef<HostInstance>(null);
@@ -113,6 +115,7 @@ function UnplacedBottle({
           onPress={() => onTap(bottle)}
           style={({ pressed }) => [
             styles.bottle,
+            large ? styles.wide : null,
             pressed ? (reduced ? PRESSED_STILL : PRESSED) : null,
             lifted ? styles.gone : null,
           ]}
@@ -120,7 +123,7 @@ function UnplacedBottle({
           <View style={[styles.slot, { backgroundColor: stage }]}>
             <FlatBottle height={26} type={bottle.type} />
           </View>
-          <Text numberOfLines={2} style={styles.name} variant="caption">
+          <Text numberOfLines={large ? 0 : 2} style={styles.name} variant="caption">
             {wineLine(bottle)}
           </Text>
         </Pressable>
@@ -147,6 +150,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.hairline,
     backgroundColor: colors.surface,
   },
+  wide: { maxWidth: 320 },
   gone: { opacity: 0.35 },
   slot: {
     width: 34,

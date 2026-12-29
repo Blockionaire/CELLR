@@ -1,6 +1,7 @@
 import {
   AddBottlesSchema,
   ScanSessionSummarySchema,
+  type AddBottles,
   type AddBottlesResult,
   type RackUnit,
   type ScanResult,
@@ -21,6 +22,7 @@ import {
   createBatchFlow,
   createBatchStore,
   placeChangeable,
+  placeGone,
   planItemsOf,
   nearOf,
   quickLookOf,
@@ -36,6 +38,7 @@ import {
   type Batch,
 } from "./batch";
 import { BATCH_LIMIT } from "./batch-item";
+import { placesLeft, planPlaces } from "./batch-places";
 import { dotOf } from "../features/add/tray";
 import { createFinder } from "../features/add/viewfinder-model";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
@@ -47,6 +50,7 @@ const SESSION_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const IMAGE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const HOME = "household-a";
 const RACK = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 /** Lets every step on its way run to its end (a batch reads its photos one after another). */
 const flush = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -179,6 +183,8 @@ function fakeApi() {
     bottles: async (body: unknown): Promise<unknown> => added(body as never),
     complete: async (_body: unknown): Promise<unknown> => ({ status: "completed" }),
     move: async (_id: string, _body: unknown): Promise<unknown> => ({ ok: true }),
+    /** Which keys added something (`POST /bottles/lookup`). */
+    lookup: async (_keys: string[]): Promise<unknown> => ({ adds: [] }),
     /** The places read again after an add (`GET /racks`): not answered unless a test says what they are. */
     racks: async (): Promise<unknown> => {
       throw new ApiError("NETWORK", "no answer", true);
@@ -196,6 +202,8 @@ function fakeApi() {
     if (method === "POST" && path.endsWith("/complete")) return handlers.complete(body);
     if (method === "POST" && path === "/wines") return handlers.wine(body);
     if (method === "POST" && path === "/bottles") return handlers.bottles(body);
+    if (method === "POST" && path === "/bottles/lookup")
+      return handlers.lookup((body as { keys: string[] }).keys);
     if (method === "GET" && path === "/racks") return handlers.racks();
     if (method === "PATCH" && path.startsWith("/bottles/"))
       return handlers.move(decodeURIComponent(path.split("/")[2]!), body);
@@ -1236,7 +1244,6 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
         { wine: { ...WINE, id: "22222222-2222-4222-8222-222222222222" }, score: 0.55 },
       ],
     }) as unknown as ScanResult;
-  const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
   it("the cause: photos without a chosen wine are not added, and keep getting a place of their own after the first add", async () => {
     const ctx = setup();
@@ -2089,6 +2096,233 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(2), key(1)]);
     expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
     expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new"]);
+  });
+});
+
+describe("a place somebody deleted, or made smaller, while the batch was on the phone", () => {
+  /**
+   * The server's places and adds, in the order the real one checks them (server/cellar/service.ts, `addBottles`): a key
+   * that asked for something else is answered with what it added; then the place, then the spot in it; then the same
+   * request again; then whether the spot is free.
+   */
+  function cellar(ctx: ReturnType<typeof setup>, ...units: RackUnit[]) {
+    const known = new Map<string, { asked: string; answer: AddBottlesResult }>();
+    const world = {
+      units,
+      known,
+      /** Every bottle in the cellar. */
+      bottles: [] as string[],
+      /** Runs right before the add with this number (from 1) arrives. */
+      before: new Map<number, () => void>(),
+      unread: false,
+      delete: (id: string) => (world.units = world.units.filter((u) => u.id !== id)),
+      shrink: (id: string, rows: number) =>
+        (world.units = world.units.map((u) => (u.id === id ? { ...u, rows } : u))),
+    };
+    let n = 0;
+    ctx.handlers.racks = async () => {
+      if (world.unread) throw new ApiError("NETWORK", "no answer", true);
+      return { units: world.units, unplaced: [] };
+    };
+    ctx.handlers.lookup = async (keys) => ({
+      adds: keys.flatMap((k) => (known.has(k) ? [{ key: k, result: known.get(k)!.answer }] : [])),
+    });
+    ctx.handlers.bottles = async (raw) => {
+      world.before.get((n += 1))?.();
+      const { idempotencyKey, ...body } = raw as AddBottles;
+      const asked = JSON.stringify(body);
+      const prior = known.get(idempotencyKey!);
+      if (prior && prior.asked !== asked) return { ...prior.answer, replayedDifferent: true };
+      const unit = world.units.find((u) => u.id === body.locationId);
+      if (body.locationId && !unit)
+        throw new ApiError("NOT_FOUND", "We couldn't find that place.", false, null, 404);
+      if (unit && body.slot && (body.slot.row > unit.rows || body.slot.col > unit.cols))
+        throw new ApiError(
+          "VALIDATION",
+          "That spot doesn't exist in this place.",
+          false,
+          null,
+          422,
+        );
+      if (prior) return { ...prior.answer, replayed: true };
+      const answer = {
+        ...added(body as never),
+        bottleIds: Array.from({ length: body.quantity }, (_, i) => `${idempotencyKey}-${i}`),
+      };
+      world.bottles.push(...answer.bottleIds);
+      known.set(idempotencyKey!, { asked, answer });
+      return answer;
+    };
+    return world;
+  }
+  const SMALL = { kind: "unit", locationId: RACK, label: "Small rack" } as const;
+  const LOW = { kind: "spot", locationId: RACK, label: "Small rack", row: 2, col: 1 } as const;
+  const other = () => rack([], RACK_B, "Other rack");
+  const states = (ctx: ReturnType<typeof setup>) =>
+    ctx.batch().items.map((i) => stateOf(ctx.batch(), i));
+  /** What the screen shows of each photo's place, over the places it read. */
+  const planned = (ctx: ReturnType<typeof setup>, units: RackUnit[]) => {
+    const left = placesLeft(units, ctx.batch().lost);
+    const plan = planPlaces(planItemsOf(ctx.batch(), left), left);
+    return ctx.batch().items.map((i) => plan.get(i.key)!);
+  };
+  const sentKeys = (ctx: ReturnType<typeof setup>) => ctx.adds().map((a) => a.idempotencyKey);
+
+  it.each([
+    ["the places can be read again", false],
+    ["the places cannot be read again", true],
+  ])(
+    "deleted halfway: one add finds out, nothing more is sent there, and every photo stays (%s)",
+    async (_, unread) => {
+      const ctx = setup();
+      await ctx.shoot(4);
+      for (const n of [1, 2, 3]) ctx.flow.setPlaceFor(key(n), SMALL);
+      const world = cellar(ctx, rack(), other());
+      world.unread = unread;
+      world.before.set(2, () => world.delete(RACK));
+      const old = [rack(), other()];
+      await ctx.flow.save(old);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2)]);
+      expect(states(ctx)).toEqual(["saved", "notSaved", "found", "found"]);
+      expect(placeGone(ctx.item(2).saveError)).toBe("place");
+      expect(ctx.item(2).result).not.toBeNull();
+      // said to be gone, also over the places as they were read before; the app's own proposal is another place
+      expect(planned(ctx, old).slice(1)).toMatchObject([
+        { kind: "gone", label: "Small rack" },
+        { kind: "gone", label: "Small rack" },
+        { kind: "placed", locationId: RACK_B, proposed: true },
+      ]);
+      // pressed again: never to that place
+      await ctx.flow.save(old);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2), key(4)]);
+      expect(ctx.adds().at(-1)).toMatchObject({ locationId: RACK_B });
+      // the person chooses: no place for one, another place for the other
+      ctx.flow.setPlaceFor(key(2), { kind: "none" });
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
+      ctx.flow.setPlaceFor(key(3), { kind: "unit", locationId: RACK_B, label: "Other rack" });
+      await ctx.flow.save(old);
+      expect(ctx.adds().slice(3)).toMatchObject([
+        { idempotencyKey: key(2), locationId: null },
+        { idempotencyKey: key(3), locationId: RACK_B },
+      ]);
+      expect(states(ctx)).toEqual(["saved", "saved", "saved", "saved"]);
+      expect(world.bottles).toHaveLength(4);
+      expect(ctx.scans()).toHaveLength(4); // no label read twice
+    },
+  );
+
+  it("deleted, with one choice for all that are left", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    ctx.flow.setPlaceForAll(SMALL);
+    const world = cellar(ctx, rack());
+    world.before.set(1, () => world.delete(RACK));
+    await ctx.flow.save([rack()]);
+    expect(sentKeys(ctx)).toEqual([key(1)]);
+    ctx.flow.setPlaceForAll({ kind: "none" });
+    await ctx.flow.save([]);
+    expect(states(ctx)).toEqual(["saved", "saved", "saved"]);
+    expect(world.bottles).toHaveLength(3);
+  });
+
+  it("the app's own proposal in a deleted place: the new proposal is shown before anything goes there", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    const world = cellar(ctx, rack(), other());
+    world.before.set(1, () => world.delete(RACK));
+    await ctx.flow.save([rack(), other()]);
+    expect(sentKeys(ctx)).toEqual([key(1)]);
+    expect(planned(ctx, [rack(), other()])).toMatchObject([
+      { kind: "placed", locationId: RACK_B },
+      { kind: "placed", locationId: RACK_B },
+    ]);
+    await ctx.flow.save([rack(), other()]);
+    expect(states(ctx)).toEqual(["saved", "saved"]);
+    expect(world.bottles).toHaveLength(2);
+  });
+
+  it.each([
+    ["the places can be read again", false],
+    ["the places cannot be read again", true],
+  ])(
+    "made smaller: the spot is gone, not taken; it is not tried again, and the rest of the place still is (%s)",
+    async (_, unread) => {
+      const ctx = setup();
+      await ctx.shoot(2);
+      ctx.flow.setPlaceFor(key(1), LOW);
+      ctx.flow.setPlaceFor(key(2), SMALL);
+      const world = cellar(ctx, rack());
+      world.unread = unread;
+      world.shrink(RACK, 1);
+      await ctx.flow.save([rack()]);
+      expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+      expect(placeGone(ctx.item(1).saveError)).toBe("spot");
+      expect(ctx.item(1).place).toEqual(LOW); // the person's choice, not swapped for another
+      // in a smaller place that was read, the photo for its next free spot went on; unread, it waits for the next press
+      expect(sentKeys(ctx)).toEqual(unread ? [key(1)] : [key(1), key(2)]);
+      for (const units of [[rack()], world.units])
+        expect(planned(ctx, units)[0]).toMatchObject({
+          kind: "gone",
+          label: "Small rack",
+          slot: { row: 2, col: 1 },
+        });
+      await ctx.flow.save([rack()]);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2)]);
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("saved");
+      ctx.flow.setPlaceFor(key(1), { ...LOW, row: 1, col: 3 });
+      await ctx.flow.save([rack()]);
+      expect(states(ctx)).toEqual(["saved", "saved"]);
+      expect(world.bottles).toHaveLength(2);
+    },
+  );
+
+  it("perhaps added, then its place is gone: the server is asked, and one that added nothing goes elsewhere", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), SMALL);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("NETWORK", "no answer", true); // it never arrived
+    };
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["unsure"]);
+    const world = cellar(ctx);
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["notSaved"]);
+    expect(ctx.item(1)).toMatchObject({ mayHaveSaved: false, sent: null });
+    expect(placeChangeable(ctx.item(1))).toBe(true);
+    ctx.flow.setPlaceFor(key(1), { kind: "none" });
+    await ctx.flow.save([rack()]);
+    expect(new Set(sentKeys(ctx))).toEqual(new Set([key(1)]));
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(world.bottles).toHaveLength(1);
+  });
+
+  it("perhaps added, and it was: the same refusal, and the photo shows what its key added, never a second bottle", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), SMALL);
+    const world = cellar(ctx, rack());
+    const { bottles } = ctx.handlers;
+    ctx.handlers.bottles = async (body) => {
+      await bottles(body);
+      throw new ApiError("NETWORK", "no answer", true); // it arrived, its answer did not
+    };
+    await ctx.flow.save([rack()]);
+    ctx.handlers.bottles = bottles;
+    world.delete(RACK); // its bottle was moved, and the place deleted
+    // the server cannot be asked just now: still perhaps added, and still tried again
+    const { lookup } = ctx.handlers;
+    ctx.handlers.lookup = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["unsure"]);
+    expect(placeChangeable(ctx.item(1))).toBe(false);
+    ctx.handlers.lookup = lookup;
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(ctx.item(1).saved!.bottleIds).toEqual(world.bottles);
+    expect(world.bottles).toHaveLength(1);
   });
 });
 

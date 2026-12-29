@@ -271,6 +271,11 @@ const NO_SLIP: ReadonlySet<string> = new Set([
   "humagne",
   "morrastel",
   "pelaverga",
+  "albarin",
+  "verdello",
+  "pedro gimenez",
+  "torrontel",
+  "molinera",
 ]);
 
 /** Letters added, left out, changed or swapped between two words, counted up to `most`; more is `most + 1`. */
@@ -296,21 +301,42 @@ function slips(a: string, b: string, most: number): number {
   return Math.min(last[b.length]!, most + 1);
 }
 
+/** Words that tell one grape from another of the same family ("Cabernet Blanc"): never a slip of the pen. */
+const COLOURS =
+  "blanc,blanche,noir,gris,rouge,rose,vert,bianco,bianca,nero,nera,grigio,rosso,rossa,rosa,blanco,blanca,negro,negra," +
+  "tinto,tinta,roja,branco,branca,weiss,weisser,rot,roter,blau,blauer,grau,grauer,musque,dore,jaune,moscato,precoce";
+
+let words: Set<string> | null = null;
+const grapeWords = (): ReadonlySet<string> =>
+  (words ??= new Set([
+    ...COLOURS.split(","),
+    ...[...byName().keys()].flatMap((n) => n.split(" ")),
+  ]));
+
+/** Whether `said` can be `name` written wrong: word for word, and no word that differs is a grape's word itself. */
+function writtenWrong(said: string, name: string): boolean {
+  const [ours, theirs] = [said.split(" "), name.split(" ")];
+  if (ours.length !== theirs.length) return ours.join("") === theirs.join("");
+  return ours.every((word, i) => word === theirs[i] || !grapeWords().has(word));
+}
+
 /**
- * The grape that was probably meant by a name we do not know ("Merlott"), or null: one letter off, two in a long name,
- * with the same first letter, and only when one grape is nearest. To offer, never to fill in.
+ * The grape that was probably meant by a name we do not know ("Merlott"), or null: one letter off, two in a very long
+ * name, with the same first letter, and only when one grape is nearest. Our list is not complete, so a name that may be
+ * another grape is left alone. To offer, never to fill in.
  */
 export function likelyGrape(written: string): GrapeName | null {
   const said = normalizeText(withoutShare(written));
   if (said.length < 5 || byName().has(said) || NO_SLIP.has(said)) return null;
-  const most = said.length < 9 ? 1 : 2;
+  const most = said.length < 12 ? 1 : 2;
   let nearest = most + 1;
   let found = new Set<GrapeName>();
   for (const [name, grape] of byName()) {
     if (name[0] !== said[0] || name.length < 4) continue;
     const n = slips(said, name, most);
+    if (n > most || !writtenWrong(said, name)) continue;
     if (n < nearest) [nearest, found] = [n, new Set()];
-    if (n === nearest && n <= most) found.add(grape);
+    if (n === nearest) found.add(grape);
   }
   return found.size === 1 ? [...found][0]! : null;
 }

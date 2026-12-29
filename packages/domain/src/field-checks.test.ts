@@ -104,10 +104,12 @@ describe("a label with one big word", () => {
   });
 
   it("never lets a grape or a place stand in for a producer that was not read", () => {
+    // and says why it is empty
     expect(suggestWine({ ...alsace, producer: null })).toMatchObject({
       producer: "",
-      producerDoubt: null,
+      producerDoubt: { value: "Gewurztraminer", what: "grape" },
     });
+    expect(suggestWine(facts({ name: "Tignanello" })).producerDoubt).toBeNull();
     expect(suggestWine(facts({ name: "Chablis" })).producer).toBe("");
     expect(suggestWine(facts({ name: "Tignanello" })).producer).toBe("Tignanello");
   });
@@ -194,9 +196,33 @@ describe("places, grapes and the vintage", () => {
     ]);
     expect(likelyGrape("Tempranilo")).toBe("Tempranillo");
     expect(likelyGrape("Gewurtztraminer")).toBe("Gewürztraminer");
+    expect(likelyGrape("Pinot Noire")).toBe("Pinot Noir");
     for (const other of ["Cabernet", "Pinot", "Merlin", "Mavro", "Debit", "Merlot"])
       expect(likelyGrape(other), other).toBeNull();
     expect(kinds({ grapes: "Pugnitello" })).toEqual([]);
+  });
+
+  it("leaves a real grape alone that looks like another one", () => {
+    for (const other of [
+      "Cabernet Blanc",
+      "Cabernet Noir",
+      "Cabernet Cortis",
+      "Merlot Blanc",
+      "Sauvignon Gris",
+      "Sauvignon Rouge",
+      "Pinot Rouge",
+      "Muscat Bleu",
+      "Nero Buono",
+      "Greco Nero",
+      "Verdello",
+      "Verdeca",
+      "Albarín",
+      "Albarín Blanco",
+      "Pedro Giménez",
+      "Torrontel",
+      "Vespaiola",
+    ])
+      expect(likelyGrape(other), other).toBeNull();
   });
 
   it("refuses only a vintage that is still to come, wherever the person is", () => {

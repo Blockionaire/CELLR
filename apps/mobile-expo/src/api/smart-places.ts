@@ -26,7 +26,7 @@ import { ApiError, type ApiClient, type RequestOptions } from "./client";
 export async function fetchSmartPlaces(
   api: ApiClient,
   signal?: AbortSignal,
-): Promise<SmartStorageUnitView[] | null> {
+): Promise<SmartPlace[] | null> {
   try {
     const answer = await api.get<unknown>("/smart-cellar/storage", signal ? { signal } : undefined);
     return readSmartPlaces(answer);
@@ -43,16 +43,22 @@ const zoneFields = (z: unknown): unknown => {
   return { fromRow, toRow, purpose, targetTempC };
 };
 
+/** A place as this version read it. */
+export interface SmartPlace extends SmartStorageUnitView {
+  /** It has zones this version cannot read. It is drawn without them, but never said, or saved, to have none. */
+  zonesUnread?: true;
+}
+
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 
 /**
  * The answer as far as this version can read it: null when it is not a list; a place that is not one this version
- * can read is left out (it is then drawn as its kind, rows and columns); zones of another shape count as none, and a
- * look of another shape as the cooler's default.
+ * can read is left out (it is then drawn as its kind, rows and columns); zones of another shape are left out and
+ * marked (`zonesUnread`), and a look of another shape counts as the cooler's default.
  */
-export function readSmartPlaces(answer: unknown): SmartStorageUnitView[] | null {
+export function readSmartPlaces(answer: unknown): SmartPlace[] | null {
   if (!Array.isArray(answer)) return null;
-  const out: SmartStorageUnitView[] = [];
+  const out: SmartPlace[] = [];
   for (const item of answer as unknown[]) {
     if (!item || typeof item !== "object") continue;
     const v = item as Record<string, unknown>;
@@ -68,6 +74,7 @@ export function readSmartPlaces(answer: unknown): SmartStorageUnitView[] | null 
     out.push({
       ...(v as unknown as SmartStorageUnitView),
       zones: zones.success ? (zones.data as StorageZone[]) : [],
+      ...(zones.success ? {} : { zonesUnread: true as const }),
       // a look this version cannot read: the cooler's default (templates.ts)
       appearance: (look.success ? look.data : null) as SmartStorageUnitView["appearance"],
     });

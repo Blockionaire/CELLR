@@ -194,23 +194,24 @@ function Item({
   const number = useStarsNumber();
   const status = t(`status.${item.status}`, { day: dayLabel(item.at, locale) });
   const line = `${formatVintage(item.year)} · ${tTypes(item.type)} · ${status}`;
+  const rated = item.myScore === null ? null : t("rated", { stars: number.score(item.myScore) });
   const body = (
     <View style={styles.itemText}>
-      <Eyebrow numberOfLines={2}>{item.producer}</Eyebrow>
+      <Eyebrow>{item.producer}</Eyebrow>
       <Text variant="title" serif>
         {item.wineName}
       </Text>
       <Text tone="ink2" variant="small">
         {line}
       </Text>
-      {item.myScore !== null ? (
+      {rated ? (
         <Text tone="ink2" variant="small" weight="medium">
-          {t("rated", { stars: number.score(item.myScore) })}
+          {rated}
         </Text>
       ) : null}
     </View>
   );
-  const label = [item.wineName, item.producer, line].join(", ");
+  const label = [item.wineName, item.producer, line, rated].filter(Boolean).join(", ");
   return (
     <View style={styles.item}>
       <View style={styles.itemTop}>
