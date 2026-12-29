@@ -352,6 +352,10 @@ const STATEMENTS: Tokens[] = [
   ["cru", "bourgeois"],
   ["cru", "artisan"],
   ["grand", "vin"],
+  // who bottled it
+  ["estate", "bottled"],
+  ["chateau", "bottled"],
+  ["domaine", "bottled"],
 ];
 
 /** Starting words of "since 1855", "fondé en 1902": a year that is not the vintage. */
