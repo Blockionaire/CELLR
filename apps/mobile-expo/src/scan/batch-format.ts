@@ -3,6 +3,7 @@ import {
   MAX_BOTTLES_PER_ADD,
   SCAN_OUTCOMES,
   VintageYearSchema,
+  WINE_FIELDS,
   WINE_TYPES,
   type AddBottlesResult,
   type AiSharePeriod,
@@ -15,7 +16,7 @@ import {
 import { ApiError } from "../api/client";
 import type { Batch, BatchItem, BatchStop, BottleMove, ReadState, SentAdd } from "./batch-item";
 import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
-import { EMPTY_FIELDS } from "./review";
+import { EMPTY_FIELDS, type UsedRecord } from "./review";
 import type { WineChoice } from "./store";
 
 /**
@@ -159,7 +160,11 @@ function stopOf(value: unknown): BatchStop | null {
     case "limit":
       return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
     case "budget":
-      return withRest(raw, { reason: raw.reason, share: shareOf(raw.share) });
+      return withRest(raw, {
+        reason: raw.reason,
+        share: shareOf(raw.share),
+        since: whole(raw.since, 0),
+      });
     case "consent":
     case "device":
     case "refused":
@@ -235,6 +240,7 @@ export function itemText(item: BatchItem, picture: KeptPicture | null, extra: Ra
     readError: errorRecord(item.readError),
     choice: item.choice,
     fields: item.fields,
+    record: item.record,
     editingNew: item.editingNew,
     year: item.year,
     vintageSet: item.vintageSet,
@@ -327,6 +333,20 @@ function fieldsOf(value: unknown): DraftFields {
     name === "type" ? isType(field) : !has(EMPTY_FIELDS, name) || typeof field === "string",
   );
   return { ...EMPTY_FIELDS, ...Object.fromEntries(right) };
+}
+
+/** The external source's record used; without the fields it filled in, nothing is credited to it. */
+function usedOf(value: unknown): UsedRecord | null {
+  const raw = objectOf(value);
+  const id = text(raw?.id);
+  if (id === null) return null;
+  const before = objectOf(raw?.before) ?? {};
+  const right = WINE_FIELDS.filter((f) =>
+    f === "type"
+      ? has(before, f) && (before[f] === null || isType(before[f]))
+      : typeof before[f] === "string",
+  );
+  return { id, before: Object.fromEntries(right.map((f) => [f, before[f]])) };
 }
 
 function placeOf(value: unknown): PlaceChoice {
@@ -464,6 +484,7 @@ export function readItem(json: string): Read<KeptItem> | typeof NEWER | null {
     readError: errorOf(raw.readError),
     choice,
     fields: fieldsOf(raw.fields),
+    record: usedOf(raw.record),
     editingNew: raw.editingNew === true,
     year: year.success ? year.data : null,
     vintageSet: raw.vintageSet === true && asKept,

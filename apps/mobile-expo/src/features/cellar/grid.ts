@@ -3,10 +3,12 @@
  * the list. Pure, so the rules are tested without a phone.
  */
 
+import { LARGE_TEXT } from "../../ui/large-text-model";
+
 export type CellarView = "grid" | "list";
 
 /** From this text size on, one card a row: two columns would leave each name a word a line. */
-export const ONE_COLUMN_SCALE = 1.4;
+export const ONE_COLUMN_SCALE = LARGE_TEXT;
 /** The space between two columns of cards, and the screen's edge, in points. */
 export const COLUMN_GAP = 16;
 export const GUTTER = 20;

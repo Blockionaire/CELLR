@@ -21,13 +21,34 @@ import { sizeName, type Translate } from "../places/copy";
 import { sizesToName } from "../places/fill-spot";
 import { useText } from "../places/hooks";
 import { moveEach, planBack, sendStep, type Step } from "../places/move-many";
-import { countByPlace, movedNotes, type MovedNote } from "../places/moved";
+import {
+  countByPlace,
+  lookAgain,
+  movedNotes,
+  settleOpen,
+  type MovedNote,
+  type OpenMove,
+} from "../places/moved";
 import { spotOf } from "./detail";
 import type { CellarContext } from "./hooks";
 import type { Opened } from "./open-many";
 import { useErrorText } from "./parts";
 import type { OutReason } from "./take-out";
-import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import {
+  afterRun,
+  chosenOf,
+  heldTaking,
+  leaveInCellar,
+  leftToTake,
+  NONE_TAKEN,
+  NOT_CHOOSING,
+  notAskedYet,
+  startChoosing,
+  takeEach,
+  toggleTick,
+  waitingFor,
+  type TakenMany,
+} from "./take-many";
 import { BarButton, BarMain } from "./wine-bar";
 
 /** Taking several out: which, why, and how far it came. Held by the page, so that it outlives the sheet. */
@@ -38,6 +59,8 @@ interface Taking {
   busy: boolean;
   /** Every one was dealt with: the sheet says what became of them. */
   over: boolean;
+  /** "Leave it in the cellar" found that the bottle had left after all: said with the result. */
+  leftAfterAll?: boolean;
 }
 
 /** Bottles that an Undo could not put back where they were. */
@@ -58,7 +81,11 @@ interface NotBack {
  * (moved.ts); this page then says it. Its Undo reads the places first, and leaves alone a bottle someone moved since.
  * Taking out asks why, as for one bottle (take-out-sheet.tsx), in a sheet that stays until every one was dealt with. When
  * it is closed after an answer that was lost, that one try stays (take-many.ts, `heldTaking`): the page says so, and
- * nothing else is taken out together before it is settled.
+ * nothing else is taken out together before it is settled: by trying again, or by "Leave it in the cellar", which looks
+ * once and drops it.
+ *
+ * A move whose answer was lost is followed here once the move screen is gone (moved.ts): the places are read a few times,
+ * and then once at a tap. One that arrived after all is counted with the others, and their Undo is for it as well.
  */
 export function useManyBottles({
   context,
@@ -89,8 +116,8 @@ export function useManyBottles({
   const router = useRouter();
   const openOnce = useOpenOnce();
   const { writes, runtime, scope } = context;
-  const [selecting, setSelecting] = useState(false);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [choosing, setChoosing] = useState(NOT_CHOOSING);
+  const { on: selecting, ticked } = choosing;
   const [taking, setTaking] = useState<Taking | null>(null);
   /** A try that may have gone through, whose sheet was closed. */
   const [unsure, setUnsure] = useState<Taking | null>(null);
@@ -100,8 +127,7 @@ export function useManyBottles({
   const goingBack = useRef(false);
   const off = held || movingBack;
   const bottles = detail.bottles;
-  // one that left or was merged away meanwhile is no longer ticked
-  const chosen = bottles.filter((b) => ticked.has(b.id));
+  const chosen = chosenOf(choosing, bottles);
   const count = chosen.length;
   const text = useText();
   const sizes = sizesToName(bottles);
@@ -111,17 +137,9 @@ export function useManyBottles({
     return ml === undefined ? null : sizeName(text, ml);
   };
 
-  const start = () => {
-    setTicked(new Set());
-    setSelecting(true);
-  };
-  const stop = () => setSelecting(false);
-  const toggle = (bottleId: string) =>
-    setTicked((now) => {
-      const next = new Set(now);
-      if (!next.delete(bottleId)) next.add(bottleId);
-      return next;
-    });
+  const start = () => setChoosing(startChoosing());
+  const stop = () => setChoosing(NOT_CHOOSING);
+  const toggle = (bottleId: string) => setChoosing((now) => toggleTick(now, bottleId));
 
   // ---- Moving, and moving back ----------------------------------------------------------------------------------
   const move = (these: readonly BottleView[]) =>
@@ -135,6 +153,7 @@ export function useManyBottles({
   const moveBack = async (steps: readonly Step[]) => {
     if (goingBack.current) return;
     goingBack.current = true;
+    told.current = [];
     setMovingBack(true);
     setNotBack((now) => now && { ...now, busy: true });
     const { api } = runtime;
@@ -184,10 +203,18 @@ export function useManyBottles({
   // What the move screen left word of, once this page is on the screen again.
   const focused = useIsFocused();
   const { vintageId } = detail;
-  const tellMoved = useEffectEvent((notes: readonly MovedNote[]) => {
+  /** What was said last and not taken back: one that arrives later is said, and taken back, together with it. */
+  const told = useRef<readonly MovedNote[]>([]);
+  const tellMoved = useEffectEvent((heard: readonly MovedNote[]) => {
+    const late = heard.every((n) => n.late);
+    const notes = late ? [...told.current, ...heard] : heard;
+    told.current = notes;
     const steps = notes.flatMap((n) => n.steps);
-    setSelecting(false);
-    setNotBack(null);
+    // one that comes in later takes nothing away from what the person is doing by now
+    if (!late) {
+      stop();
+      setNotBack(null);
+    }
     const texts = countByPlace(notes).map(({ place, count }) =>
       place === null ? tMany("off", { count }) : t("moved", { count, place }),
     );
@@ -197,17 +224,68 @@ export function useManyBottles({
       }),
     );
   });
+  const [openMoves, setOpenMoves] = useState<readonly OpenMove[]>([]);
   useEffect(() => {
-    if (focused) return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes));
+    if (focused)
+      return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes), setOpenMoves);
   }, [focused, scope, vintageId]);
+
+  // Those whose answer was lost: a few looks by themselves, and then one for each tap. Not while others go back: their
+  // Undo is not about these.
+  const openIds = openMoves.map((m) => m.step.bottleId).join();
+  /** The ones the looks by themselves are over for. */
+  const [lookedFor, setLookedFor] = useState("");
+  const [looking, setLooking] = useState(false);
+  const [lookError, setLookError] = useState<unknown>(null);
+  const seeOpen = async (): Promise<number> => {
+    const before = movedNotes.openOf(scope, vintageId).length;
+    const open = settleOpen(movedNotes, scope, vintageId, await fetchRacks(runtime.api));
+    if (open < before) void writes.refresh().catch(() => undefined);
+    return open;
+  };
+  const follow = useEffectEvent((stop: AbortSignal) =>
+    lookAgain(
+      () =>
+        stop.aborted ? Promise.resolve(true) : seeOpen().then((open) => open === 0, sessionGone),
+      stop,
+    ),
+  );
+  const following = focused && !movingBack && openIds !== "";
+  useEffect(() => {
+    if (!following) return;
+    const stop = new AbortController();
+    void follow(stop.signal).then(() => {
+      if (!stop.signal.aborted) setLookedFor(openIds);
+    });
+    return () => stop.abort();
+  }, [following, openIds]);
+  /** Asked for, after the looks by themselves: one that is still where it was then has not moved. */
+  const lookOnce = async () => {
+    if (looking) return;
+    setLooking(true);
+    setLookError(null);
+    try {
+      const count = await seeOpen();
+      for (const { step } of movedNotes.openOf(scope, vintageId))
+        movedNotes.settled(scope, vintageId, step, false);
+      if (count > 0) setSaid(saved(tMany("notMoved", { count })));
+    } catch (error) {
+      if (!sessionGone(error)) setLookError(error);
+    } finally {
+      setLooking(false);
+    }
+  };
 
   // ---- Taking out -----------------------------------------------------------------------------------------------
   const takeOut = () => {
     if (off || count === 0) return;
-    // first the one that was not heard of: another try would leave it unknown
+    // first the one that was not heard of: another try would leave it unknown. The sheet says so, and the chosen ones
+    // stay chosen (`doneChoosing`).
     if (unsure) return setTaking(unsure);
     setTaking({ these: chosen, reason: "removed", run: NONE_TAKEN, busy: false, over: false });
   };
+  /** Ends the choosing, unless bottles are chosen that this run was not about: those still wait for their own turn. */
+  const doneChoosing = ({ these }: Taking) => setChoosing((now) => afterRun(now, bottles, these));
   const outOf = (run: TakenMany): Opened[] =>
     run.out.map(({ bottleId, previous }) => ({
       bottleId,
@@ -230,20 +308,33 @@ export function useManyBottles({
     setUnsure(still && { ...now, ...still });
     const out = outOf(now.run);
     if (out.length === 0) return;
-    setSelecting(false);
+    doneChoosing(now);
     if (empties(now)) return leaveEmpty();
     // said on the page as well, when it was closed before the last one: with the Undo of those that are out
+    const text = outText(now.reason, out.length);
     setSaid(
-      saved(outText(now.reason, out.length), {
+      saved(now.leftAfterAll ? `${tMany("leftAfterAll")} ${text}` : text, {
         action: { label: tOpen("undo"), onPress: () => void putBack(...out) },
       }),
     );
   };
 
+  /** The run as it is `after` a try or a look: each that is out gets its Undo, and it is said how far it came. */
+  const show = (before: Taking, after: Taking) => {
+    const { these, run } = after;
+    void writes.refresh().catch(() => undefined);
+    const had = new Set(before.run.out.map((b) => b.bottleId));
+    onOut(outOf(run).filter((o) => !had.has(o.bottleId)));
+    const over = run.stopped === null && leftToTake(these, run) === 0;
+    const next: Taking = { ...after, busy: false, over };
+    // all out as asked, and the page stays: the sheet goes and the pill says it, with Undo, as for one bottle
+    if (next.over && run.elsewhere.length === 0 && !empties(next)) return close(next);
+    setTaking(next);
+  };
+
   const send = async (now: Taking) => {
     if (now.busy) return;
     setTaking({ ...now, busy: true });
-    const before = new Set(now.run.out.map((b) => b.bottleId));
     let run: TakenMany;
     try {
       run = await takeEach(
@@ -255,18 +346,44 @@ export function useManyBottles({
     } catch {
       return setTaking(null); // the session ended: the page is going away
     }
+    show(now, { ...now, run });
+  };
+
+  /**
+   * "Leave it in the cellar": looks once what became of the bottle whose answer was lost. It had left: said, and counted
+   * with the others. It is still there: that try is dropped, and the sheet goes on with the bottles that are left, or with
+   * the ones that were chosen meanwhile. Nothing is taken out by it.
+   */
+  const leaveIt = async (now: Taking) => {
+    if (now.busy) return;
+    setTaking({ ...now, busy: true });
+    let found;
+    try {
+      found = await leaveInCellar(now.these, now.run, (b) => writes.lookForOut(b, now.reason));
+    } catch {
+      return setTaking(null); // the session ended: the page is going away
+    }
+    const { status, these, run } = found;
+    if (status === "unknown") return setTaking({ ...now, run, busy: false });
+    if (status === "left") return show(now, { ...now, run, leftAfterAll: true });
+    setUnsure(null);
+    const waiting = selecting ? notAskedYet(chosen, now.these) : [];
+    setChoosing((all) => afterRun(all, bottles, notAskedYet(now.these, these)));
+    // some of this run are out, or are still to go
+    if (these.length > 0) return show(now, { ...now, these, run });
     void writes.refresh().catch(() => undefined);
-    onOut(outOf(run).filter((o) => !before.has(o.bottleId)));
-    const next: Taking = { ...now, run, busy: false, over: run.stopped === null };
-    // all out as asked, and the page stays: the sheet goes and the pill says it, with Undo, as for one bottle
-    if (next.over && run.elsewhere.length === 0 && !empties(next)) return close(next);
-    setTaking(next);
+    setSaid(saved(tMany("stays")));
+    setTaking(
+      waiting.length > 0
+        ? { these: waiting, reason: "removed", run: NONE_TAKEN, busy: false, over: false }
+        : null,
+    );
   };
 
   const undoAll = async (now: Taking) => {
     setTaking({ ...now, busy: true });
     await putBack(...outOf(now.run));
-    setSelecting(false);
+    doneChoosing(now);
     // one that could not be put back is a Notice in the page, with its own way to try again
     setTaking(null);
     setUnsure(null); // there is only an Undo once every one was dealt with
@@ -280,12 +397,14 @@ export function useManyBottles({
           AccessibilityInfo.announceForAccessibility(outText(taking.reason, taking.run.out.length));
         close(taking);
       }}
+      onLeave={() => void leaveIt(taking)}
       onReason={(reason) => setTaking({ ...taking, reason })}
       onSend={() => void send(taking)}
       onUndo={() => void undoAll(taking)}
       outText={outText}
       subtitle={`${detail.wine.name} ${formatVintage(detail.year)}`}
       taking={taking}
+      waiting={selecting ? waitingFor(chosen, taking.these, taking.run) : 0}
     />
   ) : null;
 
@@ -307,6 +426,18 @@ export function useManyBottles({
           message={notBack.message}
           note={notBack.note}
           tone={notBack.steps.length > 0 ? "danger" : "info"}
+        />
+      ) : null}
+      {openMoves.length > 0 ? (
+        <Notice
+          action={{
+            label: tMany("lookAgain"),
+            onPress: () => void lookOnce(),
+            busy: looking || lookedFor !== openIds,
+          }}
+          message={tMany("moveOpen", { count: openMoves.length })}
+          note={lookError ? errorMessage(lookError) : null}
+          tone="info"
         />
       ) : null}
       {waits && !taking ? (
@@ -350,7 +481,7 @@ export function useManyBottles({
   const all = count === bottles.length;
   const selectAll = {
     label: t(all ? "selectNone" : "selectAll"),
-    onPress: () => setTicked(all ? new Set() : new Set(bottles.map((b) => b.id))),
+    onPress: () => setChoosing({ on: true, ticked: new Set(all ? [] : bottles.map((b) => b.id)) }),
   };
 
   return {
@@ -433,20 +564,26 @@ export function TickRow({
 
 function TakeManySheet({
   taking,
+  waiting,
   subtitle,
   outText,
   errorMessage,
   onReason,
   onSend,
+  onLeave,
   onUndo,
   onClose,
 }: {
   taking: Taking;
+  /** So many others are chosen, and wait until this one is settled. */
+  waiting: number;
   subtitle: string;
   outText: (reason: OutReason, count: number) => string;
   errorMessage: (error: unknown) => string;
   onReason: (reason: OutReason) => void;
   onSend: () => void;
+  /** Not after all: the bottle whose answer was lost stays, when it is still there. */
+  onLeave: () => void;
   onUndo: () => void;
   onClose: () => void;
 }) {
@@ -488,12 +625,23 @@ function TakeManySheet({
             ) : null}
           </>
         ) : (
-          <Button
-            needsConnection
-            busy={busy}
-            label={t(gift ? "gaveAway" : "remove")}
-            onPress={onSend}
-          />
+          <>
+            <Button
+              needsConnection
+              busy={busy}
+              label={t(gift ? "gaveAway" : "remove")}
+              onPress={onSend}
+            />
+            {uncertain ? (
+              <Button
+                needsConnection
+                disabled={busy}
+                kind="quiet"
+                label={tMany("leave")}
+                onPress={onLeave}
+              />
+            ) : null}
+          </>
         )
       }
       locked={busy}
@@ -502,10 +650,12 @@ function TakeManySheet({
       subtitle={subtitle}
       title={t(gift ? "gaveAwayTitle" : "removeTitle", { count: these.length })}
     >
+      {waiting > 0 ? <Text>{tMany("first", { count: waiting })}</Text> : null}
       {over || run.stopped ? (
         <Notice
           message={result}
           note={[
+            taking.leftAfterAll ? tMany("leftAfterAll") : null,
             run.elsewhere.length > 0 ? tMany("elsewhere", { count: run.elsewhere.length }) : null,
             run.stopped ? errorMessage(run.stopped.error) : null,
             uncertain && these.length > 1 ? tMany("uncertain") : null,

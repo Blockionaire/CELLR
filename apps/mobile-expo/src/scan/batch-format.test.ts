@@ -69,6 +69,10 @@ const decided = photoItem("k", 3, {
     appellation: "Pauillac",
     grapes: "Merlot, Shiraz",
   },
+  record: {
+    id: "11111111-1111-4111-8111-111111111111",
+    before: { region: "", type: null },
+  },
   year: 2019,
   vintageSet: true,
   quantity: 6,
@@ -204,7 +208,7 @@ describe("a photo's record", () => {
       );
     for (const known of [
       { reason: "limit", until: null },
-      { reason: "budget", share: "day" },
+      { reason: "budget", share: "day", since: 5 },
       { reason: "consent" },
     ]) {
       const stop = { ...known, plan: "free" };
@@ -295,6 +299,16 @@ describe("a photo's record", () => {
       appellation: "",
       grapes: "",
     });
+    // an external source's record: what it filled in is kept only where it can be, and nothing else is credited to it
+    expect(with_({ record: "a-record" }).record).toBeNull();
+    expect(with_({ record: { before: {} } }).record).toBeNull();
+    expect(with_({ record: { id: "r", before: "region" } }).record).toEqual({
+      id: "r",
+      before: {},
+    });
+    expect(
+      with_({ record: { id: "r", before: { region: "", name: 4, type: "blue", year: 1 } } }).record,
+    ).toEqual({ id: "r", before: { region: "" } });
     // what was added cannot be read: perhaps added, so only ever sent with its own key
     expect(with_({ saved: { bottleIds: 3 } })).toMatchObject({ saved: null, mayHaveSaved: true });
     // read, and its answer cannot be: asked again for free, never simply read a second time
@@ -345,9 +359,9 @@ describe("the batch's record", () => {
     }
     for (const stop of [
       null,
-      { reason: "budget", share: "day" },
-      { reason: "budget", share: "month" },
-      { reason: "budget", share: null },
+      { reason: "budget", share: "day", since: 7 },
+      { reason: "budget", share: "month", since: 8 },
+      { reason: "budget", share: null, since: null },
       { reason: "consent" },
       { reason: "unreached" },
     ] as const)
@@ -358,7 +372,7 @@ describe("the batch's record", () => {
     for (const share of [undefined, "week", 3, "toString"])
       expect(
         readHead(JSON.stringify({ v: 1, touchedAt: 1, stop: { reason: "budget", share } })),
-      ).toMatchObject({ value: { stop: { reason: "budget", share: null } } });
+      ).toMatchObject({ value: { stop: { reason: "budget", share: null, since: null } } });
     // without its time nobody knows how old it is
     expect(readHead('{"v":1,"counter":1}')).toBeNull();
   });

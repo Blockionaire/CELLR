@@ -1,6 +1,7 @@
 import {
   AddBottlesSchema,
   ScanSessionSummarySchema,
+  type AddBottles,
   type AddBottlesResult,
   type RackUnit,
   type ScanResult,
@@ -21,6 +22,7 @@ import {
   createBatchFlow,
   createBatchStore,
   placeChangeable,
+  placeGone,
   planItemsOf,
   nearOf,
   quickLookOf,
@@ -28,12 +30,15 @@ import {
   savable,
   ready,
   sessionSummaryOf,
+  READING_AT_MOST_MS,
   SETTLE_MS,
   stateOf,
   workedOutOf,
   summaryOf,
   type Batch,
 } from "./batch";
+import { BATCH_LIMIT } from "./batch-item";
+import { placesLeft, planPlaces } from "./batch-places";
 import { dotOf } from "../features/add/tray";
 import { createFinder } from "../features/add/viewfinder-model";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
@@ -45,6 +50,7 @@ const SESSION_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const IMAGE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const HOME = "household-a";
 const RACK = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 /** Lets every step on its way run to its end (a batch reads its photos one after another). */
 const flush = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -177,6 +183,8 @@ function fakeApi() {
     bottles: async (body: unknown): Promise<unknown> => added(body as never),
     complete: async (_body: unknown): Promise<unknown> => ({ status: "completed" }),
     move: async (_id: string, _body: unknown): Promise<unknown> => ({ ok: true }),
+    /** Which keys added something (`POST /bottles/lookup`). */
+    lookup: async (_keys: string[]): Promise<unknown> => ({ adds: [] }),
     /** The places read again after an add (`GET /racks`): not answered unless a test says what they are. */
     racks: async (): Promise<unknown> => {
       throw new ApiError("NETWORK", "no answer", true);
@@ -194,6 +202,8 @@ function fakeApi() {
     if (method === "POST" && path.endsWith("/complete")) return handlers.complete(body);
     if (method === "POST" && path === "/wines") return handlers.wine(body);
     if (method === "POST" && path === "/bottles") return handlers.bottles(body);
+    if (method === "POST" && path === "/bottles/lookup")
+      return handlers.lookup((body as { keys: string[] }).keys);
     if (method === "GET" && path === "/racks") return handlers.racks();
     if (method === "PATCH" && path.startsWith("/bottles/"))
       return handlers.move(decodeURIComponent(path.split("/")[2]!), body);
@@ -254,6 +264,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
   let user: string | null = "user-a";
   let active: string | null | undefined = HOME;
   let clock = 1_000_000;
+  /** What the person changed the phone's clock by. */
+  let set = 0;
   /** What the flow asked to run later (the second look at a lost answer), by the test's clock. */
   let timers: { run: () => void; at: number }[] = [];
   const changed = vi.fn();
@@ -267,7 +279,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     currentUser: () => user,
     currentHousehold: () => active,
     changed,
-    now: () => clock,
+    now: () => clock + set,
+    running: () => clock,
     later: (run, ms) => void timers.push({ run, at: clock + ms }),
     ...(options.consent ? { consent: options.consent } : {}),
   });
@@ -291,6 +304,7 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     signOut: () => (user = null),
     switchTo: (household: string) => (active = household),
     tick: (ms: number) => (clock += ms),
+    setClock: (by: number) => (set += by),
     /** How many looks are planned. */
     planned: () => timers.length,
     /** Lets `ms` pass: what was due runs, and is let run to its end. */
@@ -442,13 +456,13 @@ describe("the hourly allowance and the AI budget", () => {
     const ctx = setup();
     ctx.handlers.scan = async () => unread("budget");
     await ctx.shoot(2);
-    expect(ctx.batch().stop).toEqual({ reason: "budget", share: null });
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: null, since: 1_000_000 });
     expect(ctx.scans()).toHaveLength(1);
     // the person's own: for how long
     ctx.handlers.scan = async () => ({ ...unread("budget"), share: "day" });
     ctx.flow.resume();
     await flush();
-    expect(ctx.batch().stop).toEqual({ reason: "budget", share: "day" });
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: "day", since: 1_000_000 });
   });
 
   it("pauses at a 429 that says when, and fails a photo read too often (no time)", async () => {
@@ -520,10 +534,124 @@ describe("the server's batch", () => {
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
   });
 
-  it("takes no more photos than the batch holds", async () => {
+  it("replaces one that is full by the server's own count, once, and sends the same photo to the next", async () => {
     const ctx = setup();
-    ctx.handlers.start = async () => ({ session: { id: SESSION, limit: 2, expiresAt: "x" } });
+    const ids = [SESSION, SESSION_2];
+    ctx.handlers.start = async () => ({
+      session: { id: ids.shift() ?? "session-3", limit: 20, expiresAt: "x" },
+    });
+    ctx.handlers.scan = async (fields) => {
+      if (fields.sessionId === SESSION)
+        throw new ApiError("CONFLICT", "that batch is full", false, null, 409);
+      return found();
+    };
+    await ctx.shoot(1);
+    expect(ctx.scans().map((s) => s.sessionId)).toEqual([SESSION, SESSION_2]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+
+    // whatever it says after that: no third one
+    ctx.handlers.scan = async () => {
+      throw new ApiError("CONFLICT", "that batch is full", false, null, 409);
+    };
+    await ctx.shoot(1);
+    expect(ctx.scans()).toHaveLength(4);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("failed");
+  });
+
+  it("starts another when one has all its photos, those left out among them", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 2, expiresAt: "x" },
+    });
+    await ctx.shoot(1);
+    await ctx.flow.drop(ctx.item(1).key);
+    await ctx.shoot(4);
+    expect(ctx.scans().map((s) => s.sessionId)).toEqual([
+      "session-1",
+      "session-1",
+      "session-2",
+      "session-2",
+      "session-3",
+    ]);
+  });
+
+  it("does not end one while the answer to a photo in it may still come", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 2, expiresAt: "x" },
+    });
+    let lose = true;
+    ctx.handlers.scan = async () => {
+      if (lose) throw new ApiError("NETWORK", "no answer", true);
+      return found();
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 1,
+      items: [{ item: key(1), readings: 1, result: null }],
+    });
+    await ctx.shoot(1);
+    expect(ctx.item(1).read).toBe("lost");
+    lose = false;
     await ctx.shoot(2);
+    ctx.flow.resume();
+    await flush();
+    // the second photo filled it; the third waits
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2)]);
+    expect(ctx.item(3).read).toBe("waiting");
+    expect(starts).toBe(1);
+    // nobody waits for ever for an answer that does not come, nor for a clock that was put back or on
+    ctx.setClock(-3_600_000);
+    await ctx.wait(SETTLE_MS);
+    ctx.setClock(2 * 3_600_000);
+    await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(1);
+    ctx.setClock(-3 * 3_600_000);
+    for (let past = 2 * SETTLE_MS; past <= READING_AT_MOST_MS; past += SETTLE_MS)
+      await ctx.wait(SETTLE_MS);
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2), key(3)]);
+    expect(starts).toBe(2);
+  });
+
+  it("nor one that is full by the server's own count: it waits as long, and the photo goes in the next", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 20, expiresAt: "x" },
+    });
+    ctx.handlers.scan = async ({ sessionItem, sessionId }) => {
+      if (sessionItem === key(1)) throw new ApiError("NETWORK", "no answer", true);
+      if (sessionId === "session-1") throw new ApiError("CONFLICT", "full", false, null, 409);
+      return found();
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 1,
+      items: [{ item: key(1), readings: 1, result: null }],
+    });
+    await ctx.shoot(2);
+    ctx.flow.resume();
+    await flush();
+    await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(1);
+    expect(ctx.item(2)).toMatchObject({ read: "waiting", sentIn: null });
+    expect(ctx.batch().stop).toBeNull();
+    // asked once, not again and again while it waits
+    expect(ctx.scans().filter((s) => s.sessionItem === key(2))).toHaveLength(1);
+    for (let past = SETTLE_MS; past <= READING_AT_MOST_MS; past += SETTLE_MS)
+      await ctx.wait(SETTLE_MS);
+    expect(starts).toBe(2);
+    expect(ctx.item(2)).toMatchObject({ read: "read", sentIn: "session-2" });
+  });
+
+  it("takes no more photos than the batch holds, whatever one of the server's holds", async () => {
+    const ctx = setup();
+    ctx.handlers.start = async () => ({ session: { id: SESSION, limit: 200, expiresAt: "x" } });
+    await ctx.shoot(2);
+    expect(ctx.batch().limit).toBe(BATCH_LIMIT);
+    ctx.store.update(ctx.batch().id, (b) => ({ ...b, limit: 2 }));
     expect(await ctx.flow.add("camera")).toEqual({ status: "full" });
     expect(ctx.camera.take).toHaveBeenCalledTimes(2);
     // leaving one out makes room
@@ -1116,7 +1244,6 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
         { wine: { ...WINE, id: "22222222-2222-4222-8222-222222222222" }, score: 0.55 },
       ],
     }) as unknown as ScanResult;
-  const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
   it("the cause: photos without a chosen wine are not added, and keep getting a place of their own after the first add", async () => {
     const ctx = setup();
@@ -1188,6 +1315,42 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.item(1).fields.countryCode).toBe("DE");
     ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "CH", name: "Blanc" });
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+
+  it("a new wine with an external source's details says so on its card, and sends whose they are", async () => {
+    const recordId = "11111111-1111-4111-8111-111111111111";
+    const provider = { id: "src", name: "A source", license: "CC0-1.0", licenseUrl: null };
+    const hit = { kind: "record", recordId, producer: "Maison Neuve", name: "Rouge", type: "red" };
+    const suggestion = {
+      hit: {
+        ...hit,
+        countryCode: "FR",
+        region: "Alsace",
+        provider: { ...provider, attribution: "" },
+      },
+      reasons: ["same_name"],
+    };
+    const used = { id: recordId, before: { region: "" } };
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({
+        ...unknownWine(),
+        resolution: { reasons: {}, records: [suggestion] },
+      }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
+    ctx.flow.editNew(key(1), ctx.item(1).fields, used);
+    expect(quickLookOf(ctx.item(1)).wine).toMatchObject({
+      source: "record",
+      provider: "A source",
+      choice: { kind: "new", wine: { sourceRecordId: recordId } },
+    });
+    // used, and nothing of it in the fields: it is the label's reading, and nobody is credited
+    ctx.flow.editNew(key(1), ctx.item(1).fields, { id: recordId, before: {} });
+    expect(quickLookOf(ctx.item(1)).wine).toMatchObject({ source: "reading" });
+    expect(quickLookOf(ctx.item(1)).wine?.choice.wine).not.toHaveProperty("sourceRecordId");
+    ctx.flow.editNew(key(1), ctx.item(1).fields, null);
+    expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
   });
 
   it("names a country that was worked out, also on a card that needs no look, until the person changes it", async () => {
@@ -1896,6 +2059,233 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
   });
 });
 
+describe("a place somebody deleted, or made smaller, while the batch was on the phone", () => {
+  /**
+   * The server's places and adds, in the order the real one checks them (server/cellar/service.ts, `addBottles`): a key
+   * that asked for something else is answered with what it added; then the place, then the spot in it; then the same
+   * request again; then whether the spot is free.
+   */
+  function cellar(ctx: ReturnType<typeof setup>, ...units: RackUnit[]) {
+    const known = new Map<string, { asked: string; answer: AddBottlesResult }>();
+    const world = {
+      units,
+      known,
+      /** Every bottle in the cellar. */
+      bottles: [] as string[],
+      /** Runs right before the add with this number (from 1) arrives. */
+      before: new Map<number, () => void>(),
+      unread: false,
+      delete: (id: string) => (world.units = world.units.filter((u) => u.id !== id)),
+      shrink: (id: string, rows: number) =>
+        (world.units = world.units.map((u) => (u.id === id ? { ...u, rows } : u))),
+    };
+    let n = 0;
+    ctx.handlers.racks = async () => {
+      if (world.unread) throw new ApiError("NETWORK", "no answer", true);
+      return { units: world.units, unplaced: [] };
+    };
+    ctx.handlers.lookup = async (keys) => ({
+      adds: keys.flatMap((k) => (known.has(k) ? [{ key: k, result: known.get(k)!.answer }] : [])),
+    });
+    ctx.handlers.bottles = async (raw) => {
+      world.before.get((n += 1))?.();
+      const { idempotencyKey, ...body } = raw as AddBottles;
+      const asked = JSON.stringify(body);
+      const prior = known.get(idempotencyKey!);
+      if (prior && prior.asked !== asked) return { ...prior.answer, replayedDifferent: true };
+      const unit = world.units.find((u) => u.id === body.locationId);
+      if (body.locationId && !unit)
+        throw new ApiError("NOT_FOUND", "We couldn't find that place.", false, null, 404);
+      if (unit && body.slot && (body.slot.row > unit.rows || body.slot.col > unit.cols))
+        throw new ApiError(
+          "VALIDATION",
+          "That spot doesn't exist in this place.",
+          false,
+          null,
+          422,
+        );
+      if (prior) return { ...prior.answer, replayed: true };
+      const answer = {
+        ...added(body as never),
+        bottleIds: Array.from({ length: body.quantity }, (_, i) => `${idempotencyKey}-${i}`),
+      };
+      world.bottles.push(...answer.bottleIds);
+      known.set(idempotencyKey!, { asked, answer });
+      return answer;
+    };
+    return world;
+  }
+  const SMALL = { kind: "unit", locationId: RACK, label: "Small rack" } as const;
+  const LOW = { kind: "spot", locationId: RACK, label: "Small rack", row: 2, col: 1 } as const;
+  const other = () => rack([], RACK_B, "Other rack");
+  const states = (ctx: ReturnType<typeof setup>) =>
+    ctx.batch().items.map((i) => stateOf(ctx.batch(), i));
+  /** What the screen shows of each photo's place, over the places it read. */
+  const planned = (ctx: ReturnType<typeof setup>, units: RackUnit[]) => {
+    const left = placesLeft(units, ctx.batch().lost);
+    const plan = planPlaces(planItemsOf(ctx.batch(), left), left);
+    return ctx.batch().items.map((i) => plan.get(i.key)!);
+  };
+  const sentKeys = (ctx: ReturnType<typeof setup>) => ctx.adds().map((a) => a.idempotencyKey);
+
+  it.each([
+    ["the places can be read again", false],
+    ["the places cannot be read again", true],
+  ])(
+    "deleted halfway: one add finds out, nothing more is sent there, and every photo stays (%s)",
+    async (_, unread) => {
+      const ctx = setup();
+      await ctx.shoot(4);
+      for (const n of [1, 2, 3]) ctx.flow.setPlaceFor(key(n), SMALL);
+      const world = cellar(ctx, rack(), other());
+      world.unread = unread;
+      world.before.set(2, () => world.delete(RACK));
+      const old = [rack(), other()];
+      await ctx.flow.save(old);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2)]);
+      expect(states(ctx)).toEqual(["saved", "notSaved", "found", "found"]);
+      expect(placeGone(ctx.item(2).saveError)).toBe("place");
+      expect(ctx.item(2).result).not.toBeNull();
+      // said to be gone, also over the places as they were read before; the app's own proposal is another place
+      expect(planned(ctx, old).slice(1)).toMatchObject([
+        { kind: "gone", label: "Small rack" },
+        { kind: "gone", label: "Small rack" },
+        { kind: "placed", locationId: RACK_B, proposed: true },
+      ]);
+      // pressed again: never to that place
+      await ctx.flow.save(old);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2), key(4)]);
+      expect(ctx.adds().at(-1)).toMatchObject({ locationId: RACK_B });
+      // the person chooses: no place for one, another place for the other
+      ctx.flow.setPlaceFor(key(2), { kind: "none" });
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
+      ctx.flow.setPlaceFor(key(3), { kind: "unit", locationId: RACK_B, label: "Other rack" });
+      await ctx.flow.save(old);
+      expect(ctx.adds().slice(3)).toMatchObject([
+        { idempotencyKey: key(2), locationId: null },
+        { idempotencyKey: key(3), locationId: RACK_B },
+      ]);
+      expect(states(ctx)).toEqual(["saved", "saved", "saved", "saved"]);
+      expect(world.bottles).toHaveLength(4);
+      expect(ctx.scans()).toHaveLength(4); // no label read twice
+    },
+  );
+
+  it("deleted, with one choice for all that are left", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    ctx.flow.setPlaceForAll(SMALL);
+    const world = cellar(ctx, rack());
+    world.before.set(1, () => world.delete(RACK));
+    await ctx.flow.save([rack()]);
+    expect(sentKeys(ctx)).toEqual([key(1)]);
+    ctx.flow.setPlaceForAll({ kind: "none" });
+    await ctx.flow.save([]);
+    expect(states(ctx)).toEqual(["saved", "saved", "saved"]);
+    expect(world.bottles).toHaveLength(3);
+  });
+
+  it("the app's own proposal in a deleted place: the new proposal is shown before anything goes there", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    const world = cellar(ctx, rack(), other());
+    world.before.set(1, () => world.delete(RACK));
+    await ctx.flow.save([rack(), other()]);
+    expect(sentKeys(ctx)).toEqual([key(1)]);
+    expect(planned(ctx, [rack(), other()])).toMatchObject([
+      { kind: "placed", locationId: RACK_B },
+      { kind: "placed", locationId: RACK_B },
+    ]);
+    await ctx.flow.save([rack(), other()]);
+    expect(states(ctx)).toEqual(["saved", "saved"]);
+    expect(world.bottles).toHaveLength(2);
+  });
+
+  it.each([
+    ["the places can be read again", false],
+    ["the places cannot be read again", true],
+  ])(
+    "made smaller: the spot is gone, not taken; it is not tried again, and the rest of the place still is (%s)",
+    async (_, unread) => {
+      const ctx = setup();
+      await ctx.shoot(2);
+      ctx.flow.setPlaceFor(key(1), LOW);
+      ctx.flow.setPlaceFor(key(2), SMALL);
+      const world = cellar(ctx, rack());
+      world.unread = unread;
+      world.shrink(RACK, 1);
+      await ctx.flow.save([rack()]);
+      expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+      expect(placeGone(ctx.item(1).saveError)).toBe("spot");
+      expect(ctx.item(1).place).toEqual(LOW); // the person's choice, not swapped for another
+      // in a smaller place that was read, the photo for its next free spot went on; unread, it waits for the next press
+      expect(sentKeys(ctx)).toEqual(unread ? [key(1)] : [key(1), key(2)]);
+      for (const units of [[rack()], world.units])
+        expect(planned(ctx, units)[0]).toMatchObject({
+          kind: "gone",
+          label: "Small rack",
+          slot: { row: 2, col: 1 },
+        });
+      await ctx.flow.save([rack()]);
+      expect(sentKeys(ctx)).toEqual([key(1), key(2)]);
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("saved");
+      ctx.flow.setPlaceFor(key(1), { ...LOW, row: 1, col: 3 });
+      await ctx.flow.save([rack()]);
+      expect(states(ctx)).toEqual(["saved", "saved"]);
+      expect(world.bottles).toHaveLength(2);
+    },
+  );
+
+  it("perhaps added, then its place is gone: the server is asked, and one that added nothing goes elsewhere", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), SMALL);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("NETWORK", "no answer", true); // it never arrived
+    };
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["unsure"]);
+    const world = cellar(ctx);
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["notSaved"]);
+    expect(ctx.item(1)).toMatchObject({ mayHaveSaved: false, sent: null });
+    expect(placeChangeable(ctx.item(1))).toBe(true);
+    ctx.flow.setPlaceFor(key(1), { kind: "none" });
+    await ctx.flow.save([rack()]);
+    expect(new Set(sentKeys(ctx))).toEqual(new Set([key(1)]));
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(world.bottles).toHaveLength(1);
+  });
+
+  it("perhaps added, and it was: the same refusal, and the photo shows what its key added, never a second bottle", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), SMALL);
+    const world = cellar(ctx, rack());
+    const { bottles } = ctx.handlers;
+    ctx.handlers.bottles = async (body) => {
+      await bottles(body);
+      throw new ApiError("NETWORK", "no answer", true); // it arrived, its answer did not
+    };
+    await ctx.flow.save([rack()]);
+    ctx.handlers.bottles = bottles;
+    world.delete(RACK); // its bottle was moved, and the place deleted
+    // the server cannot be asked just now: still perhaps added, and still tried again
+    const { lookup } = ctx.handlers;
+    ctx.handlers.lookup = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["unsure"]);
+    expect(placeChangeable(ctx.item(1))).toBe(false);
+    ctx.handlers.lookup = lookup;
+    await ctx.flow.save([rack()]);
+    expect(states(ctx)).toEqual(["saved"]);
+    expect(ctx.item(1).saved!.bottleIds).toEqual(world.bottles);
+    expect(world.bottles).toHaveLength(1);
+  });
+});
+
 describe("a missing year is never guessed", () => {
   it("does not save a photo whose vintage is not decided until the person gives one, or says NV", async () => {
     const ctx = setup();
@@ -2211,8 +2601,14 @@ describe("a photo without an answer is filled in by hand", () => {
     await ctx.shoot(1);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
     expect(canFillIn(ctx.batch(), ctx.item(1))).toBe(true);
+    // of an earlier reading: what is typed now is nobody else's
+    ctx.store.update(ctx.batch().id, (b) => ({
+      ...b,
+      items: b.items.map((i) => ({ ...i, record: { id: "a-record", before: { region: "" } } })),
+    }));
     ctx.flow.byHand(key(1));
     expect(ctx.item(1)).toMatchObject({ read: "read", editingNew: true, year: null, choice: null });
+    expect(ctx.item(1).record).toBeNull();
     expect(ctx.item(1).thumbUri).not.toBeNull();
     ctx.handlers.items = async () => ({
       status: "open",

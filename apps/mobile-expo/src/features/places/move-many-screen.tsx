@@ -1,4 +1,4 @@
-import type { RackUnit } from "@cellr/domain";
+import type { RackUnit, RackView } from "@cellr/domain";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View, type ScrollViewInstance } from "react-native";
@@ -12,8 +12,9 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { errorText, sizesLine, whereLabel } from "./copy";
+import { sizesLine } from "./copy";
 import { usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
+import { whyNotAll } from "./how-far";
 import { findBottle, wineLine } from "./model";
 import {
   arrived,
@@ -25,7 +26,7 @@ import {
   type MovedMany,
   type Step,
 } from "./move-many";
-import { movedNotes } from "./moved";
+import { lookAgain, movedNotes, type OpenMove } from "./moved";
 import { PlacePicker } from "./place-picker";
 import { LoadFailed, useOffline } from "./states";
 
@@ -33,14 +34,13 @@ import { LoadFailed, useOffline } from "./states";
 interface Outcome extends MovedMany {
   /** So many there was no room for. */
   left: number;
-  asked: number;
+  /** The bottles it was about. */
+  asked: readonly string[];
   place: string | null;
 }
 
 /** A move whose answer was lost, and could not be looked up at once. */
-interface Late {
-  step: Step;
-  place: string | null;
+interface Late extends OpenMove {
   vintageId: string;
 }
 
@@ -67,7 +67,8 @@ export function MoveMany({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [at, setAt] = useState({ done: 0, count: 0 });
   const page = useRef<ScrollViewInstance>(null);
-  // the move whose answer was lost, until the places say that it went through after all
+  // the move whose answer was lost, until the places say that it went through after all: looked for a few times while
+  // this screen is up, and by the wine's page after it (moved.ts keeps it)
   const [open, setOpen] = useState<Late | null>(null);
   const [late, setLate] = useState<Late | null>(null);
 
@@ -83,8 +84,16 @@ export function MoveMany({
   const { key: scopeKey } = scope;
   useEffect(() => {
     // part of what the wine's page says and Undo takes back, also when the person goes back now
-    if (late) movedNotes.add(scopeKey, late.vintageId, { steps: [late.step], place: late.place });
+    if (late) movedNotes.settled(scopeKey, late.vintageId, late.step, true);
   }, [late, scopeKey]);
+  const { refetch } = racks;
+  useEffect(() => {
+    if (!open) return;
+    const stop = new AbortController();
+    // what it finds is seen above, and ends this
+    void lookAgain(() => refetch().then(() => false), stop.signal);
+    return () => stop.abort();
+  }, [open, refetch]);
 
   if (view === undefined)
     return (
@@ -115,16 +124,16 @@ export function MoveMany({
     }),
   );
   const placed = rest.some((id) => findBottle(view, id).kind === "placed");
-  const spotOf = (bottleId: string) => {
-    const where = findBottle(view, bottleId);
-    return where.kind === "placed"
-      ? whereLabel(t, { unit: where.unit.label, row: where.bottle.row!, col: where.bottle.col! })
-      : t("vintage.notPlaced");
-  };
 
-  async function send(steps: readonly Step[], left: number, place: string | null) {
+  async function send(steps: readonly Step[], asked: readonly string[], place: string | null) {
     if (steps.length === 0 || !view || !first || first.kind === "gone") return;
     const { vintageId } = first.bottle;
+    const left = asked.length - steps.length;
+    movedNotes.movedAgain(
+      scope.key,
+      vintageId,
+      steps.map((s) => s.bottleId),
+    );
     setOpen(null);
     setOutcome(null);
     setAt({ done: 0, count: steps.length });
@@ -136,6 +145,8 @@ export function MoveMany({
       });
       // told here, so that it is also when the person went back while they were on their way
       movedNotes.add(scope.key, vintageId, { steps: run.moved, place });
+      if (run.stopped?.open)
+        movedNotes.opened(scope.key, vintageId, { step: run.stopped.step, place });
       return run;
     });
     if (result.status !== "done") return;
@@ -143,7 +154,7 @@ export function MoveMany({
     if (run.moved.length === steps.length && left === 0) return router.back();
     if (run.stopped?.open) setOpen({ step: run.stopped.step, place, vintageId });
     setMoved((all) => new Set([...all, ...run.moved.map((s) => s.bottleId)]));
-    setOutcome({ ...run, left, asked: steps.length + left, place });
+    setOutcome({ ...run, left, asked, place });
     // the spot was tapped further down: what became of it is said on top (and read out by itself)
     page.current?.scrollTo({ y: 0, animated: false });
   }
@@ -156,11 +167,11 @@ export function MoveMany({
   const pick = (spot: Spot, label: string) => {
     const unit = view.units.find((u: RackUnit) => u.id === spot.locationId);
     const plan = unit ? planInto(view, rest, unit, spot) : null;
-    if (plan) void send(plan.steps, plan.left, label);
+    if (plan) void send(plan.steps, rest, label);
   };
 
   const told = outcome ? (
-    <HowFar howFar={howFar} outcome={outcome} spotOf={spotOf} still={rest.length} />
+    <HowFar howFar={howFar} outcome={outcome} still={rest.length} view={view} />
   ) : null;
 
   // all dealt with, or gone from the cellar: nothing is left to choose for
@@ -217,7 +228,14 @@ export function MoveMany({
               placed
                 ? {
                     label: t("mobile.places.moveMany.takeOff"),
-                    onPick: () => void send(planOut(view, rest), 0, null),
+                    onPick: () => {
+                      const steps = planOut(view, rest);
+                      void send(
+                        steps,
+                        steps.map((s) => s.bottleId),
+                        null,
+                      );
+                    },
                   }
                 : undefined
             }
@@ -234,28 +252,22 @@ export function MoveMany({
 function HowFar({
   outcome,
   howFar,
-  spotOf,
+  view,
   still,
 }: {
   outcome: Outcome;
   howFar: (moved: number, of: number, place: string | null) => string;
-  spotOf: (bottleId: string) => string;
+  view: RackView;
   still: number;
 }) {
   const t = useText();
-  const { moved, stayed, stopped, left, asked, place } = outcome;
-  const lines = [
-    ...stayed.map((s) => `${spotOf(s.bottleId)}: ${errorText(t, s.error) ?? ""}`),
-    left > 0 ? t("mobile.places.moveMany.noRoom", { count: left }) : null,
-    stopped ? errorText(t, stopped.error) : null,
-    stopped?.open ? t("mobile.places.moveMany.open") : null,
-    still > 0 ? t("mobile.places.moveMany.goOn", { count: still }) : null,
-  ].filter((line): line is string => Boolean(line));
+  const { moved, asked, place } = outcome;
+  const { lines, wrong } = whyNotAll(t, view, outcome, still);
   return (
     <Notice
-      message={howFar(moved.length, asked, place)}
+      message={howFar(moved.length, asked.length, place)}
       note={lines.join("\n")}
-      tone={stayed.length > 0 || stopped ? "danger" : "info"}
+      tone={wrong ? "danger" : "info"}
     />
   );
 }

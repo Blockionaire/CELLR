@@ -210,12 +210,32 @@ on a 1280 px copy of the photo. No paid OCR API; only the text is sent, next to 
   `apps/web/scripts/ocr-assets.mjs` before `dev`/`build`), cached immutably; the model is kept in IndexedDB.
   The `/ocr/*` files carry their own worker CSP (`script-src 'self' 'wasm-unsafe-eval'`); the pages' nonce CSP is
   unchanged.
+- **A year printed alone on its line is read twice.** Read sparse (`PSM.SPARSE_TEXT`, line by line), a lone "2019"
+  is sometimes read as another year, depending on where the digits fall on the pixel grid. Each line that is a year and
+  nothing else (at most two per photo) is read again as a block together with its neighbours (`PSM.SINGLE_BLOCK`,
+  three line heights above and below, eight to either side). Of that second read only the same line counts: the one
+  line that covers most of the first line's height and width, with most of its own height on it; none, or two, is no
+  evidence. The second reading can only leave the year or doubt it, never bring one:
+  - the same year (also with words beside it, "2019 France"), nothing year-like, or no evidence: the year stays;
+  - another year, a founding year ("Fondée en 1995") or two years: the year's four digits become `0000` in the text.
+
+  `0000` is a word to the server, but not a year (a year starts with 19 or 20), not a word that may stand beside a
+  wine's name, and no wine's name. The text keeps its length and its lines, so every limit of the server
+  (`LABEL_TEXT_LIMITS`) falls where it falls without the second look. Each look starts only while the budget left is
+  at least as long as the first read took. A look still running when the photo's 2.5 s end is dropped and the first
+  read's text goes (that line unsettled: no doubt raised); that reader is stopped, the photos waiting on it go on
+  without text and their pictures are let go, and the next photo loads a fresh reader. Measured on rendered labels, not
+  real photos, with a harness in pull request #126 that is not kept in the repository; it also measured the
+  alternatives (`PSM.AUTO` loses text in corners and columns; the line read again without its neighbours repeats the
+  mistake).
+
 - **First use vs warm** (measured in Chromium with iPhone 13 emulation on a fast CPU, localhost; not a phone):
   - transfer on first use ≈ 4.0 MB compressed: core `.wasm` 1.06 MB (2.86 MB if the host does not compress `.wasm`),
     model 2.95 MB, worker and glue ≈ 58 KB; the main-thread code is a separate ≈ 6 KB chunk. At 10 Mbit/s that is
     ≈ 3–5 s of download (arithmetic, not measured). Until it has loaded, scans go to the model as before;
   - reader start: 0.44–0.53 s with an empty cache (excluding network), 0.21–0.24 s warm (model from IndexedDB);
-  - one read of a 1280 px label: 0.4–0.8 s warm; 0.85–1.5 s in the e2e runs (parallel load, includes the wait).
+  - one read of a 1280 px label: 0.4–0.8 s warm; 0.85–1.5 s in the e2e runs (parallel load, includes the wait). A
+    second look at a lone year line adds about half a read (≈ +0.1 s p50, +0.27 s p90 on a desktop CPU).
 - Bounded: a photo waits at most 2.5 s for text (decoding the photo, queueing, reading and stopping the reader
   included; work that finishes later is dropped), and at most 0.3 s for a reader that is still loading. A read that
   runs out of time, or a load that fails (or takes over 30 s), turns the reader off for the rest of the visit. Reads
@@ -261,7 +281,8 @@ Fuzzy scores, similar names and incomplete text never match. A household's own (
 text alone: it is not a verified identity.
 
 **Vintage.** Taken only when exactly one plausible year is printed (not a founding year such as "Depuis 1855", not
-part of the wine's name, not in the future). Otherwise it stays **unknown** (never "non-vintage"); the review says
+part of the wine's name, not in the future; when the phone's second reading of a year printed
+alone doubts it, the phone sends that year as `0000`). Otherwise it stays **unknown** (never "non-vintage"); the review says
 so and the person chooses it. A read year has `medium` confidence; the person confirms or changes it.
 
 **Review and 2D artwork.** The review shows the existing wine's canonical data ("Recognised from the printed label
@@ -361,6 +382,50 @@ resolution changes. Before making a paid vision call, evaluate inexpensive appro
 Each is a signal to check, not a verdict.
 
 ### B. Shared wine knowledge base
+
+**Rules built, not used yet** (`packages/domain`, no table, no switch, nothing calls them):
+
+- `checked-identity.ts`: when two wines are exactly the same. Producer, full name, country, place, type, colour, vintage
+  or explicitly non-vintage, and millilitres must all be known and equal. The answer is same, different or unresolved,
+  and unresolved is never reused. A wine of which only a country or a whole region is known ("Bordeaux", unless the label
+  says "Bordeaux AOC") has no identity. A few broad names are the whole legal origin of their wines (California, Western
+  Cape, Burgenland, "Vin de France"): those count, and are shared only when the label itself says them. The keys are pinned in a test: a change in them needs a higher `IDENTITY_RULES`.
+- `shared-profile.ts`: what each field of a researched profile rests on, and whether the profile is shared, shared
+  without its doubtful fields, or kept private and why. A text that rests on a dropped fact goes as a whole; a harmless
+  sentence that no field supports (a share of the blend, a year of the house's history) goes alone. When nothing of the
+  summary is left, the profile stays private; only a summary that would be lost for the shares of its blend loses the
+  shares instead. Without the label's text nothing is shared. `publicWineProfile` builds what is shared from a fixed list of fields.
+- `public-text.ts`: text that may not be shown to strangers (markup, links, contact details, instructions to an AI) and
+  claims a wine profile should not make (health, awards, money).
+
+One clearly read scan that the person confirmed is enough, and a wine needs no outside record. What still has to come from
+the server: its own reading of the label with its text, a colour for sparkling, sweet and fortified wine, and whether the
+bottle size was read or chosen.
+
+**Conditions for the first caller.** The rules hold a name against the label's words, but cannot see that a word is
+missing from the name when it is not on a list. Before anything is shared, one of these must be in place: a label reader
+whose mistakes on these three were measured on real labels, or a second, separate scan that gives the same identity.
+
+- _A vineyard or cuvée that is on the label and not in the name_ ("Riesling" for "Riesling Alte Lay").
+- _Two estates with the same name_ in one place.
+- _A house's own numbering_ ("MV17", "Itération"), which tells two releases apart without a word such as "edition".
+
+A printed base year or disgorgement is no part of the identity, so a look-up by key finds one profile for all of them.
+`compareIdentities` tells them apart only when it is given the text of both labels.
+
+**Known limits.**
+
+- _Lists of words are never complete._ An instruction or a claim in other words passes `public-text.ts`. A shared text is
+  therefore always a stranger's text: shown as plain text, and given to any later prompt as data, never as instructions.
+- _A personalised label is not recognised._ "Voor Opa" beside a real house reads like any other cuvée, and the name on it
+  may be a person's. **Proposed safeguard, not decided:** a profile is only stored as shared when the wine is also known
+  from outside this one household: an outside record we may use names the same wine, or a second household has exactly the
+  same identity. Until then the first household keeps its profile, and beside it only a fingerprint of the identity (no
+  words), which goes when that household goes. The same household's second scan is no proof: it is the same label.
+  - Cost to sharing: none for a wine with a record. Any other wine is researched twice instead of once, by its first two
+    households, and is shared from the third on; a wine only one household ever has is never shared, which costs nothing.
+  - What is left: two households with the same personalised bottle. Only somebody with that same label finds the profile,
+    as long as shared profiles are looked up by exact identity and never listed, searched or suggested.
 
 Develop a curated, reusable catalogue of confirmed wine identities, with trustworthy provenance:
 

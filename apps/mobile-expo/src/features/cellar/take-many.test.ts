@@ -6,7 +6,20 @@ import { withWriteFaults } from "../../api/faults";
 import { fakeCellr, type FakeBottle } from "../../test/fake-cellr";
 import { createCellarWrites } from "./actions";
 import type { OutReason } from "./take-out";
-import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import {
+  afterRun,
+  chosenOf,
+  heldTaking,
+  leaveInCellar,
+  leftToTake,
+  NONE_TAKEN,
+  notAskedYet,
+  startChoosing,
+  takeEach,
+  toggleTick,
+  waitingFor,
+  type TakenMany,
+} from "./take-many";
 
 /** Several bottles taken out together, with the app's own client and writes against the stand-in server. */
 const WINE: WineSummary = {
@@ -60,6 +73,8 @@ function cellar() {
       reason: OutReason = "gifted",
       which: readonly FakeBottle[] = these,
     ) => takeEach(which, run, (b, uncertain) => writes.takeOut(b, reason, uncertain, true)),
+    leave: (run: TakenMany, which: readonly FakeBottle[] = these, reason: OutReason = "gifted") =>
+      leaveInCellar(which, run, (b) => writes.lookForOut(b, reason)),
   };
 }
 
@@ -133,10 +148,123 @@ describe("taking several out", () => {
     expect(heldTaking(held.these, settled)).toBeNull();
   });
 
+  it("lets the chosen ones wait while an earlier one is settled first", () => {
+    const [b1, b2, b3] = [{ id: "b1" }, { id: "b2" }, { id: "b3" }];
+    expect(notAskedYet([b2, b3], [b1])).toEqual([b2, b3]); // b1 was asked for before, these two were not
+    expect(notAskedYet([b1, b2], [b1])).toEqual([b2]);
+    expect(notAskedYet([b1], [b1, b2])).toEqual([]);
+    expect(notAskedYet([], [b1])).toEqual([]);
+  });
+
   it("keeps nothing after a run that is certain: all out, or stopped before anything was sent", () => {
     const these = [{ id: "b1" }, { id: "b2" }];
     expect(heldTaking(these, NONE_TAKEN)).toBeNull();
     const stopped = { bottleId: "b2", error: new Error("limit"), uncertain: false };
     expect(heldTaking(these, { ...NONE_TAKEN, stopped })).toBeNull();
+  });
+});
+
+describe("leaving it in the cellar after an answer that was lost", () => {
+  it("drops the try when the bottle is still there, and goes on with the others only", async () => {
+    const s = cellar();
+    s.phone.reachable = false;
+    const lost = await s.go();
+    expect(lost.stopped).toMatchObject({ bottleId: "b1", uncertain: true });
+    s.phone.reachable = true;
+    const { status, these, run } = await s.leave(lost);
+    expect(status).toBe("stays");
+    expect(these.map((b) => b.id)).toEqual(["b2", "b3"]);
+    expect(run).toEqual(NONE_TAKEN);
+    expect(s.sent()).toEqual([]); // it only looked
+    expect(heldTaking(these, run)).toBeNull(); // nothing is held any more
+    await s.go(run, "gifted", these);
+    expect(s.status()).toEqual(["in_cellar", "gifted", "gifted"]);
+  });
+
+  it("counts the bottle, with its Undo, when it had left after all", async () => {
+    const s = cellar();
+    s.faults.dropNextWriteResponse();
+    const { status, these, run } = await s.leave(await s.go());
+    expect(status).toBe("left");
+    expect(run.out).toEqual([{ bottleId: "b1", previous: { locationId: "rack", row: 1, col: 1 } }]);
+    expect(run.stopped).toBeNull();
+    expect(leftToTake(these, run)).toBe(2);
+    expect(s.sent()).toEqual(["/bottles/b1"]);
+  });
+
+  it("says so when someone opened it meanwhile", async () => {
+    const s = cellar();
+    s.phone.reachable = false;
+    const lost = await s.go();
+    s.phone.reachable = true;
+    s.house.bottles[0]!.status = "opened";
+    const { status, run } = await s.leave(lost);
+    expect(status).toBe("left");
+    expect(run).toEqual({
+      out: [],
+      elsewhere: [{ bottleId: "b1", was: "opened" }],
+      stopped: null,
+    });
+  });
+
+  it("drops nothing while that cannot be looked up", async () => {
+    const s = cellar();
+    s.phone.reachable = false;
+    const lost = await s.go();
+    const { status, these, run } = await s.leave(lost);
+    expect(status).toBe("unknown");
+    expect(these).toHaveLength(3);
+    expect(run.stopped).toMatchObject({ bottleId: "b1", uncertain: true });
+  });
+});
+
+describe("bottles ticked while an earlier one waits to be settled", () => {
+  /** b1's answer was lost and its sheet closed; then b2 and b3 are ticked. */
+  async function waiting(lose: (s: ReturnType<typeof cellar>) => void) {
+    const s = cellar();
+    lose(s);
+    const only = s.these.slice(0, 1);
+    const held = heldTaking(only, await s.go(NONE_TAKEN, "gifted", only))!;
+    s.phone.reachable = true;
+    const choosing = toggleTick(toggleTick(startChoosing(), "b2"), "b3");
+    return { s, held, choosing };
+  }
+  /** The page's bottles: the ones still in the cellar. */
+  const here = (s: ReturnType<typeof cellar>) =>
+    s.house.bottles.filter((b) => (b.status ?? "in_cellar") === "in_cellar");
+  const ids = (list: readonly { id: string }[]) => list.map((b) => b.id);
+
+  it("stay ticked when it is settled by trying again, and then go themselves", async () => {
+    const { s, held, choosing } = await waiting((c) => c.faults.dropNextWriteResponse());
+    expect(waitingFor(chosenOf(choosing, s.these), held.these, held.run)).toBe(2);
+    const settled = await s.go(held.run, "gifted", held.these);
+    // nothing waits for it any more, so the sheet no longer says "first the bottle whose answer was lost"
+    expect(waitingFor(chosenOf(choosing, s.these), held.these, settled)).toBe(0);
+
+    const after = afterRun(choosing, here(s), held.these);
+    expect(after.on).toBe(true);
+    const next = chosenOf(after, here(s));
+    expect(ids(next)).toEqual(["b2", "b3"]);
+    await s.go(NONE_TAKEN, "gifted", next);
+    expect(s.sent()).toEqual(["/bottles/b1", "/bottles/b2", "/bottles/b3"]);
+    expect(afterRun(after, here(s), next)).toEqual({ on: false, ticked: new Set() });
+  });
+
+  it("stay ticked when it is left in the cellar, which is not ticked itself", async () => {
+    const { s, held, choosing } = await waiting((c) => (c.phone.reachable = false));
+    const all = toggleTick(choosing, "b1");
+    const found = await s.leave(held.run, held.these);
+    expect(found).toMatchObject({ status: "stays", these: [] });
+    const after = afterRun(all, here(s), held.these);
+    expect(after.on).toBe(true);
+    expect(ids(chosenOf(after, here(s)))).toEqual(["b2", "b3"]);
+  });
+
+  it("the choosing ends with the run when nothing else is ticked, and one that left is not ticked", async () => {
+    const { s, held } = await waiting((c) => c.faults.dropNextWriteResponse());
+    const only = toggleTick(startChoosing(), "b1");
+    expect(afterRun(only, s.these, held.these).on).toBe(false);
+    s.house.bottles[1]!.status = "opened";
+    expect(chosenOf(toggleTick(startChoosing(), "b2"), here(s))).toEqual([]);
   });
 });

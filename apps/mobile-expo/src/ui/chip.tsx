@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { Icon } from "./icon";
 import { Press } from "./press";
+import { useLargeText } from "./large-text";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { fonts, MIN_TOUCH, radii, space } from "./tokens";
@@ -47,6 +48,7 @@ export function Chip({
   disabled = false,
 }: ChipProps) {
   const styles = useStyles();
+  const large = useLargeText();
   const tone = selected ? "onAccent" : "ink2";
   return (
     <Press
@@ -81,7 +83,13 @@ export function Chip({
       >
         {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
         {/* A long name (a place, a producer) wraps inside the pill instead of running off the screen. */}
-        <Text numberOfLines={2} style={styles.label} tone={tone} variant="small" weight="medium">
+        <Text
+          numberOfLines={large ? 0 : 2}
+          style={styles.label}
+          tone={tone}
+          variant="small"
+          weight="medium"
+        >
           {label}
         </Text>
         {count === undefined ? null : (
