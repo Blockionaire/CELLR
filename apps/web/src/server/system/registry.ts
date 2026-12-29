@@ -3465,6 +3465,11 @@ const edges: SystemEdge[] = [
     web("server/privileged/server-calls.ts", 'writer().rpc("catalog_vintage_as_user"'),
     web("server/privileged/server-calls.ts", 'writer().rpc("merge_wines_as_user"'),
     ev(M + "20261227000077_server_calls_expand.sql", "perform private.act_as(p_actor);"),
+    // 0096: a merge keeps the grapes, prices, values and photos of the wine that goes
+    ev(
+      M + "20270115000096_merge_keeps_data.sql",
+      "create or replace function public.merge_wines(p_source uuid, p_target uuid)",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3746,7 +3751,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value or a price arrives, which loses none of them and never mixes grapes (0096)",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
@@ -3756,6 +3761,8 @@ const edges: SystemEdge[] = [
     // 0089: a wish added to the wine that stays, and to the extra, at the moment of the merge
     ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
     ev("scripts/db-avatar-and-merge-concurrency.sh", "merge_wines_as_user"),
+    // 0096: what a merge keeps
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "insert into public.vintage_valuations"),
   ),
   edge(
     "github-actions",
@@ -4370,8 +4377,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.99.0",
-  reviewedOn: "2026-12-28",
+  version: "1.114.0",
+  reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
   edges,

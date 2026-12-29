@@ -1265,6 +1265,7 @@
     "candidates": "Wijnen om mee samen te voegen",
     "none": "Geen andere wijnen om uit te kiezen.",
     "confirm": "Elke fles van {wine}, van alle jaargangen, gaat naar {target}, met wat je erover zei. {wine} verdwijnt dan uit je wijnen.",
+    "ownValue": "Heb je bij beide wijnen voor hetzelfde jaar een eigen waarde ingevuld, dan blijft die van {target} en vervalt de andere.",
     "permanent": "Dit kan niet ongedaan worden gemaakt.",
     "go": "Voeg samen in {target}",
     "done": "{count, plural, one {# fles verplaatst.} other {# flessen verplaatst.}}"

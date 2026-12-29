@@ -88,6 +88,9 @@ export function MergeWineSheet({
                 target: `${target.producer} ${target.name}`,
               })}
             </p>
+            <p className="text-small text-ink-2">
+              {t("ownValue", { target: `${target.producer} ${target.name}` })}
+            </p>
             <p className="text-small text-ink-2">{t("permanent")}</p>
             {error && (
               <p role="alert" className="text-small text-danger">

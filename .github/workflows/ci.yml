@@ -243,7 +243,8 @@ jobs:
       # A profile photo put on at the moment its owner's account deletion takes it (0089): waited for and taken, or
       # refused; never a photo on the profile, or a file, that nothing lists. A wish added to either wine at the moment
       # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
-      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
+      # Two members merging into one wine, and an own value or a price saved at that moment (0096): kept, never a mix.
+      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089, 0096)
         run: bash scripts/db-avatar-and-merge-concurrency.sh
       # Unfinished accounts (0093): a friend request to the account at the moment of the purge, in either order, a code
       # confirmed at that moment, and two runs at once: never a deleted account with something pointing at it, never a

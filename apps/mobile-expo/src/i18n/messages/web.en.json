@@ -1265,6 +1265,7 @@
     "candidates": "Wines to merge with",
     "none": "No other wines to choose from.",
     "confirm": "Every bottle of {wine}, of all vintages, moves to {target}, with what you said about them. {wine} then disappears from your wines.",
+    "ownValue": "If you set your own value on both wines for the same year, the one on {target} stays and the other goes.",
     "permanent": "This can't be undone.",
     "go": "Merge into {target}",
     "done": "{count, plural, one {# bottle moved.} other {# bottles moved.}}"

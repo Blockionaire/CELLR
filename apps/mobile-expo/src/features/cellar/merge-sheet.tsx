@@ -153,6 +153,7 @@ export function MergeSheet({
               target: targetName,
             })}
           </Text>
+          <Text tone="ink2">{t("ownValue", { target: targetName })}</Text>
           <Text tone="ink2" weight="medium">
             {t("permanent")}
           </Text>

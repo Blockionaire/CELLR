@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { WineSummary } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { ApiError, type ApiClient } from "../../api/client";
@@ -101,5 +102,20 @@ describe("merging a wine", () => {
     const merger = createMerger(api, EXTRA, null);
     await expect(merger.merge(REAL)).rejects.toBe(lost);
     expect(await merger.merge(REAL)).toEqual({ kind: "merged", result: RESULT });
+  });
+});
+
+describe("what is said before a merge", () => {
+  it("says whose own value stays, on the page with the button that merges, in the app and on the website", () => {
+    const app = readFileSync(new URL("./merge-sheet.tsx", import.meta.url), "utf8");
+    const web = readFileSync(
+      new URL("../../../../web/src/features/cellar/merge-wine-sheet.tsx", import.meta.url),
+      "utf8",
+    );
+    for (const sheet of [app, web]) {
+      const said = sheet.indexOf('t("ownValue"');
+      expect(said).toBeGreaterThan(sheet.indexOf('t("confirm"'));
+      expect(said).toBeLessThan(sheet.indexOf('t("permanent")'));
+    }
   });
 });

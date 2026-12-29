@@ -28,6 +28,11 @@
 #   m. the household deleted by its owner while a member's merge in it waits for a wine: the deletion waits; no deadlock;
 #   n. the only member leaves while their own merge waits (the household goes with them): the merge is undone; no
 #      deadlock.
+# What a merge keeps (migration 0096), at the moment somebody else changes it:
+#   o. two members merge two other wines into the same one at once: one waits for the other; the wine has the grapes of
+#      one of them, never a mix, the prices of both, and one own value;
+#   p. the own value of the extra saved while the merge is about to take it: waited for, and kept;
+#   q. a price being saved for the extra: the merge waits for it and keeps it.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-avatar-and-merge-concurrency.sh
 set -euo pipefail
@@ -457,3 +462,81 @@ grep -q "membership_changing" "$OUT/m1" || { cat "$OUT/m1"; fail "n: the merge w
 grep -qi error "$OUT/leave" && { cat "$OUT/leave"; fail "n: leaving failed"; }
 [ "$(su "select count(*) from public.households where id = '$HN'")" = 0 ] || fail "n: the household is still there"
 ok "n: the only member leaves while their own merge waits: the merge is undone (40001), the household goes; no deadlock"
+
+# ---- o to q: what a merge keeps (0096) -----------------------------------------------------------------------------------
+member2 "$H"
+year_of() { su "insert into public.wine_vintages (wine_id, year) values ('$1', 2015) returning id"; }
+grape() { # wine, grape, share
+  su "insert into public.grapes (name, normalized_name, color) values ('$2', lower('$2'), 'red') on conflict do nothing;
+      insert into public.wine_grapes (wine_id, grape_id, pct) select '$1', id, $3 from public.grapes where name = '$2'" >/dev/null
+}
+price() { echo "insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$H', '$1', $2, $2, 'EUR')"; }
+own() { echo "insert into public.vintage_insights (household_id, vintage_id, my_value_cents) values ('$H', '$1', $2)"; }
+target_of() { su "select id from public.wine_vintages where wine_id = '$1' and year = 2015"; }
+
+# o. two members merge two other wines into the same one: both start and wait for it, then go one after the other
+A_W="$(wine_in "$H" "First O")"; B_W="$(wine_in "$H" "Second O")"; C_W="$(wine_in "$H" "Right O")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+grape "$A_W" "Testgrape A" 60; grape "$A_W" "Testgrape B" 40; grape "$B_W" "Testgrape C" 100
+su "$(price "$A_V" 1000); $(price "$B_V" 2000); $(own "$A_V" 111); $(own "$B_V" 222)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$C_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$C_W" >"$OUT/m1" ) &
+M1=$!
+( export PGAPPNAME=cellr_m2; merge_as 2 "$B_W" "$C_W" >"$OUT/m2" ) &
+M2=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "o: the first merge did not wait for the wine"; }
+blocked_or_done "$M2" cellr_m2
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m2"; gate_open; fail "o: the second merge did not wait for the wine"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$M2" || true
+grep -qi error "$OUT/m1" "$OUT/m2" && { cat "$OUT/m1" "$OUT/m2"; fail "o: a merge failed"; }
+[ "$(wine_left "$A_W")$(wine_left "$B_W")" = 00 ] || fail "o: a wine was not merged"
+GRAPES="$(su "select string_agg(g.name || ' ' || wg.pct, ',' order by g.name) from public.wine_grapes wg join public.grapes g on g.id = wg.grape_id where wg.wine_id = '$C_W'")"
+case "$GRAPES" in
+  "Testgrape A 60.00,Testgrape B 40.00") OWN=111 ;;
+  "Testgrape C 100.00") OWN=222 ;;
+  *) fail "o: the wine has a mix of grapes, or none: '$GRAPES'" ;;
+esac
+C_V="$(target_of "$C_W")"
+[ "$(su "select string_agg(low_cents::text, ',' order by low_cents) from public.vintage_valuations where vintage_id = '$C_V'")" = "1000,2000" ] || fail "o: a price was lost"
+[ "$(su "select string_agg(my_value_cents::text, ',') from public.vintage_insights where vintage_id = '$C_V'")" = "$OWN" ] || fail "o: the own value is not that of the merge that came first"
+ok "o: two members merge two wines into the same one at once: the grapes and own value of the first, never a mix, and the prices of both"
+
+# p. the own value of the extra is saved while the merge is about to take it
+A_W="$(wine_in "$H" "Extra P")"; B_W="$(wine_in "$H" "Right P")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+su "$(own "$A_V" 100)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "update public.vintage_insights set my_value_cents = 4500 where vintage_id = '$A_V'" "select 1" >"$OUT/own" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "p: the merge did not wait for the value being saved"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/own" "$OUT/m1" && { cat "$OUT/own" "$OUT/m1"; fail "p: the value or the merge failed"; }
+[ "$(su "select my_value_cents from public.vintage_insights where vintage_id = '$B_V'")" = 4500 ] || fail "p: the value saved just before the merge was lost"
+ok "p: the own value of the extra saved at the moment of the merge: waited for, and kept"
+
+# q. a price is being saved for the extra
+A_W="$(wine_in "$H" "Extra Q")"; B_W="$(wine_in "$H" "Right Q")"
+A_V="$(year_of "$A_W")"
+gate_close
+SESSION_ACTOR=as_root held 0 "$(price "$A_V" 3000)" "select 1" >"$OUT/price" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "q: the merge did not wait for the price being saved"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/price" "$OUT/m1" && { cat "$OUT/price" "$OUT/m1"; fail "q: the price or the merge failed"; }
+[ "$(su "select low_cents from public.vintage_valuations where vintage_id = '$(target_of "$B_W")'")" = 3000 ] || fail "q: the price saved just before the merge was lost"
+ok "q: a price being saved for the extra at the moment of the merge: waited for, and kept"

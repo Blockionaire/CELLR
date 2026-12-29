@@ -1373,7 +1373,8 @@ check) was busy. Rerun later.
 - An entry listed for someone who keeps their account and never changes their photo again stays until their account
   is deleted (see "What clears the list"). Its file is usually already gone.
 - A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
-  its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+  its maximum price, as before; only its note is guarded. The merge dialog does not say so. (0096, §2q: the wish that stays
+  gets that price when it has none.)
 - Deleting a sign-in clears `wines.created_by` (on delete set null) on that person's wines in the order the database
   finds them, while a merge locks its two wines in the order of their ids. When both meet on the same two wines, the
   database aborts one side (40P01): a merge changed nothing and can be tried again, and the deletion finishes at its
@@ -1389,7 +1390,7 @@ check) was busy. Rerun later.
   that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
   letting only the server set the path.
 - **A merge loses the extra wine's saved valuations** (`vintage_valuations` of its vintages go with them). The next
-  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge.
+  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge. (Done in 0096, §2q.)
 - **`removeAccountAvatar` (`server/account/content.ts`) has no time budget**, unlike the steps around it. A slow
   Storage can make one request of the deletion run long; the next try carries on. A fix: give it the same budget.
 
@@ -2539,6 +2540,95 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   seen. Every upload of the apps lies in a folder named after the person or their household, and an unfinished
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
+
+## 2q. Release 0096 (merging two wines keeps what is known about the wine that goes): after 0089, in any order with the app
+
+One file, `20270115000096_merge_keeps_data.sql`, applied with the owner's go after two reviews. It replaces one function,
+`merge_wines`, with 0089's text and the parts marked `0096`: same signature, answer, refusals, locks and grants. No table,
+column, trigger, policy or right changes, and applying it changes no row. It cannot bring back what earlier merges lost.
+
+**What it does.** A merge deletes the wine that goes, and everything that still pointed at it went along. The header of the
+file lists every table that points at a wine or a vintage. In short:
+
+| What                                                                                                                                                                        | In a merge                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bottles (with photos and occasions), tastings, stars, where the data came from                                                                                              | moved, as before                                                                                                                                        |
+| Years, wishes                                                                                                                                                               | combined, as before; two wishes for one year with different notes are refused                                                                           |
+| **Grapes** and their shares                                                                                                                                                 | **were lost.** Now: a wine of the household without grapes gets them; one that has grapes keeps its own, never a mix                                    |
+| **Prices looked up** (`vintage_valuations`)                                                                                                                                 | **were lost.** Now: all kept, one history for each year, each with its own date, pages and bottle size                                                  |
+| **The own value and the wine profile** (`vintage_insights`)                                                                                                                 | **one was lost** when the wine that stays had only the other. Now each fills what is empty; where both have one, the one of the wine that stays is kept |
+| **Alcohol** of a year, **the highest price** of a wish, **reminders** already sent, **bottle photos** sent in                                                               | **were lost** (a photo lost its wine). Now kept, never over what the wine that stays has                                                                |
+| The wait after a price that was not found (`valuation_misses`)                                                                                                              | goes, on purpose (below)                                                                                                                                |
+| A verified catalogue link and catalogue evidence, other names, a picture published for that wine, a published review, the wine's own history, claims of a request under way | go, on purpose: they are about that wine under its own name, or last minutes                                                                            |
+| Points earned with a photo                                                                                                                                                  | stay with the person; the ledger is never rewritten and keeps naming the wine that is gone                                                              |
+
+A database test compares that list with the database's own foreign keys, so a new table that points at a wine fails until
+somebody decided what a merge does with it.
+
+**The shared catalogue is never filled from a household.** When the wine that stays is a catalogue wine without grapes or
+alcohol, those of the household's wine go: one household may not write what every household reads.
+
+**The year that is held back.** After a price lookup that found nothing, CELLR waits 14 days before the next one for that
+year, because each lookup costs money (0090). A merge ends that wait. The wait belongs to the question that was asked, with
+the producer and name of the wine that goes in it. Under the name of the wine that stays it is another question, and the
+server does not wait for it, so moving the row would change nothing except when both wines have exactly the same names. It
+stays as 0090 decided. The most it can cost is one lookup, and only when a person asks for it.
+
+**The order with the app is free.** The old server and apps call the same function and get the same answer. The new ones
+add one sentence before a merge ("If you set your own value on both wines for the same year, the one on … stays and the
+other goes."), which is true for 0089's function too.
+
+**Before you start.** Two reviews and the owner's yes; the checks are green on the head; a recent production backup is
+checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows the version before `20270115000096` in
+`supabase/migrations` as the last one applied remotely (0094 and 0095 are releases of their own; `db push` would send them
+along if they are in the checkout and not applied yet). **Anything else: stop.** Then, read-only, on each target:
+
+```sql
+-- the function is exactly 0089's: true. False: somebody changed it since; stop, this release would undo that change
+select md5(prosrc) = 'f3748e1c0470358a1a797472865e4382' as is_0089
+from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+
+-- write these numbers down
+select (select count(*) from public.wines) as wines, (select count(*) from public.wine_grapes) as grapes,
+       (select count(*) from public.vintage_valuations) as prices, (select count(*) from public.vintage_insights) as insights,
+       (select count(*) from public.wishlist_items) as wishes, (select count(*) from public.drink_notices) as reminders,
+       (select count(*) from public.bottle_photo_submissions) as photos;
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
+`20270115000096_merge_keeps_data.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check` (no difference: the signature is the same). Then, read-only:
+
+```sql
+select position('0096: the grapes' in p.prosrc) > 0                                    as is_0096,    -- t
+       p.prosecdef and p.proconfig = array['search_path=""']                           as settings,   -- t
+       has_function_privilege('authenticated', p.oid, 'execute')                       as signed_in,  -- f
+       has_function_privilege('anon', p.oid, 'execute')                                as visitor,    -- f
+       has_function_privilege('service_role', 'public.merge_wines_as_user(uuid, uuid, uuid)', 'execute') as server -- t
+from pg_proc p where p.oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+```
+
+and the numbers again: the same as before, apart from what people did in between.
+
+**On staging, with a test account,** before production: enter a wine with grapes, a year and your own value; enter it again
+under another name with the same year and no grapes; merge the first into the second. The second has the grapes and the
+value.
+
+**Rolling back** is a new migration with 0089's text of the function. It takes nothing back: what was kept stays kept.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0096 is applied. Rerun it.
+
+**Known and accepted.**
+
+- A price lookup that is running for the wine that goes when the merge happens is lost, though it was paid for: its answer
+  arrives for a wine that is gone. The person asks again.
+- A published review gives way when its tasting moves to another wine (0052); the person can publish it again there. The
+  merge screen does not say so.
+- Someone whose photo of the wine that goes was rejected can earn its points once more by sending a photo of the wine that
+  stays: the ledger still names the wine that is gone. A photo that waits, was approved or was used blocks that, as before.
+- A merge can meet a member's account deletion on one more kind of row (reminders). As in §2j, the database then aborts one
+  side whole (40P01), and trying again works.
+- There is no undo of a merge, and the screens say so.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
