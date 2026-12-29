@@ -1,5 +1,6 @@
 import { normalizeText, type WineType } from "./cellar";
 import type { LabelFacts } from "./scan";
+import { ALSO_A_PLACE } from "./grapes";
 import { knownPlace, placeKey } from "./wine-places";
 
 /**
@@ -166,9 +167,6 @@ const KIND_OF_GRAPE: ReadonlyMap<string, WineType> = new Map<string, WineType>([
   ...RED.map((g) => [g, "red"] as const),
 ]);
 const LONGEST = Math.max(...[...KIND_OF_GRAPE.keys()].map((g) => g.split(" ").length));
-
-/** Also the name of a place ("Vino Nobile di Montepulciano"): a grape only where the label lists its grapes. */
-const ALSO_A_PLACE: ReadonlySet<string> = new Set(["montepulciano"]);
 
 /**
  * Words that leave the kind in doubt when they stand outside a grape's own name: "Tempranillo Blanco" is no red,

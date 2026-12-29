@@ -1360,11 +1360,51 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
       }) as unknown as ScanResult;
     await ctx.shoot(2);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
-    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: "FR", region: null });
+    const nothing = { type: null, countryCode: null, region: null, grapes: null };
+    expect(workedOutOf(ctx.item(1))).toEqual({ ...nothing, countryCode: "FR" });
     // printed on the label: nothing to say
-    expect(workedOutOf(ctx.item(2))).toEqual({ countryCode: null, region: null });
+    expect(workedOutOf(ctx.item(2))).toEqual(nothing);
     ctx.flow.editNew(key(1), { ...ctx.item(1).fields, countryCode: "LU" });
-    expect(workedOutOf(ctx.item(1))).toEqual({ countryCode: null, region: null });
+    expect(workedOutOf(ctx.item(1))).toEqual(nothing);
+  });
+
+  it("names a kind and a grape that were worked out from the label's name", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({
+        ...unknownWine(),
+        facts: facts({ producer: "Trimbach", name: "Riesling", type: null, grapes: [] }),
+      }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(workedOutOf(ctx.item(1))).toMatchObject({ type: "white", grapes: "Riesling" });
+  });
+
+  it("never adds a grape as the producer by itself, nor a wine with something to look at", async () => {
+    const ctx = setup();
+    const alsace = { region: "Alsace", appellation: "Alsace", countryCode: "FR", grapes: [] };
+    const labels = [
+      // a label with one big word: read as the producer and as the name
+      { ...alsace, producer: "Gewurztraminer", name: "Gewurztraminer", type: null },
+      // a producer that is a place, and a white under a red's name: it may be right, and is looked at first
+      { producer: "Margaux", name: "Réserve", type: "red" },
+      { ...alsace, producer: "Trimbach", name: "Réserve", type: "white", countryCode: "IT" },
+      { ...alsace, producer: "Trimbach", name: "Réserve", type: "white" },
+    ];
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ({ ...unknownWine(), facts: facts(labels[n++] as never) }) as unknown as ScanResult;
+    await ctx.shoot(4);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({ wine: null, missing: "producer" });
+    expect(ctx.item(1).fields).toMatchObject({ producer: "", grapes: "Gewurztraminer" });
+    expect([1, 2, 3, 4].map((i) => stateOf(ctx.batch(), ctx.item(i)))).toEqual([
+      "check",
+      "check",
+      "check",
+      "found",
+    ]);
+    // the person may say that it is right
+    ctx.flow.confirm(key(2));
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
   });
 
   it("a spot taken meanwhile (409) adds nothing; the same key goes to the next proposal", async () => {

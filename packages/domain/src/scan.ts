@@ -13,7 +13,7 @@ import type { RateLimitInfo } from "./errors";
 import type { ImageRef } from "./image";
 import type { Quad } from "./label-crop";
 import type { RecordSuggestion } from "./record-suggestions";
-import { grapeNamed, splitGrapes } from "./grapes";
+import { ALSO_A_PLACE, grapeNamed, splitGrapes } from "./grapes";
 import { notAMaker, type NotAMaker } from "./maker-name";
 import { derivePlace, knownPlace, placeIssue } from "./wine-places";
 
@@ -179,15 +179,12 @@ export function countryRead(
   return issue?.field === "countryCode" && issue.kind === "differs" ? null : facts.countryCode;
 }
 
-/** Grapes that are a place too, which our list of places does not have: as a wine's name they settle nothing. */
-const ALSO_PLACES: ReadonlySet<string> = new Set(["montepulciano"]);
-
 /** The grapes a name is, when it is nothing else: "Gewürztraminer", not "Montepulciano". */
 const grapesNamed = (text: string | null): string[] => {
   const names = splitGrapes(text ?? "");
   return names.length > 0 &&
     names.every((g) => grapeNamed(g) !== null) &&
-    !names.some((g) => ALSO_PLACES.has(normalizeText(g)) || knownPlace(g)?.countries.length)
+    !names.some((g) => ALSO_A_PLACE.has(normalizeText(g)) || knownPlace(g)?.countries.length)
     ? names
     : [];
 };

@@ -260,6 +260,9 @@ const withoutShare = (text: string) => text.replace(SHARE, " ").replace(/\s+/g, 
 export const grapeNamed = (text: string): GrapeName | null =>
   byName().get(normalizeText(withoutShare(text))) ?? null;
 
+/** Also the name of a place ("Vino Nobile di Montepulciano"): a grape only where the label lists its grapes. */
+export const ALSO_A_PLACE: ReadonlySet<string> = new Set(["montepulciano"]);
+
 /** Other grapes, not in the list or more than one: never taken for a slip of the pen of the one they look like. */
 const NO_SLIP: ReadonlySet<string> = new Set([
   "lairen",
