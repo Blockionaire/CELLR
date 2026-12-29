@@ -5,7 +5,7 @@ import {
   type RateLimitSetting,
   type ScanAllowanceOverrides,
 } from "@cellr/domain";
-import { logError } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import type { RateLimitRepository } from "./repository";
 
 export interface RateLimit {
@@ -82,23 +82,54 @@ export function createRateLimiter(repo: RateLimitRepository) {
       return null;
     }
   };
+  const limited = ({ bucket, limit, windowSeconds }: RateLimit, retryAfterSeconds: number | null) =>
+    new DomainError("RATE_LIMITED", undefined, {
+      retryable: true,
+      limit: { name: bucket, max: limit, windowSeconds, retryAfterSeconds },
+    });
+  const enforce = async (rate: RateLimit): Promise<void> => {
+    if (!(await repo.consume(rate.bucket, rate.limit, rate.windowSeconds))) {
+      throw limited(rate, await retryAfter(rate.bucket, rate.limit, rate.windowSeconds));
+    }
+  };
   return {
     /**
      * Counts this call, or throws RATE_LIMITED (retryable) when the budget is spent. The error says which limit it
      * was and, where the server can tell, in how many seconds the person can go on.
      */
-    async enforce({ bucket, limit, windowSeconds }: RateLimit): Promise<void> {
-      if (!(await repo.consume(bucket, limit, windowSeconds))) {
-        throw new DomainError("RATE_LIMITED", undefined, {
-          retryable: true,
-          limit: {
-            name: bucket,
-            max: limit,
-            windowSeconds,
-            retryAfterSeconds: await retryAfter(bucket, limit, windowSeconds),
-          },
-        });
+    enforce,
+
+    /**
+     * For a call that should only count when it worked (a label scan, B9): its place in the budget is reserved
+     * atomically now (migration 0097), so calls at the same moment can never pass the budget; RATE_LIMITED, exactly
+     * as `enforce`, when it is spent. The caller gives the place back with `release()` when the call failed, and
+     * keeps it when it worked. `release()` never throws and gives back at most once.
+     *
+     * Without 0097 (the function is missing), the call is counted as `enforce` counts it and `release()` does
+     * nothing: exactly as before, never more open.
+     */
+    async ticket(rate: RateLimit): Promise<{ release: () => Promise<void> }> {
+      const reserved = await repo.reserve(rate.bucket, rate.limit, rate.windowSeconds);
+      if (reserved === "unavailable") {
+        await enforce(rate);
+        return { release: async () => {} };
       }
+      if (reserved === null)
+        throw limited(rate, await retryAfter(rate.bucket, rate.limit, rate.windowSeconds));
+      let released = false;
+      return {
+        release: async () => {
+          if (released) return;
+          released = true;
+          try {
+            // false: not given back (the hour's ceiling of give-backs, or past the two minutes): the scan counts
+            if (!(await repo.release(reserved)))
+              logWarn("rate_limit_kept", { bucket: rate.bucket });
+          } catch (error) {
+            logError("rate_limit_not_given_back", error, { bucket: rate.bucket });
+          }
+        },
+      };
     },
   };
 }

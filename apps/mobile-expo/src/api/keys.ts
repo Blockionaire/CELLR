@@ -169,6 +169,13 @@ export const membersKey = (userId: string, householdId: string) =>
 export const invitesKey = (userId: string, householdId: string) =>
   ["invites", userId, householdId] as const;
 
+/** `GET /wines/:id/merge?into=`: what one merge would take away. Of the `wines` kind, as the choice it belongs to. */
+export const mergeLossesKey = (
+  userId: string,
+  householdId: string,
+  wineId: string,
+  intoWineId: string,
+) => ["wines", userId, householdId, "merge", wineId, intoWineId] as const;
 /** `GET /wishlist`: the wines the household would like to buy. */
 export const wishlistKey = (userId: string, householdId: string) =>
   ["wishlist", userId, householdId] as const;

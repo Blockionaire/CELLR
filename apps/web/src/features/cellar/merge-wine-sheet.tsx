@@ -1,12 +1,14 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   ERROR_MESSAGES,
   mergeCandidates,
+  mergeLostFacts,
+  type MergeLosses,
   type MergeWineResult,
   type VintageDetail,
   type WineSummary,
@@ -49,6 +51,16 @@ export function MergeWineSheet({
     [wines.data, detail.wine.id, query],
   );
 
+  // What this choice would take away, asked each time it is made: it is said before the button can be pressed.
+  const losses = useQuery({
+    queryKey: ["mergeLosses", detail.wine.id, target?.id],
+    queryFn: () => api.get<MergeLosses>(`/wines/${detail.wine.id}/merge?into=${target!.id}`),
+    enabled: open && target !== null,
+    retry: 1,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+
   const merge = useMutation({
     mutationFn: (into: WineSummary) =>
       api.post<MergeWineResult>(`/wines/${detail.wine.id}/merge`, {
@@ -61,7 +73,11 @@ export function MergeWineSheet({
       onClose();
       router.replace(`/cellar/${result.vintageId}`);
     },
-    onError: (e) => setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES)),
+    onError: (e) => {
+      setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
+      // someone may just have changed what would be lost
+      void losses.refetch();
+    },
   });
 
   const close = () => {
@@ -88,6 +104,15 @@ export function MergeWineSheet({
                 target: `${target.producer} ${target.name}`,
               })}
             </p>
+            <p className="text-small text-ink-2">
+              {t("ownValue", { target: `${target.producer} ${target.name}` })}
+            </p>
+            <LossLines
+              losses={losses.data ?? null}
+              failed={losses.isError}
+              wine={`${detail.wine.producer} ${detail.wine.name}`}
+              target={`${target.producer} ${target.name}`}
+            />
             <p className="text-small text-ink-2">{t("permanent")}</p>
             {error && (
               <p role="alert" className="text-small text-danger">
@@ -99,6 +124,7 @@ export function MergeWineSheet({
                 size="lg"
                 block
                 loading={merge.isPending}
+                disabled={losses.isPending}
                 onClick={() => merge.mutate(target)}
               >
                 {t("go", { target: target.name })}
@@ -141,5 +167,39 @@ export function MergeWineSheet({
           </div>
         ))}
     </Sheet>
+  );
+}
+
+/** What is lost for good with this choice, only where it applies; or that it could not be checked. */
+function LossLines({
+  losses,
+  failed,
+  wine,
+  target,
+}: {
+  losses: MergeLosses | null;
+  failed: boolean;
+  wine: string;
+  target: string;
+}) {
+  const t = useTranslations("merge");
+  const what = losses && mergeLostFacts(losses);
+  const lines = failed
+    ? [t("losesUnknown", { wine })]
+    : losses
+      ? [
+          ...(what ? [t(losses.shared ? "losesShared" : "losesOwn", { what, wine, target })] : []),
+          ...(losses.reviews > 0 ? [t("losesReviews", { count: losses.reviews, wine })] : []),
+        ]
+      : [];
+  return (
+    <div aria-live="polite" className="flex flex-col gap-5">
+      {!losses && !failed && <p className="text-small text-ink-2">{t("checking")}</p>}
+      {lines.map((line) => (
+        <p key={line} className="text-small text-danger">
+          {line}
+        </p>
+      ))}
+    </div>
   );
 }

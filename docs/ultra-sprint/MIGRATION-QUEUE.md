@@ -35,9 +35,14 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Applied on staging and production; #347 merged; `../MIGRATIONS.md` §2j                      |
 | 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Applied on staging and production, and in `main`; `../MIGRATIONS.md` §2k                    |
 | 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Applied on staging and production; #404 merged; `../MIGRATIONS.md` §2l                      |
-| 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Next: the owner agreed to it on 2026-12-28; not applied; `../MIGRATIONS.md` §2m             |
+| 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Applied on staging and production; `../MIGRATIONS.md` §2m                                   |
 | 0093      | `20270112000093_unfinished_accounts_purge.sql`                                    | #409              | On `main`, installed switched off; `../MIGRATIONS.md` §2n                                   |
-| 0094      | `20270113000094_more_grapes.sql`                                                  | grape list        | New rows only; needs both database reviewers and the owner; `../MIGRATIONS.md` §2o          |
+| 0094      | `20270113000094_more_grapes.sql`                                                  | #439              | Applied on staging and production; `../MIGRATIONS.md` §2o                                   |
+| 0095      | `20270114000095_photo_storage_use_and_rls_helper.sql`                             | #456              | Applied on staging and production; `../MIGRATIONS.md` §2p                                   |
+| 0096      | `20270115000096_merge_keeps_data.sql`                                             | #458              | Applied on staging and production; `../MIGRATIONS.md` §2q                                   |
+| 0097      | `20270116000097_scan_reservations.sql`                                            | #460              | Applied on staging and production; `../MIGRATIONS.md` §2s                                   |
+| 0098      | `20270117000098_checked_wine_profiles.sql`                                        | #464              | Applied on staging and production; `../MIGRATIONS.md` §2r; nothing calls it yet             |
+| 0099      | `20270118000099_bottle_art_small.sql`                                             | #482              | Applied on staging and production; `../MIGRATIONS.md` §2t                                   |
 | 0102      | `20270121000102_wish_folders.sql`                                                 | draft PR          | Draft, applied nowhere; two reviews and the owner first; `../MIGRATIONS.md`, "Release 0102" |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must

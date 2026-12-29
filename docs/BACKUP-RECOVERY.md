@@ -500,7 +500,8 @@ Storage backup brings the bytes.
    had (uploaded after it, or deleted before it): list them for the owner.
 
 5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED
-   and the AI consent step of §7.6 has run on the restored database.
+   and the AI consent step of §7.6 has run on the restored database. Once shared wine profiles are in use (0098): also after
+   the withdrawals since the backup were made again (`MIGRATIONS.md`, "Release 0098", "After a restore from a backup").
 6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost (with the number of AI
    consents §7.6 withdrew).
 

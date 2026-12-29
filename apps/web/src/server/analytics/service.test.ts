@@ -10,7 +10,7 @@ describe("analytics service", () => {
   it("records the event after spending from the events budget", async () => {
     const order: string[] = [];
     const repo: AnalyticsRepository = { record: vi.fn(async () => void order.push("record")) };
-    const limiter: RateLimiter = {
+    const limiter: Pick<RateLimiter, "enforce"> = {
       enforce: vi.fn(async (l) => void order.push(`limit:${l.bucket}`)),
     };
     await createAnalyticsService(repo, limiter).track(event);
@@ -19,7 +19,7 @@ describe("analytics service", () => {
   });
   it("records nothing once the limit is hit", async () => {
     const repo: AnalyticsRepository = { record: vi.fn() };
-    const limiter: RateLimiter = {
+    const limiter: Pick<RateLimiter, "enforce"> = {
       enforce: async () => {
         throw new DomainError("RATE_LIMITED", undefined, { retryable: true });
       },

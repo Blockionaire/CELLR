@@ -6,6 +6,9 @@ import {
   extrasInputOf,
   hasExtrasDraft,
   mergeCandidates,
+  mergeFactsLost,
+  mergeLostFacts,
+  type MergeFacts,
   purchaseChanges,
   purchaseDraftOf,
   purchaseForm,
@@ -166,5 +169,44 @@ describe("the vintages of a ratings block", () => {
     expect(ratingVintages(data, 2019)).toEqual(["all", 2019, 2020, 2018, "nv"]);
     expect(ratingVintages(data, "all")).toEqual(["all", 2020, 2018, "nv"]);
     expect(ratingVintages({ vintages: [] }, vintageFilterOf(null))).toEqual(["all", "nv"]);
+  });
+});
+
+describe("what a merge takes away of the wine that goes", () => {
+  const facts = (over: Partial<MergeFacts> = {}): MergeFacts => ({
+    shared: false,
+    grapes: [],
+    years: [],
+    ...over,
+  });
+  const full = facts({ grapes: [{ id: 1, pct: 80 }], years: [{ year: 2015, abv: 13.5 }] });
+
+  it("nothing, when the household's wine that stays has none of it, or the same", () => {
+    expect(mergeFactsLost(full, facts())).toEqual({ shared: false, grapes: false, alcohol: false });
+    expect(mergeFactsLost(full, full)).toEqual({ shared: false, grapes: false, alcohol: false });
+    expect(mergeLostFacts(mergeFactsLost(full, full))).toBeNull();
+  });
+  it("its grapes, also when only the shares differ, and its alcohol of the same year", () => {
+    const other = facts({ grapes: [{ id: 1, pct: 60 }], years: [{ year: 2015, abv: 14 }] });
+    expect(mergeLostFacts(mergeFactsLost(full, other))).toBe("both");
+    expect(
+      mergeLostFacts(mergeFactsLost(full, facts({ years: [{ year: 2016, abv: 14 }] }))),
+    ).toBeNull();
+    expect(mergeLostFacts(mergeFactsLost(full, facts({ grapes: [{ id: 2, pct: null }] })))).toBe(
+      "grapes",
+    );
+  });
+  it("everything a shared catalogue wine does not have itself", () => {
+    expect(mergeFactsLost(full, facts({ shared: true }))).toEqual({
+      shared: true,
+      grapes: true,
+      alcohol: true,
+    });
+    expect(mergeFactsLost(full, { ...full, shared: true })).toEqual({
+      shared: true,
+      grapes: false,
+      alcohol: false,
+    });
+    expect(mergeFactsLost(facts(), facts({ shared: true })).grapes).toBe(false);
   });
 });

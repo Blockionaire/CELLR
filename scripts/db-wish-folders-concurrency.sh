@@ -19,16 +19,19 @@ trap cleanup EXIT
 fail() { echo "✗ $1" >&2; exit 1; }
 ok() { echo "✓ $1"; }
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
-# one transaction of user 1, the second session of a race
-second() { PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $1; commit;" 2>&1; }
+# one transaction of user 1, the second session of a race; with SESSION_ACTOR=as_server the server's, which is who merges
+second() { PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.${SESSION_ACTOR:-as_user}(1); $1; commit;" 2>&1; }
 
 start_temp_cluster 25502
 apply_schema "$ROOT" >/dev/null 2>&1 || fail "the schema did not apply"
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
 su "select test.mk_users(1)" >/dev/null
+su "create function test.as_server(n int) returns void language plpgsql as \$\$ begin perform test.as_service(); end \$\$" >/dev/null
 psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); select public.create_household('One'); commit;" >/dev/null
 H="$(su "select id from public.households")"
 
+# the merge as the app asks for it: the server, for user 1
+merge() { echo "select public.merge_wines_as_user(test.uid(1), '$1', '$2')"; }
 wine() {
   su "with p as (insert into public.producers (name, country_code, owner_household_id) values ('Domaine $1', 'FR', '$H') returning id)
       insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
@@ -46,7 +49,7 @@ gate_close
 held 1 "delete from public.wish_folders where id = '$F'" "select 1" >"$OUT/delete" &
 A=$!
 parked "$A"
-second "select public.merge_wines('$A_W', '$B_W')" >"$OUT/merge" &
+SESSION_ACTOR=as_server second "$(merge "$A_W" "$B_W")" >"$OUT/merge" &
 B=$!
 blocked_or_done "$B"
 [ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "a: the merge did not wait for the folder being deleted"; }
@@ -59,7 +62,7 @@ ok "a: a folder being deleted: the merge waits for it, and the wish moves along 
 # ---- b. the merge first -------------------------------------------------------------------------------------------
 A_W="$(wine "Extra B")"; B_W="$(wine "Right B")"; F="$(folder "Folder B")"; wish "$A_W" keep "$F" >/dev/null
 gate_close
-held 1 "select public.merge_wines('$A_W', '$B_W')" "select 1" >"$OUT/merge" &
+SESSION_ACTOR=as_server held 1 "$(merge "$A_W" "$B_W")" "select 1" >"$OUT/merge" &
 A=$!
 parked "$A"
 second "delete from public.wish_folders where id = '$F'" >"$OUT/delete" &

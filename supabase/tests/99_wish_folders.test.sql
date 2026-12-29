@@ -2,6 +2,7 @@
 -- household or in none; deleting a folder keeps its wishes; merging two wines keeps the folders. One transaction. Races
 -- between sessions: scripts/db-wish-folders-concurrency.sh.
 begin;
+\ir _api_caller.sql
 create function test.f_wine(h uuid, name text) returns uuid language plpgsql as $$
 declare p uuid; w uuid;
 begin
@@ -38,9 +39,11 @@ begin
   perform test.rec('the trigger function is no one''s to call',
     not has_function_privilege('authenticated', 'private.wish_folders_limit()', 'execute')
     and not has_function_privilege('service_role', 'private.wish_folders_limit()', 'execute'));
-  perform test.rec('merge_wines keeps its rights: a session may call it, a visitor may not',
-    has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute')
-    and not has_function_privilege('anon', 'public.merge_wines(uuid, uuid)', 'execute'));
+  perform test.rec('replacing merge_wines opens it to no session: only the server merges, for the person who asks',
+    not has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.merge_wines(uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.merge_wines_as_user(uuid, uuid, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.merge_wines_as_user(uuid, uuid, uuid)', 'execute'));
 
   -- ---- making folders --------------------------------------------------------------------------------------------
   perform test.as_user(1);
@@ -126,7 +129,7 @@ begin
   insert into public.wishlist_items (household_id, wine_id, year, folder_id) values (h1, a, 2016, gifts), (h1, a, 2017, gifts);
   insert into public.wishlist_items (household_id, wine_id) values (h1, a);
   insert into public.wishlist_items (household_id, wine_id, year, folder_id, max_price_cents) values (h1, b, 2016, null, 1500), (h1, b, 2017, summer, null);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform public.merge_wines(a, b);
   perform test.rec('a wish that moves to the other wine stays in its folder, note and all',
     test.f_folder(b, 2015) = 'Summer' and (select note from public.wishlist_items where wine_id = b and year = 2015) = 'as before');
@@ -143,6 +146,7 @@ begin
   a := test.f_wine(h1, 'Extra two');
   perform test.as_user(1);
   insert into public.wishlist_items (household_id, wine_id, year, folder_id, max_price_cents) values (h1, a, 2017, gifts, 2500);
+  perform test.as_api_caller(1);
   perform public.merge_wines(a, b);
   perform test.rec('the price is still filled in when only the folder is there already',
     (select max_price_cents from public.wishlist_items where wine_id = b and year = 2017) = 2500 and test.f_folder(b, 2017) = 'Summer');

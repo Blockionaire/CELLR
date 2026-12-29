@@ -47,7 +47,7 @@ const PAGE_BYTES = 5_000;
 
 /**
  * Pictures of the wines, on Wi-Fi only, after the pages (device/label-pictures.ts): first the small label pictures, then
- * the bottle pictures of the shared library. This is the most of both together.
+ * the bottle pictures of the shared library, until both together take this much. A label is fetched above it too.
  */
 export const PICTURES_MAX_BYTES = 60 * 1024 * 1024;
 /** iOS's picture cache drops one a week after it was put there: then it is put there again, from the phone itself. */
@@ -327,13 +327,17 @@ export function createFiller(deps: {
           (one) => (looked.get(nameOf(one))?.again ?? 0) <= now(),
         )
       : [];
-  /** What to fetch, once all were looked at: on Wi-Fi, and only while they do not take as much as they may. */
+  /**
+   * What to fetch, once all were looked at, on Wi-Fi: every label, and bottle pictures only while all together do not
+   * take as much as they may. Labels are small, and what a wine without a bottle picture shows without internet.
+   */
   const picturesMissing = ({ list }: HeldCopy): PictureRef[] => {
     if (!pictures || !wifi()) return [];
     const all = picturesOf(list.cellar.data.items);
     const bytes = all.reduce((sum, one) => sum + (looked.get(nameOf(one))?.bytes ?? 0), 0);
-    if (bytes >= PICTURES_MAX_BYTES) return [];
+    const full = bytes >= PICTURES_MAX_BYTES;
     return all.filter((one) => {
+      if (full && one.kind === "bottle") return false;
       const known = looked.get(nameOf(one));
       return known !== undefined && !known.there && !known.refused;
     });

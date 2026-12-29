@@ -24,7 +24,7 @@ export function createLabelPictures(deps: {
 }): LabelPictures {
   const { baseUrl, session } = deps;
   const at = ({ kind, id }: PictureRef) =>
-    kind === "bottle" ? artPicture(baseUrl, id) : labelThumb(baseUrl, id);
+    kind === "bottle" ? artPicture(baseUrl, id, "small") : labelThumb(baseUrl, id);
   const half = () => new File(pictureFolder(), "next");
   const cached = async (picture: PictureRef) => {
     const path = await Image.getCachePathAsync(at(picture).cacheKey);

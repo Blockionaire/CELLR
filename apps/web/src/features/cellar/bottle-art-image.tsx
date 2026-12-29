@@ -97,10 +97,13 @@ export function measureBottle(img: HTMLImageElement): Box | null {
 export function BottleArtImage({
   art,
   alt,
+  size = "small",
   className,
 }: {
   art: BottleArtRef;
   alt: string;
+  /** A card asks for the small version; a large showing for the picture itself. */
+  size?: "small" | "full";
   className?: string;
 }) {
   // the server (and the first paint) shows the whole picture; the browser then knows, or measures, the bottle's box
@@ -121,7 +124,7 @@ export function BottleArtImage({
     // eslint-disable-next-line @next/next/no-img-element -- a private, same-origin picture: the optimiser cannot fetch it
     <img
       ref={ref}
-      src={bottleArtUrl(art.id)}
+      src={bottleArtUrl(art.id, size)}
       alt={alt}
       width={art.width}
       height={art.height}

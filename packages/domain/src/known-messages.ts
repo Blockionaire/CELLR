@@ -101,6 +101,16 @@ export const KNOWN_MESSAGES = {
     "mergeRaced",
   "The members of this household changed at the same moment, so nothing was merged. Try again.":
     "mergeMembersChanged",
+  "Someone else was changing this wine at the same moment, so nothing was merged. Try again.":
+    "mergeWineChanged",
+  "One person sent bottle photos twice for what would be one wine, and only one set can stay. Withdraw one on the CELLR website (or ask the sender), then merge again. If both were already used, keep both wines.":
+    "mergePhotosTwice",
+  "CELLR reviewed bottle photos of this wine as another wine. Merge it with that wine, or keep both. If they were rejected, only CELLR can change this.":
+    "mergePhotoOtherWine",
+  "Someone else published a review of this wine, and merging would delete it. Ask them to delete it first. Until then both wines stay, even if they left your household.":
+    "mergeReviewOfOther",
+  "A price or profile of this wine is being looked up. Try merging again in a few minutes.":
+    "mergeLookupRunning",
   "The household changed.": "householdChanged",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
