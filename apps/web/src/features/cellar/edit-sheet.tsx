@@ -4,13 +4,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import {
+  BottleYearSchema,
   countryName,
   ERROR_MESSAGES,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
-  VintageYearSchema,
   WINE_COUNTRIES,
   type VintageDetail,
 } from "@cellr/domain";
@@ -105,11 +105,11 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
 
     const nextYear = nonVintage ? null : Number(year.trim());
+    // the year it has is not judged again: a bottle stored with one that is still to come can have its note changed
     const yearOk =
+      nextYear === detail.year ||
       nextYear === null ||
-      (/^\d{4}$/.test(year.trim()) &&
-        VintageYearSchema.safeParse(nextYear).success &&
-        nextYear <= new Date().getFullYear() + 1);
+      (/^\d{4}$/.test(year.trim()) && BottleYearSchema.safeParse(nextYear).success);
     if (!yearOk) return setError(t("yearError"));
     const yearChange = which !== "" && nextYear !== detail.year ? nextYear : undefined;
 

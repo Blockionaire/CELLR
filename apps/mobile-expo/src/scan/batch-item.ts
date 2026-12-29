@@ -103,6 +103,11 @@ export interface BatchItem {
   saveAttempts: number;
   /** A save of it was sent and its answer lost: it may be in the cellar. Frozen until a retry tells. */
   mayHaveSaved: boolean;
+  /**
+   * When the last try to add it that got no answer ended here (by `sinceLaunch`, so not kept): for a while after that the
+   * server may still be busy with it. Absent: no such try.
+   */
+  addLostAt?: number | null;
   /** What the last save of it sent: sent again unchanged while that save may have gone through. */
   sent: SentAdd | null;
   saveError: unknown;

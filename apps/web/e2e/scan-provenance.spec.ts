@@ -141,7 +141,7 @@ test.describe("a catalogue wine (the resolver's server)", () => {
       "Not read from the label: type it or choose NV",
     );
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByText("Enter a year between 1800 and 2100, or choose NV.")).toBeVisible();
+    await expect(page.getByText("Enter a year from 1800 until now, or choose NV.")).toBeVisible();
     expect(
       await sql("select 1 from public.bottles where household_id = $1", [householdId]),
     ).toHaveLength(0);

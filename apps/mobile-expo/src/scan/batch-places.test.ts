@@ -172,9 +172,9 @@ describe("the person chooses", () => {
   it("what the server said is gone stays gone over places read before that, and never longer", () => {
     const lost = [
       { locationId: "a", slot: null },
-      { locationId: "b", slot: { row: 2, col: 1 }, rows: 2, cols: 2 },
+      { locationId: "b", slot: { row: 2, col: 1 }, readAt: 1000 },
     ];
-    const old = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost);
+    const old = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost, 1000);
     expect(old.map((u) => u.id)).toEqual(["b"]);
     expect(hasSpot(old[0]!, { row: 1, col: 2 })).toBe(true);
     expect(hasSpot(old[0]!, { row: 2, col: 1 })).toBe(false);
@@ -188,8 +188,12 @@ describe("the person chooses", () => {
       kind: "none",
       reason: "noRoom",
     });
-    // read at another size: that is how it is now
-    expect(hasSpot(placesLeft([unit("b", 3, 2)], lost)[0]!, { row: 2, col: 1 })).toBe(true);
+    // read again: that is how it is now, also when it is back at the size it had, and whatever the phone's clock did
+    for (const readAt of [2000, 500, null]) {
+      const now = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost, readAt);
+      expect(now.map((u) => u.id)).toEqual(["b"]);
+      expect(hasSpot(now[0]!, { row: 2, col: 1 })).toBe(true);
+    }
   });
 
   it("a place that is full leaves the bottles without a spot, and says how many", () => {
@@ -220,6 +224,32 @@ describe("the person chooses", () => {
     const forTwo = unitsForPicking([rack], plan, items, "k2", (n) => `Photo ${n}`);
     expect(forTwo[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([["Photo 1", 1, 1]]);
     expect(forTwo[0]!.free).toBe(2);
+  });
+
+  it("a place or spot the server said is gone is not offered, for a photo or for a bottle added already", () => {
+    const units = placesLeft(
+      [unit("a", 1, 3), unit("b", 2, 2, [{ row: 2, col: 2 }])],
+      [
+        { locationId: "a", slot: null },
+        { locationId: "b", slot: { row: 2, col: 1 }, readAt: 1 },
+      ],
+      1,
+    );
+    const items = [photo(1)];
+    const plan = planPlaces(items, units);
+    // "" is the summary's: a bottle that was added, and has no spot yet
+    for (const [key, free, planned] of [
+      ["k1", 2, []],
+      ["", 1, [["Photo 1", 1, 1]]],
+    ] as const) {
+      const shown = unitsForPicking(units, plan, items, key, (n) => `Photo ${n}`, "Gone");
+      expect(shown.map((u) => [u.id, u.free])).toEqual([["b", free]]);
+      expect(shown[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([
+        ["Other", 2, 2],
+        ["Gone", 2, 1],
+        ...planned,
+      ]);
+    }
   });
 
   it("an added photo whose bottle the places already show is not counted twice", () => {
