@@ -9,6 +9,7 @@ import type {
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
 import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
+import { isByHand } from "./by-hand";
 import { EMPTY_FIELDS } from "./review";
 import type { WineChoice } from "./store";
 
@@ -33,6 +34,9 @@ export type ReadState =
   /** Sent, but the answer was lost: it is asked from the batch, never read again. */
   | "lost";
 
+/** How long this launch has been running (ms): changing the phone's clock does not change it. */
+export const sinceLaunch = (): number => Math.round(performance.now());
+
 export interface BatchItem {
   /** A uuid: the photo's `sessionItem` and its bottle's idempotency key, for life. */
   key: string;
@@ -42,7 +46,7 @@ export interface BatchItem {
   photo: LocalPhoto | null;
   /** The server's batch this photo was last sent in: a lost answer is asked there. Null: not sent in one. */
   sentIn: string | null;
-  /** When its answer was lost (the clock's ms), for the second look (`check`). */
+  /** When its answer was lost, for the second look (`check`): by `sinceLaunch`, so it says nothing in another launch. */
   lostAt: number | null;
   /** The small copy, for the list. */
   thumbUri: string | null;
@@ -123,8 +127,11 @@ export type BottleMove =
 /** Why the batch sends no more photos until the person taps. */
 export type BatchStop =
   | { reason: "limit"; until: number | null }
-  /** The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. */
-  | { reason: "budget"; share: AiSharePeriod | null }
+  /**
+   * The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. `since`: when
+   * that was said (ms), so that the next day does not say it still (`stopOver`). Null: not known.
+   */
+  | { reason: "budget"; share: AiSharePeriod | null; since: number | null }
   | { reason: "consent" }
   /** The app was closed with photos not read yet, and the batch was opened again (scan/batch-kept.ts). */
   | { reason: "resumed" }
@@ -136,6 +143,32 @@ export type BatchStop =
   | { reason: "unreached" }
   /** The server answered, but not which photos of a batch opened again have their bottles in: none is read before that. */
   | { reason: "unchecked" };
+
+/**
+ * Whether what stopped the batch has passed by now, so that reading can be tried again: the hour's allowance at its time,
+ * the AI on another UTC day (the month's in another month), as the server counts them. The person still taps.
+ */
+export function stopOver(stop: BatchStop, now: number): boolean {
+  if (stop.reason === "limit") return stop.until !== null && now >= stop.until;
+  if (stop.reason !== "budget" || stop.since === null) return false;
+  const length = stop.share === "month" ? "2026-12".length : "2026-12-31".length;
+  const period = (at: number) => new Date(at).toISOString().slice(0, length);
+  return period(now) > period(stop.since);
+}
+
+/**
+ * Whether the server refused to go on with a batch it had begun: photos of it were sent already. The app starts one of the
+ * server's batches for every so many photos, and any of them can be refused. What was read stays, and can be added.
+ */
+export const refusedHalfway = ({ stop, items }: Pick<Batch, "stop" | "items">): boolean =>
+  stop?.reason === "refused" &&
+  items.some((i) => i.sentIn !== null || (i.result !== null && !isByHand(i.result)));
+
+/**
+ * The most photos a batch holds here. The server's own batches hold `SCAN_BATCH_LIMIT`: the app fills one after another
+ * (scan/batch.ts).
+ */
+export const BATCH_LIMIT = 150;
 
 export interface Batch {
   id: number;

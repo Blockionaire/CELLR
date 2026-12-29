@@ -498,7 +498,8 @@ function Gold({ label, onPress }: { label: string; onPress: () => void }) {
 
 /**
  * The photos of the batch so far over the viewfinder's foot, the newest at the end and always in view, each with how
- * far it is; a tap opens it, to look at it or take it out. Small copies only: the full photos stay files.
+ * far it is; a tap opens it, to look at it or take it out. Small copies only: the full photos stay files. Of a long batch
+ * the last ones only (`IN_TRAY`): Review has them all.
  */
 function Tray({
   bulk,
@@ -544,7 +545,8 @@ function Tray({
         style={[styles.scroll, { marginTop: -room }]}
       >
         {/* By place, not by photo: the empty place that dropped in becomes the photo, without dropping in again. */}
-        {Array.from({ length: count }, (_, place) => {
+        {Array.from({ length: Math.min(count, IN_TRAY) }, (_, i) => {
+          const place = Math.max(0, count - IN_TRAY) + i;
           const photo = bulk.photos[place];
           return (
             <Drop key={place} still={place < before}>
@@ -582,6 +584,9 @@ function Tray({
     </View>
   );
 }
+
+/** So many photos at most in the tray: each is a picture in memory, over a live camera. */
+const IN_TRAY = 30;
 
 /** Flies in out of the picture above it, larger at first, and settles; simply there when it was there before, or under Reduce Motion. */
 function Drop({ still, children }: { still: boolean; children: ReactNode }) {

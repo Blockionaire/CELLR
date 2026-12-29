@@ -672,12 +672,17 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 
 - **Whether it is offered.** `GET /scan-sessions/access` first. Where the server does not allow a batch for this
   household, the screen says only that it is not available now and offers the single scan: no plan, premium or
-  upgrade wording (NATIVE-APP-PLAN, G 3.1.1). A refusal when the batch starts (403) stops it in the same words.
+  upgrade wording (NATIVE-APP-PLAN, G 3.1.1). A refusal when the batch starts (403) stops it in the same words. Refused
+  halfway (the next of the server's batches), it says that what was read can still be added, and **Go on** tries again.
 - **Reading, one photo at a time.** A photo is taken or picked, joins the list as "Waiting" and is read in turn while
   the next is taken; never two uploads at once, so an older iPhone holds one upload in memory. The full photo is
   deleted as soon as it cannot be read again; the 480 px copy stays for the list. The AI consent gate is asked before
   **every** photo, with the withdrawal stop of the single scan; no consent stops the batch with the consent panel, and
   the photos wait. States: waiting, reading, found, check it, not read, needs your consent, paused, answer not received.
+- **The phone.** The screen stays on while photos are read or bottles added. Locked anyway, reading goes on by itself once
+  the app is back.
+- **No connection.** Photos can still be taken: they wait, none fails, and they are read by themselves once the iPhone says
+  that there is a connection again (tested over the real API client in `scan/batch-offline.test.ts`).
 - **Paid readings only from a tap.** Taking the photo is the tap; a reading again is its own tap (**Read again**, only
   after a certain failure). An answer lost on the way is **never** read again: its answer is asked from the batch
   (`GET /scan-sessions/:id/items`, free), at once and on **Ask for the answer again**. Only when the server never took
@@ -687,8 +692,9 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The hourly allowance.** The **i** in the viewfinder says reading labels has an hourly limit per household and that the batch pauses
   there. A photo answered with reason `limit` (the server gives that reading back) or a 429 that says when pauses the
   batch: "you can go on after 14:20"; the photos stay, and **Go on** resumes. The AI budget (`budget`) does the same
-  without a time. At most 20 photos at a time (the server's `limit`; 30 different ones with retakes): leaving one out
-  makes room.
+  for the day or the month of this person. Once that has passed, the screen says so and **Read the remaining N** goes on.
+  At most 150 photos (`BATCH_LIMIT`), in batches of the server's of 20, one after another; leaving one out makes room.
+  See [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md), "150 photos".
 - **Correcting.** **Check and correct** opens the single scan's review (`scan-review.tsx`, now over
   `ReviewDraft`/`ReviewActions`) for that photo, and its bottles' count, price and date
   (`features/add/count-price-date.tsx`, shared with add by hand). **Leave out** deletes its files.
@@ -2034,7 +2040,11 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
    then **Close** and at once **Review**: only the first is followed. Press it, then **Review** and at once **End batch**:
    that waits until the photo is in the list.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
-   photo lost, the readings follow one at a time, and the twenty-first is refused in words.
+   photo lost, the readings follow one at a time. Then go on to forty: the tray scrolls as smoothly, **Review** shows them in
+   parts of twenty, and nothing on screen says that a new batch of the server's began. With ten photos still to read, leave
+   the iPhone alone: the screen stays on until the last is read, and goes off after that. Then again, and lock the phone
+   for a minute while photos are read: back in the app it goes on by itself, and no photo is read twice (**Admin → AI**
+   counts the readings).
 5. **The camera taken away.** Start a video call in another app, leave it in picture-in-picture, open the scanner and
    press the shutter; then the same with the scanner opened first. Note what happens: a photo, words that it failed, or
    the app closing. Do it also on a phone that is hot from use, if one is at hand.
@@ -2051,7 +2061,7 @@ with a few free spots, AI consent given (Profile → Label reading), and five la
 same wine and vintage, one wine the household does not have, one photo that is not a label, and one label without a
 year. Do it once in English and once in Dutch, and once with VoiceOver on.
 
-1. **Offered.** Scan → **Bulk**. The **i** in the viewfinder names the 20 photos, the hourly limit and what closing
+1. **Offered.** Scan → **Bulk**. The **i** in the viewfinder names the 150 photos, the hourly limit and what closing
    the app does. On a deployment where the server refuses batches for this household: only "isn't available for this
    household right now" and **Scan one bottle**, no premium or upgrade words.
 2. **Reading.** The picture button five times, quickly, then **Review**. Each is in the tray, and in the list as "Waiting", then "Reading…", one at a time;
@@ -2077,8 +2087,9 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
    answer is asked from the batch and it shows "Found", with no second reading. Close, arm the switch again, go on,
    **Add 2 bottles**: photo A "May have been added", photo B "Added". **Try again**: A "Added", and the cellar has each
    bottle once.
-7. **Offline.** In a new batch, airplane mode on, add a photo: "couldn't be reached", nothing lost. Airplane mode off,
-   **Go on**: it is read.
+7. **Offline.** In a new batch, airplane mode on, add a photo: "There is no connection", nothing lost. Airplane mode off,
+   it is read by itself. Then five photos in airplane mode, with the first of the batch read before it: all five wait, none
+   fails, and they are read once airplane mode is off.
 8. **Switch and close.** With photos in a batch, switch the household in Profile: a question names the bottles. **Cancel**:
    nothing changed. Again, **Delete and go on**: the batch is gone, and nothing asks about it in the other household. Start
    one again, close the screen and open it from the scanner (**Go on with your batch**): it is there. Close the app from the

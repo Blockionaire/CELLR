@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBatchStart } from "./batch-start";
+import { createBatchStart, GO_AHEAD_MS } from "./batch-start";
 
 const KEPT = { status: "kept", startedAt: 5, photos: 2, bottles: 7 } as const;
 const ELSEWHERE = { status: "household", photos: 2, bottles: 7 } as const;
@@ -15,6 +15,16 @@ describe("the question about a kept batch at the start of the app", () => {
     // somebody else on this iPhone is asked about theirs
     expect(start.ask({ ...at, userId: "user-b" })).toEqual(KEPT);
     expect(createBatchStart().ask(at)).toEqual(KEPT); // the next start
+  });
+
+  it("is asked again when the batch they had open turned out to be of another household", () => {
+    const start = createBatchStart();
+    expect(start.ask({ ...at, where: "scanner" })).toBeNull();
+    start.again("user-b");
+    expect(start.ask({ ...at, answer: ELSEWHERE })).toBeNull();
+    start.again("user-a");
+    expect(start.ask({ ...at, answer: ELSEWHERE })).toEqual(ELSEWHERE);
+    expect(start.ask({ ...at, answer: ELSEWHERE })).toBeNull();
   });
 
   it("waits for the answer and for the tabs", () => {
@@ -49,6 +59,20 @@ describe("what the scanner may open without asking", () => {
     start.goAhead("user-a", KEPT);
     expect(start.mayOpen("user-a", KEPT)).toBe(true);
     expect(start.mayOpen("user-a", KEPT)).toBe(false);
+  });
+
+  it("not when the scanner opens long after that tap, nor with a clock that was changed", () => {
+    for (const [after, opens] of [
+      [GO_AHEAD_MS, true],
+      [GO_AHEAD_MS + 1, false],
+      [-GO_AHEAD_MS - 1, false],
+    ] as const) {
+      let now = 1_000_000;
+      const start = createBatchStart(() => now);
+      start.goAhead("user-a", KEPT);
+      now += after;
+      expect([after, start.mayOpen("user-a", KEPT)]).toEqual([after, opens]);
+    }
   });
 
   it("not another batch, nor anyone else's, and that uses it up", () => {
