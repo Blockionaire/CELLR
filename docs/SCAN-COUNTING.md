@@ -32,7 +32,9 @@ a paid call that reads no label. Without a ceiling, someone sending such photos 
 uploads budget instead of the scan allowance. So each give-back is remembered for one hour (an event in
 `private.rate_events`, bucket `scan_giveback`, outside the `app:` budgets), and the 21st in an hour is refused. It is
 counted under the same per-person lock as the reservations, so parallel give-backs cannot pass it, and it is a fixed
-number in 0097: no AI budget setting changes it.
+number in 0097: no AI budget setting changes it. Every give-back uses one of the 20, also that of a scan refused
+before anything was sent to the AI (the platform budget or the person's share said no after the place was reserved):
+the give-back does not know why the reading failed.
 
 **A very slow failure stays counted.** The route stops at 60 seconds. A reading whose first answer takes long and is
 then repaired once can pass that; the function is then ended before its `finally` runs, and the place stays counted.
@@ -49,7 +51,7 @@ database error refuses the scan.
 | Label read and matched                    | counted once                          | recorded                                                                                                 |
 | No consent                                | not counted (stopped before)          | nothing sent                                                                                             |
 | Hourly scans used up                      | not counted (refused)                 | nothing sent                                                                                             |
-| Platform budget or person's share refused | given back (see the ceiling)          | nothing sent, nothing charged                                                                            |
+| Platform budget or person's share refused | given back (uses one of the 20)       | nothing sent, nothing charged                                                                            |
 | AI refused, failed, nonsense answer       | given back (see the ceiling)          | recorded (what it charged)                                                                               |
 | Timeout                                   | given back (see the ceiling)          | recorded (the held amount when the real one is unknown)                                                  |
 | Unreadable photo (`UPLOAD_REJECTED`)      | not counted (stopped before)          | nothing sent                                                                                             |

@@ -2540,7 +2540,7 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
 
-## 2o. Release 0097 (a failed scan never counts): any order with the app, after 0096
+## 2o. Release 0097 (a failed scan never counts): any order with the app, after 0094, 0095 and 0096
 
 One pull request ("feat/fair-scans", B9) with one file, `20270116000097_scan_reservations.sql`, applied only with the
 owner's go and after two strict reviews of the migration. It only adds two functions for the service role:
@@ -2555,22 +2555,25 @@ without them: when `reserve_app_rate_limit` is missing (`PGRST202` / `42883`) it
 `consume_app_rate_limit`, exactly as before, so it is never more open. Only with 0097 does a failed scan give its place
 back.
 
-**Version order.** 0096 (the wine-merge fix) goes first: `db push` refuses a version older than the newest one applied
-without `--include-all`, so 0097 applied before 0096 would block 0096. If 0096 is not applied on a target yet, apply it
-there first (its own runbook), or wait.
+**Version order: 0094, 0095, 0096, then 0097.** 0094, 0095 and 0096 (the wine-merge fix) go first: `db push` refuses
+a version older than the newest one applied without `--include-all`, so 0097 applied before any of them would block
+it. If one of them is not applied on a target yet, apply it there first (its own runbook), or wait.
 
 **Before you start.** The pull request is approved, with two strict reviews of the migration and the owner's go. On
 each target `pnpm exec supabase migration list --linked` shows 0096 (the wine-merge fix) as the last version applied
-remotely. **Anything else: stop**, and compare with §5. The branch contains 0096 from `main` (merge `main` in once 0096
-is merged): `ls supabase/migrations` shows it before `20270116000097`, and the checks, `pnpm db:types:check` among
-them, are green on the head. Push from a
-checkout of exactly that head. **Never answer a differing history with `migration repair`.** Then, read-only, that
-neither function exists yet (a function of the same name would make the push abort):
+remotely. **Anything else: stop**, and compare with §5. The branch contains 0094, 0095 and 0096 from `main` (merge
+`main` in once they are merged): `ls supabase/migrations` shows them before `20270116000097`, and the checks,
+`pnpm db:types:check` among them, are green on the head. Push from a checkout of exactly that head. **Never answer a
+differing history with `migration repair`.** Then, read-only, that neither function exists yet (a function of the same
+name would make the push abort) and that no give-back was ever counted:
 
 ```sql
 select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
 -- no rows; anything else: stop
+
+select count(*) from private.rate_events where bucket = 'scan_giveback';
+-- 0; anything else: stop
 ```
 
 **Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
@@ -2583,10 +2586,11 @@ select p.proname,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute')          as visitor,
        p.prosecdef                                               as definer,
-       p.proconfig                                               as settings
+       p.proconfig = array['search_path=""']                     as empty_path,
+       position('scan_giveback' in p.prosrc) > 0                 as counts_give_backs
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
--- two rows, each t, f, f, t, {search_path=""}
+-- two rows: release_app_rate_limit t, f, f, t, t, t; reserve_app_rate_limit t, f, f, t, t, f
 
 select bucket, budget, window_seconds from private.app_rate_limits() order by bucket;
 -- the same rows as before the push: 0097 changes no budget
