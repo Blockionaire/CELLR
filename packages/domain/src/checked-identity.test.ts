@@ -9,6 +9,7 @@ import {
   type ConfirmedWineFacts,
   type IdentityResult,
 } from "./checked-identity";
+import { STYLE_TERMS } from "./label-text";
 
 // Every wine here is invented.
 const NOW = new Date("2026-12-29T12:00:00Z");
@@ -192,6 +193,14 @@ describe("an identity exists only when every part of it is known", () => {
     expect(identityOf(of(BRUT, { name: "Brut NV" })).name).toBe("Brut");
     expect(identityOf(of(RIOJA, { name: "2019" })).name).toBe("2019");
     expect(identityOf(of(PORT, { name: "Solera 1927 NV" })).name).toBe("Solera 1927");
+  });
+
+  it("a disgorgement is no release, and a base year no harvest", () => {
+    for (const release of ["Dégorgé en mars 2023", "Base 2018", "Tirage 2019"])
+      expect(identityOf(of(BRUT, { release })).release).toBeNull();
+    for (const release of ["Base 2018 Edition 12", "Base Nord", "Release 2018"])
+      expect(identityOf(of(BRUT, { release })).release).toBe(release);
+    expect(identityOf(of(BRUT, { name: "Brut Base 2018" })).name).toBe("Brut Base 2018");
   });
 
   it("a lot code is no release", () => {
@@ -422,6 +431,17 @@ describe("whether two are exactly the same wine", () => {
       expect(identityKey(x.identity) === identityKey(y.identity)).toBe(verdict === "same");
   });
 
+  it.each<[string, string, string, string]>([
+    ["the base year on one label only", "Brut\nBase 2018", "Brut", "same"],
+    ["the same base year", "Brut\nBase 2018", "Brut base 2018", "same"],
+    ["another base year", "Brut\nBase 2018", "Brut\nBase 2019", "unresolved"],
+    ["another disgorgement", "Dégorgé en mars 2023", "Dégorgé en mai 2024", "unresolved"],
+    ["a base year and a disgorgement", "Base 2018", "Dégorgé en 2023", "same"],
+  ])("with both labels: %s", (_, a, b, verdict) => {
+    expect(compareIdentities(of(BRUT), of(BRUT), { a, b }).verdict).toBe(verdict);
+    expect(compareIdentities(of(BRUT), of(BRUT), { a: b, b: a }).verdict).toBe(verdict);
+  });
+
   it("identities made by other rules are not compared", () => {
     const a = of(RIOJA);
     const b: IdentityResult = {
@@ -490,7 +510,8 @@ it.each<[string, ConfirmedWineFacts, Partial<ConfirmedWineFacts>, string]>([
 describe("the label's own text against the identity", () => {
   it.each<[string, ConfirmedWineFacts, Partial<ConfirmedWineFacts>, string, string[]]>([
     ["agrees", RIOJA, {}, "BODEGAS PEÑASOL\nGran Reserva\nRioja\n2019", []],
-    ["no text says nothing", RIOJA, {}, "", []],
+    ["no text: nothing was compared", RIOJA, {}, "", ["name"]],
+    ["a text of signs only", RIOJA, {}, " \n***\n", ["name"]],
     ["a founding year is no vintage", RIOJA, {}, "Bodegas Peñasol\ndesde 1921\nGran Reserva", []],
     ["another year", RIOJA, {}, "Bodegas Peñasol\nGran Reserva\n2016", ["vintage"]],
     ["a year on a non-vintage", BRUT, {}, "Maison Fauvrelle\nBrut\n2012", ["vintage"]],
@@ -534,10 +555,80 @@ describe("the label's own text against the identity", () => {
     ["a cuvée of this year", RIOJA, {}, "Gran Reserva\nCuvée 2019", []],
     ["a numbered lot", BRUT, {}, "Fauvrelle Brut\nLot 21", ["release"]],
     ["a lot code", BRUT, {}, "Fauvrelle Brut\nLot 24 01 17", []],
+    ["a grape's share is no number of a cuvée", BRUT, {}, "Brut\nCuvée 100% Chardonnay", []],
+    ["a print run", RIOJA, {}, "Gran Reserva\nLimited release of 5000 bottles\n2019", []],
+    ["a print run, in French", BRUT, {}, "Brut\nÉdition limitée à 3 000 bouteilles", []],
+    ["a print run that looks like a year", RIOJA, {}, "Gran Reserva\nOnly 2000 bottles", []],
+    ["a release with its print run", BRUT, {}, "Brut\nRelease 12 of 5000 bottles", ["release"]],
+    ["a disgorgement", BRUT, {}, "Fauvrelle Brut\nDégorgé en mars 2023", []],
+    ["a disgorgement on two lines", BRUT, {}, "Fauvrelle Brut\nDégorgement\n03/2023", []],
+    ["a tirage and a base year", BRUT, {}, "Fauvrelle Brut\nBase 2018 - Tirage 2019", []],
+    ["a harvest under it", BRUT, {}, "Fauvrelle\nDégorgement\nMillésime 2012", ["vintage"]],
+    ["a harvest beside a base", BRUT, {}, "Brut\nBase 2018\n2012", ["vintage"]],
+    [
+      "a disgorgement beside another harvest",
+      BRUT,
+      { year: 2014, nonVintage: false },
+      "Brut 2015\nDisgorged 2023",
+      ["vintage"],
+    ],
+    ["a base year on a still wine", RIOJA, {}, "Gran Reserva\nBase 2016", ["vintage"]],
     ["a solera's year", PORT, { name: "Solera 1927" }, "Quinta do Solnado\nSolera 1927", []],
   ])("%s", (_, base, over, text, fields) => {
     expect(labelProblems(identityOf(of(base, over)), text, NOW).map((p) => p.field)).toEqual(
       fields,
     );
+  });
+
+  const MOSEL: Partial<ConfirmedWineFacts> = {
+    type: "white",
+    countryCode: "DE",
+    appellation: "Mosel",
+  };
+  it.each<[string, ConfirmedWineFacts, Partial<ConfirmedWineFacts>, string, boolean]>([
+    ["Kabinett, trocken", RIOJA, { ...MOSEL, name: "Kabinett" }, "Kabinett\ntrocken", true],
+    ["Kabinett trocken", RIOJA, { ...MOSEL, name: "Kabinett trocken" }, "Kabinett trocken", false],
+    ["trocken, halbtrocken", RIOJA, { ...MOSEL, name: "Riesling trocken" }, "halbtrocken", true],
+    ["feinherb", RIOJA, { ...MOSEL, name: "Riesling" }, "Riesling feinherb", true],
+    ["süss", RIOJA, { ...MOSEL, name: "Riesling" }, "Riesling süß", true],
+    ["Brut, Demi-Sec", BRUT, {}, "Fauvrelle\nDemi-Sec", true],
+    ["Demi-Sec, Brut", BRUT, { name: "Demi-Sec" }, "Fauvrelle\nBrut", true],
+    ["Sec, Demi-Sec", BRUT, { name: "Sec" }, "Fauvrelle\nDemi-Sec", true],
+    ["Demi-Sec, Sec", BRUT, { name: "Demi-Sec" }, "Fauvrelle\nSec", true],
+    ["Demi-Sec on two lines", BRUT, { name: "Demi-Sec" }, "Fauvrelle\nDEMI\nSEC", false],
+    ["Brut, Extra Brut", BRUT, {}, "Fauvrelle\nExtra Brut", true],
+    ["Brut, Brut Nature", BRUT, {}, "Fauvrelle\nBrut Nature", true],
+    ["Extra Brut, Brut", BRUT, { name: "Extra Brut" }, "Fauvrelle\nBrut", true],
+    ["a cuvée that is brut", BRUT, { name: "Roseline" }, "Fauvrelle\nRoseline\nBrut", false],
+    ["Extra Dry", BRUT, {}, "Fauvrelle\nExtra Dry", true],
+    [
+      "said with the place",
+      RIOJA,
+      { type: "white", countryCode: "FR", name: "Clos Bru", appellation: "Vouvray Sec" },
+      "Clos Bru\nVouvray Sec",
+      false,
+    ],
+    ["a late harvest", RIOJA, {}, "Gran Reserva\nLate Harvest", true],
+    ["Tawny 10, 20", PORT, { name: "Tawny 10" }, "Tawny\n20 Years Old", true],
+    ["Tawny 20, 10", PORT, { name: "Tawny 20 Years Old" }, "Tawny\n10-year-old", true],
+    ["Tawny 10, ten", PORT, { name: "Tawny 10" }, "Tawny\nTen Years Old", false],
+    ["Tawny, 10 anos", PORT, {}, "Tawny\n10 Anos", true],
+    ["a Colheita", PORT, {}, "Tawny\nColheita", true],
+    ["an LBV in full", PORT, { name: "LBV" }, "Late Bottled Vintage", false],
+    ["an LBV nobody named", PORT, { name: "Quinta Port" }, "LBV", true],
+    ["old vines", RIOJA, {}, "Gran Reserva\nfrom vines 40 years old", false],
+    ["colheita for harvest", RIOJA, {}, "Gran Reserva\nColheita 2019", false],
+  ])("sweetness and age: %s", (_, base, over, text, more) => {
+    expect(labelProblems(identityOf(of(base, over)), text, NOW)).toEqual(
+      more ? [{ field: "name", reason: "label_says_more" }] : [],
+    );
+  });
+
+  // the label and the comparison read one list
+  it.each([...STYLE_TERMS.keys()])("no other wine by its name alone: %s", (term) => {
+    const base = term.startsWith("extra") || term.startsWith("brut") ? BRUT : PORT;
+    const plain = of(base, { name: "Alba" });
+    expect(compareIdentities(plain, of(base, { name: `Alba ${term}` })).verdict).toBe("different");
+    expect(labelProblems(identityOf(plain), `Alba ${term}`, NOW)).toHaveLength(1);
   });
 });

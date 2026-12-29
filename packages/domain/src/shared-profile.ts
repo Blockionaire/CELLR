@@ -28,7 +28,7 @@ import {
   type InsightOutput,
   type ProfileLanguage,
 } from "./insights";
-import { FOUNDED } from "./label-text";
+import { FOUNDED, labelLines } from "./label-text";
 import { identityRelation } from "./catalog-identity";
 import { unsafeText, unwantedClaim } from "./public-text";
 import type { LabelFacts } from "./scan";
@@ -39,6 +39,7 @@ import {
   knownPlace,
   placeContradicts,
   placeKey,
+  wholeOriginNames,
   type PlaceFields,
 } from "./wine-places";
 
@@ -53,7 +54,7 @@ import {
  *
  * Of a list of aromas or dishes only the wrong item goes; the field counts as left out when nothing of it remains.
  *
- * A doubtful fact must not live on in a sentence. Nothing is rewritten, only left out:
+ * A doubtful fact must not live on in a sentence. Nothing is rewritten, only left out (one exception: `withoutShares`):
  * - a text that rests on a fact that was dropped goes as a whole: the next sentence builds on it without naming it;
  * - a sentence with a figure, a year or a grape that no field has, or with a claim a profile should not make, goes
  *   alone, with what follows it when that points back ("This makes it ...").
@@ -287,7 +288,7 @@ export interface SharedProfileInput {
     confirmed: boolean;
     /** What the SERVER read on the photo, from its own record. Never what a client says was read. */
     reading: LabelFacts | null;
-    /** The text of that same reading; it is compared and goes nowhere. */
+    /** The text of that same reading; it is compared and goes nowhere. Without it nothing is shared. */
     labelText: string;
     records?: readonly RecordFacts[];
   };
@@ -376,7 +377,8 @@ export function checkSharedProfile(input: SharedProfileInput): SharedProfileChec
 
   const fields: FieldResults = judgeIdentity(identity, reading);
   for (const p of labelProblems(identity, evidence.labelText, now)) {
-    fields[p.field] = conflict("differs_from_label");
+    fields[p.field] =
+      p.reason === "no_text" ? doubt("not_read_clearly") : conflict("differs_from_label");
     stop(p.field, p.reason);
   }
 
@@ -384,7 +386,7 @@ export function checkSharedProfile(input: SharedProfileInput): SharedProfileChec
   /** What was offered and is left out, to be looked for in the texts. */
   const dropped: string[] = [];
 
-  const place = judgePlace(identity, reading, input.origin ?? {});
+  const place = judgePlace(identity, reading, evidence.labelText, input.origin ?? {});
   Object.assign(fields, place.fields);
   dropped.push(...place.dropped);
 
@@ -439,7 +441,12 @@ export function checkSharedProfile(input: SharedProfileInput): SharedProfileChec
   };
   const text = (field: "summary" | "style" | "tasting" | "aging"): string => {
     if (raw[field].trim() === "") return "";
-    const { kept, wrong } = keptText(raw[field], facts);
+    let { kept, wrong } = keptText(raw[field], facts);
+    // the one text a profile cannot do without
+    if (field === "summary" && kept === "") {
+      const bare = withoutShares(raw[field], facts.grapes);
+      if (bare !== null) ({ kept, wrong } = keptText(bare, facts));
+    }
     fields[field] = kept === "" ? doubt(wrong ?? "rests_on_dropped_field") : ESTIMATE;
     return kept;
   };
@@ -588,7 +595,12 @@ function judgeIdentity(wine: CheckedWineIdentity, read: LabelFacts): FieldResult
  */
 function otherAppellation(own: string | null, offered: string | null): boolean {
   if (!own || !offered || !knownPlace(own) || !knownPlace(offered)) return false;
-  const [a, b] = [placeKey(own), placeKey(offered)];
+  // "Lower Austria" and "Niederösterreich"
+  const kept = (text: string) => {
+    const { key } = exactPlace(text);
+    return wholeOriginNames(key).length > 0 ? key : placeKey(text);
+  };
+  const [a, b] = [kept(own), kept(offered)];
   const inside = (x: string, y: string) => ` ${x} `.includes(` ${y} `);
   const whole = (key: string) => normalizeText(knownPlace(key)?.region ?? "") === key;
   return !inside(a, b) && !inside(b, a) && !whole(a) && !whole(b);
@@ -600,8 +612,32 @@ interface JudgedPlace {
   appellation: string | null;
   dropped: string[];
 }
+/**
+ * A "California" or a "Vin de France" tells two wines apart only when it is what the label says: chosen by hand, it may
+ * stand for a smaller name that nobody read. Null for any other place.
+ */
+function judgeWholeOrigin(place: string, read: LabelFacts, labelText: string): FieldResult | null {
+  const names = wholeOriginNames(place);
+  if (names.length === 0) return null;
+  const told = read.appellation ?? read.region;
+  if (told !== null) {
+    const { key, broad } = exactPlace(told);
+    if (key === place) return ok("confirmed", "read_from_label");
+    if (!broad) return conflict("differs_from_label");
+  }
+  const printed = labelLines(labelText).map((line) => ` ${line.join(" ")} `);
+  return printed.some((line) => names.some((name) => line.includes(` ${name} `)))
+    ? ok("confirmed", "read_from_label")
+    : doubt("not_read_clearly");
+}
+
 /** The wine's own place stays as it is; the research may add a name that is known and fits, and may not contradict it. */
-function judgePlace(wine: CheckedWineIdentity, read: LabelFacts, origin: PlaceFields): JudgedPlace {
+function judgePlace(
+  wine: CheckedWineIdentity,
+  read: LabelFacts,
+  labelText: string,
+  origin: PlaceFields,
+): JudgedPlace {
   const fields: FieldResults = {};
   const dropped: string[] = [];
   const own = { region: wine.region, appellation: wine.appellation };
@@ -622,6 +658,9 @@ function judgePlace(wine: CheckedWineIdentity, read: LabelFacts, origin: PlaceFi
     else fields[key] = conflict("unknown_name");
   }
 
+  const whole = judgeWholeOrigin(wine.match.place, read, labelText);
+  if (whole) fields.place = whole;
+
   const offered = {
     countryCode: origin.countryCode?.trim().toUpperCase() || null,
     region: origin.region?.trim() || null,
@@ -635,7 +674,8 @@ function judgePlace(wine: CheckedWineIdentity, read: LabelFacts, origin: PlaceFi
     at(offered.region, offered.appellation) ||
     at(offered.region, own.appellation ?? own.region) ||
     at(own.region ?? own.appellation, offered.appellation) ||
-    otherAppellation(own.appellation, offered.appellation)
+    // research about a "Napa Valley" is not about this "California"
+    otherAppellation(own.appellation ?? (whole ? own.region : null), offered.appellation)
   )
     fields.place = conflict("other_wine");
 
@@ -840,6 +880,27 @@ function keptText(text: string, kept: KeptFacts): { kept: string; wrong: FieldRe
   const joined = stay.join(" ");
   // two sentences that were apart may say something together
   return { kept: textProblem(joined, kept) ? "" : joined, wrong };
+}
+
+/** A share before its grape, where the sentence goes on without it: not "up to 80% Merlot", or "it is 80% Merlot". */
+const SHARE =
+  /(^|[,;:(&]\s*|\b(?:of|from|with|and|plus|combines|blends|van|uit|met|en|combineert)\s+)(?:(?:about|around|some|circa|ongeveer|zo'n)\s+)?\d+(?:[.,]\d+)?\s*(?:%|percent\b|procent\b)\s*(?:of\s+)?(?=(\p{L}[\p{L}'’ -]*))/giu;
+/** A share behind it: "Merlot (80%)". */
+const SHARE_BEHIND = /(\p{L})\s*\(\s*\d+(?:[.,]\d+)?\s*%\s*\)/gu;
+/**
+ * The text without the shares of a blend, for a summary that is lost without this; null when it had none, or when it does
+ * not name every grape: "from 80% Tempranillo" would then read as "from Tempranillo" and nothing else.
+ */
+function withoutShares(text: string, grapes: readonly GrapeName[]): string | null {
+  const startsWithGrape = (rest: string) => {
+    const words = rest.split(" ").slice(0, LONGEST_GRAPE);
+    return words.some((_, n) => grapeNamed(words.slice(0, n + 1).join(" ")) !== null);
+  };
+  const bare = text
+    .replace(SHARE, (all, before: string, rest: string) => (startsWithGrape(rest) ? before : all))
+    .replace(SHARE_BEHIND, "$1");
+  const named = grapesIn(bare);
+  return bare !== text && grapes.every((g) => named.some((n) => sameVariety(g, n))) ? bare : null;
 }
 
 /** Whether a text is about a fact that was offered and is not kept. */

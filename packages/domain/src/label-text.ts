@@ -275,6 +275,74 @@ export const QUALIFIERS: ReadonlySet<string> = new Set([
   "second",
 ]);
 
+/**
+ * How sweet a wine is, or how old: one house makes the same wine as each of these. The one list for two records side by
+ * side (./catalog-identity) and for a label beside a wine (./checked-identity). Each spelling, and what it says.
+ * Not here, because labels say them of every wine: "dry", "sweet", and "brut", which `styleTerms` gives all the same.
+ */
+export const STYLE_TERMS: ReadonlyMap<string, string> = new Map([
+  ["trocken", "trocken"],
+  ["halbtrocken", "halbtrocken"],
+  ["halb trocken", "halbtrocken"],
+  ["feinherb", "feinherb"],
+  ["lieblich", "lieblich"],
+  ["suss", "suss"],
+  ["suess", "suss"],
+  ["sec", "sec"],
+  ["secco", "secco"],
+  ["seco", "seco"],
+  ["demi sec", "demi sec"],
+  ["demisec", "demi sec"],
+  ["doux", "doux"],
+  ["moelleux", "moelleux"],
+  ["extra brut", "extra brut"],
+  ["brut nature", "brut nature"],
+  ["extra dry", "extra dry"],
+  ["amabile", "amabile"],
+  ["dolce", "dolce"],
+  ["late harvest", "late harvest"],
+  ["colheita", "colheita"],
+  ["lbv", "lbv"],
+  ["late bottled vintage", "lbv"],
+]);
+const AGE_WORDS: Readonly<Record<string, string>> = {
+  ten: "10",
+  twenty: "20",
+  thirty: "30",
+  forty: "40",
+  fifty: "50",
+};
+const YEARS_LONG = new Set(["year", "years", "yr", "yrs", "anos", "ans", "jahre"]);
+const VINES = new Set(["vine", "vines", "vineyard", "vineyards", "vignes", "vinhas", "vinas"]);
+
+/**
+ * The sweetness and age words in a text, the longest first: "Demi-Sec" is no "Sec". "10 years old" gives "10 years"; the
+ * age of vines does not count, and only a fortified wine says its age without "old", or `colheita` for more than
+ * "harvest".
+ */
+export function styleTerms(words: readonly string[], fortified: boolean): Set<string> {
+  const found = new Set<string>();
+  for (let i = 0; i < words.length; i++) {
+    const age = AGE_WORDS[words[i]!] ?? (/^\d{1,3}$/.test(words[i]!) ? words[i]! : null);
+    if (
+      age !== null &&
+      YEARS_LONG.has(words[i + 1] ?? "") &&
+      (fortified || words[i + 2] === "old") &&
+      !words.slice(Math.max(0, i - 4), i + 5).some((w) => VINES.has(w))
+    )
+      found.add(`${Number(age)} years`);
+    for (let n = 3; n > 0; n--) {
+      const run = words.slice(i, i + n).join(" ");
+      const term = run === "brut" ? run : STYLE_TERMS.get(run);
+      if (term === undefined) continue;
+      if (term !== "colheita" || fortified) found.add(term);
+      i += n - 1;
+      break;
+    }
+  }
+  return found;
+}
+
 /** Classification statements about the estate, not another bottling ("Grand Cru Classé", "Grand Vin de …"). */
 const STATEMENTS: Tokens[] = [
   ["premier", "grand", "cru", "classe"],

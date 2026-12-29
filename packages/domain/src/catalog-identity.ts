@@ -1,5 +1,5 @@
 import { normalizeText, type WineType } from "./cellar";
-import { COLOUR_WORDS, QUALIFIERS, stripStatements } from "./label-text";
+import { COLOUR_WORDS, QUALIFIERS, stripStatements, STYLE_TERMS } from "./label-text";
 import { ESTATE_WORDS } from "./scan";
 
 /**
@@ -95,6 +95,7 @@ const WINE_WORDS = new Set(["cuvee", "vin", "vino", "wein", "vinho", "wine"]);
  * are known to make it another wine ("Pavillon Rouge du Château Margaux", "Petit Mouton", "Carruades de Lafite").
  */
 const OTHER_BOTTLING = new Set([
+  ...[...STYLE_TERMS.keys()].flatMap((term) => term.split(" ")),
   "pavillon",
   "petit",
   "petite",
@@ -112,26 +113,12 @@ const OTHER_BOTTLING = new Set([
   "reben",
   "viejas",
   "vinas",
-  "brut",
-  "nature",
-  "extra",
-  "sec",
-  "demi",
-  "doux",
   "dry",
   "sweet",
-  "dolce",
-  "secco",
-  "trocken",
-  "halbtrocken",
-  "feinherb",
   "millesime",
-  "vintage",
   "nv",
   "tawny",
   "ruby",
-  "lbv",
-  "colheita",
   "fino",
   "amontillado",
   "oloroso",

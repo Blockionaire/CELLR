@@ -185,6 +185,13 @@ describe("kept private, and why", () => {
       { text: "Bodegas Peñasol\nGran Reserva\nEdición 172\n2019" },
       "release: label_says_more",
     ],
+    ["no text of the label", { text: "" }, "name: no_text"],
+    ["a text of signs only", { text: " \n--" }, "name: no_text"],
+    [
+      "a sweetness on the label that the name lacks",
+      champagne({ text: "Maison Fauvrelle\nDemi-Sec\nChampagne" }),
+      "name: label_says_more",
+    ],
     ["a size by default", { facts: { volumeStated: false } }, "size: assumed"],
     [
       "a producer that was hard to read",
@@ -203,18 +210,18 @@ describe("kept private, and why", () => {
     ],
     [
       "a year put right by hand",
-      { facts: { year: 2018 }, text: "" },
+      { facts: { year: 2018 }, text: "Alc. by vol." },
       "vintage: differs_from_label",
     ],
     [
       "a name put right by hand",
-      { facts: { name: "Reserva" }, text: "" },
+      { facts: { name: "Reserva" }, text: "Alc. by vol." },
       "name: differs_from_label",
     ],
     ["another size than the label", { facts: { volumeMl: 1500 } }, "size: differs_from_label"],
     [
       "another type than the label",
-      { facts: { type: "white" }, text: "" },
+      { facts: { type: "white" }, text: "Alc. by vol." },
       "type: differs_from_label",
     ],
     [
@@ -305,6 +312,79 @@ describe("kept private, and why", () => {
     ],
   ])("%s", (_, over, cause) => {
     expect(why(check(over))).toContain(cause);
+  });
+});
+
+describe("a broad name that is the whole origin", () => {
+  const cape = (o: Over = {}): Over => ({
+    ...o,
+    facts: { name: "Chenin", countryCode: "ZA", appellation: "Western Cape", ...o.facts },
+    reading: {
+      name: "Chenin",
+      countryCode: "ZA",
+      appellation: "W.O. Western Cape",
+      grapes: [],
+      ...o.reading,
+    },
+    text: o.text ?? "Bodegas Peñasol\nChenin\n2019",
+    origin: o.origin ?? { countryCode: "ZA", appellation: "Wine of Origin Western Cape" },
+    profile: { summary: "Firm and dry.", grapes: [], ...o.profile },
+  });
+  const inRegion = { appellation: null, region: "Western Cape" };
+  it.each<[string, Over, string[]]>([
+    ["as the label says it", cape(), []],
+    ["read as a region", cape({ facts: inRegion, reading: inRegion }), []],
+    [
+      "only in the label's text",
+      cape({
+        reading: { appellation: null },
+        text: "Peñasol\nChenin\nWine of Origin Western Cape",
+      }),
+      [],
+    ],
+    ["chosen by hand", cape({ reading: { appellation: null } }), ["place: not_read_clearly"]],
+    [
+      "a smaller name on the label",
+      cape({ facts: inRegion, reading: { appellation: "Stellenbosch" } }),
+      ["place: differs_from_label"],
+    ],
+    [
+      "research about a smaller place",
+      cape({
+        facts: inRegion,
+        reading: inRegion,
+        origin: { countryCode: "ZA", appellation: "Stellenbosch" },
+      }),
+      ["place: other_wine"],
+    ],
+    [
+      "a name that was hard to read",
+      cape({ reading: { confidence: { producer: "high", name: "medium", year: "high" } } }),
+      ["name: not_read_clearly"],
+    ],
+    [
+      "Vin de France that is not printed",
+      cape({
+        facts: { countryCode: "FR", appellation: "Vin de France" },
+        reading: { countryCode: "FR", appellation: null },
+        origin: { countryCode: "FR" },
+      }),
+      ["place: not_read_clearly"],
+    ],
+    [
+      "Vin de France that is",
+      cape({
+        facts: { countryCode: "FR", appellation: "Vin de France" },
+        reading: { countryCode: "FR", appellation: null },
+        origin: { countryCode: "FR" },
+        text: "Chenin\nVin de France",
+      }),
+      [],
+    ],
+  ])("%s", (_, over, causes) => {
+    const c = check(over);
+    expect(why(c)).toEqual(causes);
+    if (causes.length === 0) expect(c.outcome).toBe("share");
   });
 });
 
@@ -410,7 +490,7 @@ describe("an uncertain optional field is left out", () => {
       {
         facts: { appellation: null, region: "Rioja" },
         reading: { appellation: null, region: "Rioja" },
-        text: "",
+        text: "Alc. by vol.",
         profile: quiet,
         origin: { countryCode: "ES", appellation: "Valle Inventado" },
       },
@@ -424,7 +504,7 @@ describe("an uncertain optional field is left out", () => {
     const c = check({
       facts: { appellation: null, region: "Rioja" },
       reading: { appellation: null, region: "Rioja" },
-      text: "",
+      text: "Alc. by vol.",
       origin: { countryCode: "ES", region: "Rioja", appellation: "Rioja Alavesa" },
     });
     expect(c.outcome === "share" && c.profile.wine.appellation).toBe("Rioja Alavesa");
@@ -436,7 +516,7 @@ describe("the colour and the grapes", () => {
   const still = (name: string, grapes: string[], reading: Partial<LabelFacts> = {}): Over => ({
     facts: { type: "white", name },
     reading: { type: "white", name, grapes: [], ...reading },
-    text: "",
+    text: "Alc. by vol.",
     origin: {},
     profile: { summary: "Dry and round.", grapes, structure: null },
   });
@@ -471,7 +551,7 @@ describe("fortified alcohol", () => {
       grapes: [],
       abv: printed,
     },
-    text: "",
+    text: "Alc. by vol.",
     origin: {},
     profile: { summary: "Nutty and sweet.", grapes: [], abvPercent: offered },
   });
@@ -590,6 +670,26 @@ describe("a dropped fact does not live on in a sentence", () => {
     expect(c.outcome === "share" && c.profile.summary).toBe(
       "A firm, traditional Rioja. Cedar and dried cherry linger.",
     );
+  });
+
+  it.each<[string, string, string | null]>([
+    [
+      "the shares go",
+      "A blend of 80% Tempranillo and 20% Graciano, dark and firm.",
+      "A blend of Tempranillo and Graciano, dark and firm.",
+    ],
+    [
+      "shares in brackets",
+      "Tempranillo (80%) and Graciano (20 %) from cool slopes.",
+      "Tempranillo and Graciano from cool slopes.",
+    ],
+    ["a share that would read as the whole", "A dark red from 80% Tempranillo.", null],
+    ["a verb that needs it", "It is 80% Tempranillo, with 20% Graciano.", null],
+    ["a share of something else", "Tempranillo and Graciano from 30% new barrels.", null],
+    ["a grape nobody kept", "A blend of 80% Tempranillo, 15% Graciano and 5% Merlot.", null],
+  ])("a summary of one sentence: %s", (_, summary, left) => {
+    const c = check({ profile: { summary } });
+    expect(c.outcome === "private" ? null : c.profile.summary).toBe(left);
   });
 
   it("a sentence does not end at St. or at an initial", () => {

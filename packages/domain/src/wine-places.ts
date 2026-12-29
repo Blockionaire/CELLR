@@ -409,6 +409,7 @@ const LEGAL = new RegExp(
       "vinho regional",
       "vin de pays(?: (?:des|de|du|d))?",
       "vino de la tierra(?: (?:de|del))?",
+      "wine of origin|wyn van oorsprong|w o|wo",
       "(?:deutscher )?(?:qualitatswein|qualitaetswein|pradikatswein|praedikatswein|landwein)",
       "aoc|aop|igp|docg|doca|doc|dop|doq|igt|do|dac|pdo|pgi|ava|vqa",
       // the same with dots ("D.O.Ca."), as normalizeText leaves them
@@ -476,7 +477,7 @@ const BROAD = new Set(
     "bordeaux,bordelais,bordeaux rouge,bordeaux blanc,bordeaux rose,bourgogne,bourgogne rouge,bourgogne blanc,burgundy," +
     "beaujolais,loire,val de loire,loire valley,vallee de la loire,rhone,rhone valley,vallee du rhone,provence," +
     "languedoc,languedoc roussillon,roussillon,sud ouest,south west france,southwest france,jura,savoie,savoy,savoyen," +
-    "corse,corsica,korsika,vin de france,sud de france," +
+    "corse,corsica,korsika,sud de france," +
     // Italy
     "piemonte,piedmont,langhe,toscana,tuscany,maremma,veneto,lombardia,lombardy,lombardije,lombardei,trentino," +
     "trentino alto adige,alto adige,sudtirol,suedtirol,south tyrol,zuid tirol,friuli,friuli venezia giulia,friaul," +
@@ -488,14 +489,42 @@ const BROAD = new Set(
     "vino de espana,castilla y leon,castilla la mancha,castilla,aragon,extremadura,catalunya,cataluna,catalonia,galicia," +
     "andalucia,andalusia,mallorca,islas canarias,canary islands,vinho de portugal,lisboa,tejo,alentejano,duriense,minho," +
     // elsewhere in Europe
-    "deutscher wein,burgenland,niederosterreich,niederoesterreich,lower austria,neder oostenrijk,steiermark,styria," +
+    "deutscher wein,steiermark,styria," +
     "england,english,wales,balaton,dalmatia,dalmacija,peloponnese,peloponnisos,crete,kriti,kreta,macedonia," +
     // other continents
-    "california,oregon,washington,washington state,new york state,virginia,north coast,central coast,ontario," +
-    "british columbia,mendoza,cuyo,patagonia,valle central,central valley,south australia,south eastern australia," +
-    "south east australia,western australia,new south wales,victoria,tasmania,western cape,coastal region,westkaap"
+    "new york state,virginia,north coast,ontario,british columbia,cuyo,patagonia,western australia,new south wales," +
+    "victoria,tasmania"
   ).split(","),
 );
+
+/**
+ * Broad names that are the whole legal origin of the wines that carry them, each spelling with the one it is kept as: a
+ * "California" wine has no smaller name that went unread. Only when the label itself says it: the check before sharing
+ * (./shared-profile) looks for that.
+ */
+const WHOLE_ORIGINS: ReadonlyMap<string, string> = new Map(
+  [
+    "vin de france",
+    "california,californie,kalifornien",
+    "oregon",
+    "washington,washington state",
+    "central coast",
+    "mendoza",
+    "valle central,central valley",
+    "south australia,zuid australie,sudaustralien",
+    "south eastern australia,south east australia",
+    "western cape,westkaap,west kaap,westkap",
+    "coastal region",
+    "burgenland",
+    "niederosterreich,niederoesterreich,lower austria,neder oostenrijk",
+  ].flatMap((line) => {
+    const names = line.split(",");
+    return names.map((name) => [name, names[0]!] as const);
+  }),
+);
+/** The spellings of such an origin, by the name it is kept as; none for any other place. */
+export const wholeOriginNames = (key: string): readonly string[] =>
+  [...WHOLE_ORIGINS].flatMap(([name, kept]) => (kept === key ? [name] : []));
 
 export interface ExactPlace {
   /** The name without its legal words, with what it says about quality: "Barolo Riserva DOCG" → "barolo riserva". */
@@ -503,15 +532,26 @@ export interface ExactPlace {
   /** Only a country or a whole region, and not said to be the appellation itself ("Toscana IGT" is). */
   broad: boolean;
 }
+/** "California, USA" and "Bordeaux France" without the country, which an identity has already. */
+function withoutCountry(text: string): string {
+  const named = pieces(text).filter((p) => countryNamed(p) === null);
+  if (named.length === 0) return text;
+  const name = named.join(" ");
+  const words = normalizeText(name).split(" ");
+  if (lookUp(name).known) return name;
+  const n = [1, 2].find((k) => words.length > k && countryNamed(words.slice(-k).join(" ")));
+  return n ? words.slice(0, -n).join(" ") : name;
+}
 /**
  * A name to tell wines apart by. `placeKey` answers where a wine is from, and there "Barolo Riserva" is Barolo; here
  * it is another wine than a Barolo, so nothing is dropped but legal words and the colour.
  */
 export function exactPlace(text: string): ExactPlace {
-  const whole = lookUp(text);
+  const whole = lookUp(withoutCountry(text));
   // "Douro DOC" stands in the table beside "Douro"
   const bare = squeeze(whole.key.replace(LEGAL, " "));
-  const name = bare !== "" && places().has(bare) ? bare : whole.key;
+  const found = bare !== "" && places().has(bare) ? bare : whole.key;
+  const name = WHOLE_ORIGINS.get(found) ?? found;
   const wide = (piece: string): boolean => {
     if (countryNamed(piece) !== null) return true;
     const { key, legal } = lookUp(piece);

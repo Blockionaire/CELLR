@@ -15,6 +15,7 @@ import {
   placeContradicts,
   placeIssue,
   placeSentence,
+  wholeOriginNames,
   type PlaceFields,
 } from "./wine-places";
 
@@ -39,11 +40,47 @@ describe("a name to tell wines apart by", () => {
     ["Champagne", "champagne", false],
     ["Bordeaux AOC", "bordeaux", false],
     ["Bordeaux", "bordeaux", true],
-    ["Bordeaux, France", "bordeaux france", true],
-    ["Bordeaux France", "bordeaux france", true],
+    ["Bordeaux, France", "bordeaux", true],
+    ["Bordeaux France", "bordeaux", true],
+    ["Bourgogne", "bourgogne", true],
+    ["Toscana", "toscana", true],
+    ["Toscana IGT", "toscana", false],
     ["Spain", "spain", true],
+    ["Rioja, Spain", "rioja", false],
+    ["Stellenbosch, South Africa", "stellenbosch", false],
+    // a broad name that is the whole origin on the labels that carry it, under one name
+    ["Western Cape", "western cape", false],
+    ["W.O. Western Cape", "western cape", false],
+    ["WO Western Cape", "western cape", false],
+    ["Wine of Origin Western Cape", "western cape", false],
+    ["Western Cape, South Africa", "western cape", false],
+    ["Coastal Region", "coastal region", false],
+    ["California", "california", false],
+    ["California, USA", "california", false],
+    ["California USA", "california", false],
+    ["Oregon", "oregon", false],
+    ["Washington State", "washington", false],
+    ["Central Coast", "central coast", false],
+    ["Mendoza, Argentina", "mendoza", false],
+    ["Valle Central", "valle central", false],
+    ["South Australia", "south australia", false],
+    ["South Eastern Australia", "south eastern australia", false],
+    ["South East Australia", "south eastern australia", false],
+    ["Burgenland", "burgenland", false],
+    ["Niederösterreich", "niederosterreich", false],
+    ["Lower Austria", "niederosterreich", false],
+    ["Vin de France", "vin de france", false],
   ])("%s", (text, key, broad) => {
     expect(exactPlace(text)).toEqual({ key, broad });
+  });
+
+  it("every spelling of a whole origin is one the table knows", () => {
+    for (const key of ["california", "western cape", "niederosterreich", "vin de france"]) {
+      const names = wholeOriginNames(key);
+      expect(names).toContain(key);
+      expect(names.filter((name) => !allPlaces().has(name))).toEqual([]);
+    }
+    expect(wholeOriginNames("bordeaux")).toEqual([]);
   });
 });
 

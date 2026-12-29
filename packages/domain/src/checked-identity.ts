@@ -4,6 +4,7 @@ import {
   COLOUR_WORDS,
   FOUNDED,
   labelLines,
+  styleTerms,
   textContradiction,
   vintageFromLabel,
 } from "./label-text";
@@ -58,7 +59,7 @@ export interface ConfirmedWineFacts {
   volumeMl: number | null;
   /** The size was read or chosen. False for the default of a form or a table. */
   volumeStated: boolean;
-  /** A named release or edition ("Release 12"), for a wine that differs by it. A lot code is ignored. */
+  /** A named release or edition ("Release 12"), for a wine that differs by it. A lot code or a disgorgement is ignored. */
   release: string | null;
 }
 
@@ -115,7 +116,9 @@ export type IdentityProblemReason =
   | "label_contradicts"
   /** The label has a reserve or selection word, or an edition, that the identity lacks. */
   | "label_says_more"
-  | "not_on_label";
+  | "not_on_label"
+  /** The label's text is missing: nothing says that this is the wine on it. */
+  | "no_text";
 export interface IdentityProblem {
   field: IdentityField;
   reason: IdentityProblemReason;
@@ -141,12 +144,56 @@ const YEARS = /(?<![\p{L}\p{N}])(?:19|20)\d\d(?![\p{L}\p{N}])/gu;
 const NON_VINTAGE = /(?<![\p{L}\p{N}])(?:n\.?v\.?|non[ -]vintage)(?![\p{L}\p{N}])/giu;
 /** "L 240117": a lot code. It traces a bottling day and tells no two wines apart. "Lot 21" and "Lot 2019" are names. */
 const LOT_CODE = /^l(?:ot)?(?: ?\d){5,}$/;
-/** The years of a name that may be its harvest: not "Solera 1927" or "desde 1921". */
+
+/** What was done in the cellar and when, on a sparkling wine: no harvest, and no other wine. */
+const CELLAR_WORDS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    disgorged:
+      "degorge degorgee degorgement disgorged disgorgement degorgiert degorgierdatum gedegorgeerd deguelle sboccatura",
+    tirage: "tirage tiraggio tiraje",
+    base: "base",
+  }).flatMap(([kind, list]) => list.split(" ").map((w) => [w, kind] as const)),
+);
+const DATE_WORDS = new Set("a am au de du den en in il le on op of the date datum".split(" "));
+/**
+ * Those dates ("Dégorgé en mars 2023", "Base 2018"), and the lines without their years. The date may stand on the line
+ * below when it is written in figures; a "Millésime" in between begins something else.
+ */
+function cellarDates(lines: readonly (readonly string[])[]): {
+  dates: Map<string, string>;
+  rest: string[][];
+} {
+  const dates = new Map<string, string>();
+  const words = lines.flatMap((line, at) => line.map((word) => ({ word, at, year: false })));
+  words.forEach(({ word: marker, at }, i) => {
+    const kind = CELLAR_WORDS.get(marker);
+    if (!kind) return;
+    const said: string[] = [];
+    for (const next of words.slice(i + 1, i + 6)) {
+      const { word } = next;
+      if (next.at !== at && !/^\d+$/.test(word)) return;
+      if (CELLAR_WORDS.has(word) || word.startsWith("millesim")) return;
+      if (word === "vintage" && kind !== "base") return;
+      if (!DATE_WORDS.has(word)) said.push(word);
+      if (!/^(?:19|20)\d\d$/.test(word)) continue;
+      next.year = true;
+      if (!dates.has(kind)) dates.set(kind, said.join(" "));
+      return;
+    }
+  });
+  const rest = lines.map((_, at) => words.flatMap((w) => (w.at === at && !w.year ? [w.word] : [])));
+  return { dates, rest };
+}
+
+/** The years of a name that may be its harvest: not "Solera 1927", "desde 1921" or "Base 2018". */
 const harvests = (name: string) =>
   [...name.matchAll(YEARS)].filter(({ 0: year, index }) => {
     const before = words(name.slice(0, index)).slice(-2);
     const [after] = words(name.slice(index + year.length));
-    return after !== "solera" && !before.some((w) => w === "solera" || FOUNDED.has(w));
+    return (
+      after !== "solera" &&
+      !before.some((w) => w === "solera" || FOUNDED.has(w) || CELLAR_WORDS.has(w))
+    );
   });
 
 /** The name without the wine's own vintage in it, unless that is all it says. */
@@ -213,7 +260,12 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
   const appellation = text("place", facts.appellation, IDENTITY_LIMITS.appellation);
   const givenRegion = text("place", facts.region, IDENTITY_LIMITS.region);
   const releaseText = text("release", facts.release, IDENTITY_LIMITS.release);
-  const release = releaseText && LOT_CODE.test(normalizeText(releaseText)) ? null : releaseText;
+  const release =
+    releaseText &&
+    (LOT_CODE.test(normalizeText(releaseText)) ||
+      (facts.type === "sparkling" && onlyCellarDate(words(releaseText))))
+      ? null
+      : releaseText;
 
   // ---- the vintage
   let vintage: number | "nv" | null = null;
@@ -324,15 +376,17 @@ export function checkedWineIdentity(facts: ConfirmedWineFacts, now: Date): Ident
 }
 
 /**
- * Where the label's own text says something else than the identity: another colour or country, a reserve word or an
- * edition the identity lacks, another year, or a release that is not printed. The text is only read, never kept. No text says nothing.
+ * Where the label's own text says something else than the identity: another colour or country, a word for a reserve, the
+ * sweetness or the age that the identity lacks, an edition, another year, or a release that is not printed. The text is
+ * only read, never kept. Without a text nothing was compared, and that is a problem too.
  */
 export function labelProblems(
   identity: CheckedWineIdentity,
   labelText: string,
   now: Date,
 ): IdentityProblem[] {
-  const lines = labelLines(labelText);
+  const lines = printedLines(labelText);
+  if (lines.length === 0) return [{ field: "name", reason: "no_text" }];
   const problems: IdentityProblem[] = [];
   const wine = asSummary(identity);
   const printed = lines.flat();
@@ -341,8 +395,10 @@ export function labelProblems(
   if (!colourFits(said, identity.colour))
     problems.push({ field: "colour", reason: "label_contradicts" });
   else if (why === "contradiction") problems.push({ field: "type", reason: "label_contradicts" });
-  else if (why === "qualifier") problems.push({ field: "name", reason: "label_says_more" });
-  const year = vintageFromLabel(lines, wine, now);
+  else if (why === "qualifier" || otherStyle(printed, identity))
+    problems.push({ field: "name", reason: "label_says_more" });
+  const dated = identity.type === "sparkling" ? cellarDates(lines).rest : lines;
+  const year = vintageFromLabel(dated, wine, now);
   if (year !== null && year !== identity.vintage)
     problems.push({ field: "vintage", reason: "label_contradicts" });
   if (
@@ -353,6 +409,51 @@ export function labelProblems(
   else if (lines.some((line) => otherEdition(line, identity)))
     problems.push({ field: "release", reason: "label_says_more" });
   return problems;
+}
+
+/** "100% Chardonnay" and "Limited release of 5000 bottles" hold a number, and name no edition. */
+const PERCENTAGE = /\d+(?:[.,]\d+)?\s*%/g;
+const PRINT_RUN = new RegExp(
+  "\\b(?:(?:very|limited|limitierte|limitee?|limitada|limitata|beperkte|release|edition|edicion|edizione|editie" +
+    "|production|produccion|produzione|bottling|series?|tirage|tiratura|auflage|oplage) ){0,4}" +
+    "(?:(?:of|to|a|de|di|von|auf|van|only|just|nur) ){0,2}(?:\\d{1,3}(?: \\d{3})*|\\d{4,6})" +
+    "(?: (?:individually )?numbered)? (?:bottles|magnums|bouteilles|botellas|bottiglie|garrafas|flaschen|flessen)\\b",
+  "g",
+);
+const printedLines = (text: string): string[][] =>
+  labelLines((text ?? "").replace(PERCENTAGE, " "))
+    .map((line) => line.join(" ").replace(PRINT_RUN, " ").split(" ").filter(Boolean))
+    .filter((line) => line.length > 0);
+
+/** Whether the label has a sweetness or an age that the identity does not: a "Sec" whose label says "Demi-Sec". */
+function otherStyle(printed: readonly string[], identity: CheckedWineIdentity): boolean {
+  const fortified = identity.type === "fortified";
+  const said = styleTerms(printed, fortified);
+  const fields = [
+    identity.producer,
+    identity.name,
+    identity.region,
+    identity.appellation,
+    identity.release,
+  ].map(words);
+  const own = new Set(fields.flatMap((field) => [...styleTerms(field, fortified)]));
+  // "Tawny 10" and "10 years old"
+  const numbers = new Set(fields.flat());
+  const more = [...said].filter(
+    (term) =>
+      term !== "brut" &&
+      !own.has(term) &&
+      !(term.endsWith(" years") && numbers.has(term.split(" ")[0]!)),
+  );
+  // a plain "Brut" says something only beside a name with another sweetness that the label does not have
+  const other = [...own].filter((term) => term !== "brut" && !term.endsWith(" years"));
+  const plain =
+    identity.type === "sparkling" &&
+    said.has("brut") &&
+    !own.has("brut") &&
+    other.length > 0 &&
+    !other.some((term) => said.has(term));
+  return more.length > 0 || plain;
 }
 
 const EDITION = new Set(
@@ -380,7 +481,24 @@ function otherEdition(line: readonly string[], identity: CheckedWineIdentity): b
   });
 }
 
-/** One text for the whole identity, to look it up by. Two identities are `same` exactly when these are equal. */
+/** A release that is no more than "Dégorgé en mars 2023". */
+function onlyCellarDate(said: readonly string[]): boolean {
+  if (!CELLAR_WORDS.has(said[0] ?? "") || said.some((w) => EDITION.has(w) || NUMBERED.has(w)))
+    return false;
+  const [left] = cellarDates([said]).rest;
+  return left!.length < said.length && left!.at(-1) !== said.at(-1);
+}
+
+/** Whether both labels print a base year, a tirage or a disgorgement, and not the same one. */
+function otherCellarDate(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((text) => cellarDates(labelLines(text)).dates);
+  return [...x!].some(([kind, date]) => y!.has(kind) && y!.get(kind) !== date);
+}
+
+/**
+ * One text for the whole identity, to look it up by. Two identities are `same` exactly when these are equal, unless the
+ * labels were compared too: a printed disgorgement is no part of the identity.
+ */
 export const identityKey = (i: CheckedWineIdentity): string =>
   JSON.stringify([
     i.rules,
@@ -414,9 +532,14 @@ export interface IdentityComparisonResult {
 
 /**
  * Whether two wines are exactly the same. A field that is known on both sides and differs always decides, however alike
- * the names are; "unresolved" never counts as the same.
+ * the names are; "unresolved" never counts as the same. With the text of both labels, a sparkling wine that prints
+ * another base year or disgorgement on each is unresolved; one that only one of them prints says nothing.
  */
-export function compareIdentities(a: IdentityResult, b: IdentityResult): IdentityComparisonResult {
+export function compareIdentities(
+  a: IdentityResult,
+  b: IdentityResult,
+  labels?: { a: string; b: string },
+): IdentityComparisonResult {
   const answer = (
     verdict: IdentityVerdict,
     field: IdentityField | null,
@@ -457,6 +580,8 @@ export function compareIdentities(a: IdentityResult, b: IdentityResult): Identit
     );
   if (p !== q) return answer("unresolved", "place", "less_precise");
   if (r !== s) return answer("unresolved", "release", r && s ? "other_spelling" : "less_precise");
+  if (labels && x.type === "sparkling" && otherCellarDate(labels.a, labels.b))
+    return answer("unresolved", "release", "other_value");
   return answer("same", null, "equal");
 }
 
