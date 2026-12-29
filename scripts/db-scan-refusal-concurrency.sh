@@ -98,6 +98,7 @@ answers_ok "$OUT/2-*" 1
 ok "2. a photo read twice keeps 2 readings after 20 refusals at once ($answers); its 3rd real one is allowed, not a 4th"
 
 # ---- 3 ----------------------------------------------------------------------------------------------------------
+concurrent_models=0
 for round in $(seq 1 10); do
   P3=$(su "select gen_random_uuid()")
   before=$(su "select model_calls from private.scan_sessions where id = '$S'")
@@ -116,6 +117,9 @@ for round in $(seq 1 10); do
   answers_ok "$OUT/3-model-*" 1
   answers_ok "$OUT/3-void-*" 1
   accepted=$(cat "$OUT"/3-model-* | grep -cx ok)
+  # Exclude the model already in flight (3-model-0). A refusal can hold the last slot
+  # while every concurrent model gets too_many, even in all ten rounds.
+  concurrent_models=$((concurrent_models + accepted - 1))
   [ "$(cat "$OUT"/3-* | wc -l)" -eq 20 ] || fail "3: round $round: missing answers"
   n=$(readings "$P3")
   made=$(( $(su "select model_calls from private.scan_sessions where id = '$S'") - before ))
@@ -125,7 +129,7 @@ for round in $(seq 1 10); do
   [ "$(su "select pending from private.scan_sessions where id = '$S'")" = 0 ] || fail "3: round $round: readings left pending"
   rm -f "$OUT"/3-*
 done
-ok "3. 10 rounds of 20 mixed readings at once: never more than 3 counted, each counted one a model call, nothing pending"
+ok "3. 10 rounds of 20 mixed readings at once: $concurrent_models of 90 concurrent model requests accepted, never more than 3 counted per round, each counted one a model call, nothing pending"
 
 # ---- 2b: a photo with a stored answer keeps it ----------------------------------------------------------------
 # A photo read once, its answer kept with the reading, then 20 refused readings at once: the answer and its photo stay.

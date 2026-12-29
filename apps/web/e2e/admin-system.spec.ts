@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN_EMAIL, ensureAdmin } from "./admin-session";
-import { arrive, audit, signIn } from "./helpers";
+import { arrive, audit, signIn, STACK } from "./helpers";
 
 /**
  * System Intelligence sprint 1: /admin/system, the Architecture Control Center. Closed (a real 404, nothing of the
@@ -170,7 +170,11 @@ test.describe("the Architecture Control Center, as an admin", () => {
     );
 
     // it fetched nothing of its own after the page loaded: nothing else needs to be up
-    expect(requests.filter((u) => /\/api\/|supabase|:54321|:26321/.test(u))).toEqual([]);
+    const backendPort = new URL(STACK).port;
+    const backendRequests = requests.filter(
+      (u) => /\/api\/|supabase/.test(u) || new URL(u).port === backendPort,
+    );
+    expect(backendRequests).toEqual([]);
 
     await page.getByRole("tab", { name: "Map" }).click();
     expect(await audit(page)).toEqual([]);
