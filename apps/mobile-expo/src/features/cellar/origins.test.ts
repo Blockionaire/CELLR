@@ -79,14 +79,9 @@ describe("where the page's facts come from", () => {
 
   it("names a stored value of the household's own", () => {
     const view = sourcesOf(detail(), data, {
-      ready: true,
       insight: null,
       myValueCents: 2500,
-      currency: "EUR",
-      valuationsReady: true,
       valuation: null,
-      valueHistory: [],
-      nextValuationAt: null,
     });
     expect(view.yours).toEqual([{ kind: "own_value", count: 1 }]);
   });

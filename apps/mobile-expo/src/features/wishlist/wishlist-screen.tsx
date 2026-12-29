@@ -1,30 +1,27 @@
-import {
-  formatMoney,
-  formatVintage,
-  placeLine,
-  type WishlistItem,
-  type WishlistView,
-} from "@cellr/domain";
+import { saysWhoAdded, wishedWines, type WishlistItem, type WishlistView } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
 import { wishlistKey } from "../../api/keys";
 import { fetchWishlist } from "../../api/wishlist";
-import { BottleTile, labelMark } from "../../ui/bottle";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
+import { useOpenOnce } from "../../ui/open-once";
 import { Notice } from "../../ui/states";
-import { Eyebrow, Text } from "../../ui/text";
+import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
-import { radii, space } from "../../ui/tokens";
+import { space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
 import { useMounted } from "../add/hooks";
+import { SearchField } from "../cellar/search-bar";
 import { useRead, useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { ReadScreen, WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
+import { ArrangeSheet } from "./arrange-sheet";
+import { groupTitle, WISH_START, wishChoices, wishGroups, type WishChoice } from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
+import { WishedWineCard } from "./wine-card";
 import { createPutBack, takeOff, type PutBack } from "./writes";
 
 /**
@@ -32,6 +29,10 @@ import { createPutBack, takeOff, type PutBack } from "./writes";
  * like to buy, each with its vintage or any, the most it should cost, how many are in the cellar already and a note.
  * "Bought it" opens adding by hand with the wine chosen (app/add.tsx, `wish`); "Edit" a sheet; "Remove" takes it off
  * at once, with Undo in a bar under the list (the web's toast).
+ *
+ * The app's own on top of that: a tap on a wine opens its full card (wish-screen.tsx), the wishes for one wine stand on
+ * one card, and with more than one wine the list can be searched, ordered and put in groups. Who added a wish is said
+ * once more than one person did.
  */
 export function WishlistScreen() {
   const scope = useAccountScope();
@@ -153,7 +154,15 @@ function WishlistBody({
   t: Translate;
 }) {
   const router = useRouter();
+  const openOnce = useOpenOnce();
+  const locale = useLocale();
   const styles = useStyles();
+  const [choice, setChoice] = useState<WishChoice>(WISH_START);
+  const [arranging, setArranging] = useState(false);
+  const { groups, found } = wishGroups(data, choice, locale);
+  const active = wishChoices(choice);
+  const several = wishedWines(data.items).length > 1;
+  const saysWho = saysWhoAdded(data.items);
   const add = (
     <Button
       needsConnection
@@ -172,164 +181,85 @@ function WishlistBody({
     <>
       <Text tone="ink2">{t("wishlist.subtitle")}</Text>
       {add}
+      {several || choice !== WISH_START ? (
+        <SearchField
+          active={active}
+          filterLabel={
+            active > 0
+              ? t("mobile.mine.wishlist.arranged", { count: active })
+              : t("mobile.mine.wishlist.arrange")
+          }
+          label={t("mobile.mine.wishlist.searchLabel")}
+          onFilters={() => setArranging(true)}
+          onQuery={(query) => setChoice({ ...choice, query })}
+          placeholder={t("mobile.mine.wishlist.searchPlaceholder")}
+          query={choice.query}
+        />
+      ) : null}
+      {found === 0 ? (
+        <EmptyState
+          action={
+            <Button
+              kind="secondary"
+              label={t("mobile.mine.wishlist.clearSearch")}
+              onPress={() => setChoice({ ...choice, query: "" })}
+            />
+          }
+          body={t("mobile.mine.wishlist.noMatchBody")}
+          illustration={false}
+          title={t("mobile.mine.wishlist.noMatch")}
+        />
+      ) : null}
       <View accessibilityLabel={t("wishlist.listLabel")} style={styles.list}>
-        {data.items.map((item) => (
-          <WishCard
-            busy={target === item.id && removal.status === "pending"}
-            currency={data.currency}
-            failed={
-              target === item.id ? (
-                <WriteFailed onRetry={() => onRemove(item)} state={removal} t={t} />
-              ) : null
-            }
-            item={item}
-            key={item.id}
-            onBought={() => router.push({ pathname: "/add", params: { wish: item.id } })}
-            onEdit={() => onEdit(item)}
-            onRemove={() => onRemove(item)}
-            t={t}
-          />
-        ))}
+        {groups.map((group) => {
+          const title = groupTitle(t, group, { locale, currency: data.currency });
+          return (
+            <View key={group.key} style={styles.list}>
+              {title === null ? null : (
+                <Text accessibilityRole="header" style={styles.group} variant="title">
+                  {title}
+                </Text>
+              )}
+              {group.wines.map((wine) => (
+                <WishedWineCard
+                  busyWith={removal.status === "pending" ? target : null}
+                  currency={data.currency}
+                  failed={(wish) =>
+                    target === wish.id ? (
+                      <WriteFailed onRetry={() => onRemove(wish)} state={removal} t={t} />
+                    ) : null
+                  }
+                  key={wine.wineId}
+                  onBought={(wish) => router.push({ pathname: "/add", params: { wish: wish.id } })}
+                  onEdit={onEdit}
+                  onOpen={(wish) =>
+                    openOnce(() =>
+                      router.push({ pathname: "/wishlist/[id]", params: { id: wish.id } }),
+                    )
+                  }
+                  onRemove={onRemove}
+                  saysWho={saysWho}
+                  t={t}
+                  wine={wine}
+                />
+              ))}
+            </View>
+          );
+        })}
       </View>
+      <ArrangeSheet
+        choice={choice}
+        found={found}
+        onChange={setChoice}
+        onClose={() => setArranging(false)}
+        open={arranging}
+        t={t}
+      />
     </>
   );
 }
 
-function WishCard({
-  item,
-  currency,
-  busy,
-  failed,
-  onBought,
-  onEdit,
-  onRemove,
-  t,
-}: {
-  item: WishlistItem;
-  currency: string;
-  busy: boolean;
-  failed: ReactNode;
-  onBought: () => void;
-  onEdit: () => void;
-  onRemove: () => void;
-  t: Translate;
-}) {
-  const styles = useStyles();
-  const locale = useLocale();
-  const where = placeLine(item.region, item.countryCode, locale);
-  const vintage = item.year === null ? t("wishlist.anyVintage") : formatVintage(item.year);
-  const price =
-    item.maxPriceCents === null
-      ? null
-      : t("wishlist.upTo", { price: formatMoney(item.maxPriceCents, currency, locale) });
-  const have = item.inCellar > 0 ? t("wishlist.inCellar", { count: item.inCellar }) : null;
-  const wine = `${item.producer} ${item.wineName}`;
-  return (
-    <Card>
-      <View
-        accessibilityLabel={[wine, vintage, where, price, have, item.note]
-          .filter(Boolean)
-          .join(", ")}
-        accessible
-        style={styles.wine}
-      >
-        <View style={styles.head}>
-          <BottleTile
-            bottle={92}
-            mark={labelMark(item.producer, item.wineName)}
-            style={styles.tile}
-            type={item.type}
-          />
-          <View style={styles.words}>
-            <Eyebrow>{item.producer}</Eyebrow>
-            <Text serif variant="title">
-              {item.wineName}
-            </Text>
-            <Text tone="ink2" variant="small">
-              {[vintage, where].filter(Boolean).join(" · ")}
-            </Text>
-            {price || have ? (
-              <View style={styles.tags}>
-                {price ? (
-                  <View style={styles.tag}>
-                    <Text variant="caption" weight="semibold">
-                      {price}
-                    </Text>
-                  </View>
-                ) : null}
-                {have ? (
-                  <View style={[styles.tag, styles.have]}>
-                    <View style={styles.dot} />
-                    <Text style={styles.haveText} variant="caption" weight="semibold">
-                      {have}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        </View>
-        {item.note ? (
-          <View style={styles.note}>
-            <Text>{item.note}</Text>
-          </View>
-        ) : null}
-      </View>
-      {failed}
-      <View style={styles.actions}>
-        <Button
-          needsConnection
-          accessibilityHint={t("mobile.mine.wishlist.boughtHint", { wine })}
-          disabled={busy}
-          label={t("wishlist.bought")}
-          onPress={onBought}
-        />
-        <Button
-          needsConnection
-          accessibilityHint={wine}
-          disabled={busy}
-          kind="secondary"
-          label={t("wishlist.edit")}
-          onPress={onEdit}
-        />
-        <Button
-          needsConnection
-          accessibilityHint={wine}
-          busy={busy}
-          kind="quiet"
-          label={t("wishlist.remove")}
-          onPress={onRemove}
-        />
-      </View>
-    </Card>
-  );
-}
-
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   list: { gap: space.md },
-  wine: { gap: space.md },
-  head: { flexDirection: "row", gap: space.lg },
-  tile: { width: 72, height: 112 },
-  words: { flex: 1, gap: space.xxs },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm },
-  tag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radii.pill,
-    backgroundColor: colors.raised,
-  },
-  have: { backgroundColor: colors.readyBg },
-  haveText: { color: colors.readyInk },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.ready },
-  note: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderRadius: radii.tile,
-    borderCurve: "continuous",
-    backgroundColor: colors.raised,
-  },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  group: { marginTop: space.md },
 }));

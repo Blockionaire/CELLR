@@ -179,6 +179,17 @@ export const mergeLossesKey = (
 /** `GET /wishlist`: the wines the household would like to buy. */
 export const wishlistKey = (userId: string, householdId: string) =>
   ["wishlist", userId, householdId] as const;
+/** `GET /wishlist/:id`: one wish as a full wine card. Of the `wishlist` kind, so whatever changes a wish renews it. */
+export const wishKey = (userId: string, householdId: string, wishId: string) =>
+  ["wishlist", userId, householdId, wishId] as const;
+/**
+ * The ratings and the sources of a wish's wine, as its card shows them. Not of the `wine` kind: that is a vintage of the
+ * cellar's, which the saved copy keeps, and a wish has none.
+ */
+export const wishRatingsKey = (userId: string, householdId: string, wishId: string) =>
+  ["wishlist", userId, householdId, wishId, "ratings"] as const;
+export const wishSourcesKey = (userId: string, householdId: string, wishId: string) =>
+  ["wishlist", userId, householdId, wishId, "sources"] as const;
 /** `GET /tastings/mine`: the person's own ratings, in this household. */
 export const journalKey = (userId: string, householdId: string) =>
   ["journal", userId, householdId] as const;

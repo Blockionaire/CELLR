@@ -494,8 +494,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter=@cellr/web...
+<<<<<<< 7059394001e7aabec3f25730d90e6a280279bf15
       # And what the screen says a merge of two wines would lose, next to what that merge then does.
       - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack merge-losses.stack --reporter=verbose
+=======
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack --reporter=verbose
+      # A wish's full card, read as its own household and as others: it opens for its own only.
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run wishlist/card.stack --reporter=verbose
+>>>>>>> bd2aea6fabb0578ba91bd97949cb43162fd40fdf
       - if: always()
         run: supabase stop --no-backup
 
