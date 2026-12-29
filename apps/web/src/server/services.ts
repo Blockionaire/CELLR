@@ -414,6 +414,7 @@ export function servicesFor(ctx: RequestContext) {
       favorites: () => cellars.listFavoriteWineIds(ctx.userId),
       bottleArt: (wineIds) => library.art(wineIds),
       insightView: toInsightView,
+      locale: async () => (await households.me()).locale,
       windowOf,
     }),
     images,

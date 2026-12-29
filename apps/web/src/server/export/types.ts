@@ -1,5 +1,5 @@
 import "server-only";
-import type { BottleStatus, WineType } from "@cellr/domain";
+import type { BottleStatus, InsightOutput, WineType } from "@cellr/domain";
 
 export interface ExportBottleRow {
   producer: string;
@@ -36,9 +36,21 @@ export interface ExportTastingRow {
   by: string | null;
 }
 
+/** One text about a vintage, in one language. */
+export interface ExportProfileRow {
+  producer: string;
+  wine: string;
+  year: number | null;
+  language: string | null;
+  output: InsightOutput;
+  writtenAt: string | null;
+}
+
 export interface ExportRepository {
   /** `withIndex`: read each bottle's index too (export version 2). Left out, the query is version 1's, unchanged. */
   bottles(householdId: string, options?: { withIndex?: boolean }): Promise<ExportBottleRow[]>;
   /** Empty until the ratings step has been run. */
   tastings(householdId: string): Promise<ExportTastingRow[]>;
+  /** The household's wine profiles, each with its texts in other languages (0101). Empty until those steps are taken. */
+  profiles(householdId: string): Promise<ExportProfileRow[]>;
 }

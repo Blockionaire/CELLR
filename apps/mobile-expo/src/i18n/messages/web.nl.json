@@ -1156,6 +1156,7 @@
     "aging": "Hoe hij zich kan ontwikkelen",
     "estimateNote": "Geschreven door een AI op basis van wat die van deze wijn weet: een schatting, geen feit. Zekerheid: {level}.",
     "writtenOn": "geschreven op {day}",
+    "notKept": "Dit profiel kon niet worden bewaard, omdat er iets veranderde terwijl het werd geschreven. Je ziet het alleen deze keer.",
     "writtenIn": "Geschreven in het {language}.",
     "rewriteIn": "Schrijf het in het {language}",
     "languages": {

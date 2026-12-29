@@ -2,6 +2,7 @@ import "server-only";
 import {
   CELLAR_PAGES_MAX,
   CELLAR_PAGES_MAX_BYTES,
+  profileLanguage,
   utf8Bytes,
   type BottleArtRef,
   type CellarPage,
@@ -15,6 +16,7 @@ import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
 import type { InsightPages } from "@/server/insights/pages";
 import type { toInsightView } from "@/server/insights/service";
+import { textIn, withText } from "@/server/insights/texts";
 import {
   BOTTLE_COLUMNS,
   IMAGE_REF_COLUMNS,
@@ -184,6 +186,8 @@ export interface CellarPagesDeps {
   windowOf: (
     output: NonNullable<VintageInsightView["insight"]>["output"] | null,
   ) => { from: number; until: number } | null;
+  /** The person's language: a profile the household also has in theirs is kept in theirs (docs/LANGUAGE.md). */
+  locale: () => Promise<string>;
   now?: () => Date;
 }
 
@@ -207,11 +211,14 @@ export function createCellarPages(deps: CellarPagesDeps) {
       const real = ids.filter(isId);
       if (real.length === 0) return { householdId, items: [], missing: ids, more };
 
-      const [vintages, tastings, insights, valuations, misses, extras, favorites] =
+      const [vintages, tastings, insights, texts, mine, valuations, misses, extras, favorites] =
         await Promise.all([
           deps.vintages.vintages(householdId, real),
           deps.vintages.tastings(householdId, real),
           deps.insights.insights(householdId, real),
+          // without these two a page has the text the household keeps, as before
+          deps.insights.texts(householdId, real).catch(() => null),
+          deps.locale().then(profileLanguage, () => null),
           deps.insights.valuations(householdId, real),
           deps.insights.priceMisses(householdId, real),
           deps.insights.extras(householdId, real),
@@ -243,16 +250,20 @@ export function createCellarPages(deps: CellarPagesDeps) {
           userId: deps.userId,
           now: at,
         });
+        const stored = deps.insightView({
+          found: insights && { row },
+          valuations: valuations && (valuations.get(id) ?? []),
+          kept: misses.get(id) ?? null,
+          detail: page,
+          currency,
+          now: at,
+        });
+        // also when it is not clear which language the stored one is in, as on the wine's own page
+        const other = stored.insight !== null && stored.insight.language !== mine;
+        const own = mine && other ? textIn(texts?.get(id) ?? [], mine) : null;
         return {
           page,
-          insight: deps.insightView({
-            found: insights && { row },
-            valuations: valuations && (valuations.get(id) ?? []),
-            kept: misses.get(id) ?? null,
-            detail: page,
-            currency,
-            now: at,
-          }),
+          insight: mine && own ? withText(stored, own, mine, page) : stored,
           extras: {
             ready: extras !== null,
             items: page.bottles

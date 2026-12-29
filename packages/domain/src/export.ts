@@ -56,6 +56,22 @@ export interface CellrExport {
     maxPrice: number | null;
     addedAt: string;
   }>;
+  /** What CELLR wrote about the household's wines: one entry per language it has the text in. */
+  profiles: Array<{
+    producer: string;
+    wine: string;
+    vintage: number | null;
+    /** A language code ("en", "nl"), or null when the text does not make clear which it is. */
+    language: string | null;
+    summary: string;
+    style: string;
+    tasting: string;
+    aging: string;
+    pairings: string[];
+    drinkFrom: number | null;
+    drinkUntil: number | null;
+    writtenAt: string | null;
+  }>;
 }
 
 /** A name for the downloaded file: `cellr-2026-10-12.json`. */

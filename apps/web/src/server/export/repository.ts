@@ -1,10 +1,26 @@
 import "server-only";
-import type { BottleStatus, WineType } from "@cellr/domain";
+import {
+  InsightOutputSchema,
+  languageOfProfile,
+  type BottleStatus,
+  type WineType,
+} from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
+import {
+  languageOf,
+  PROFILE_TEXT_COLUMNS,
+  toProfileTexts,
+  type ProfileText,
+} from "@/server/insights/texts";
 import { mapSmartCellarError } from "@/server/smart-cellar/repository";
 import { allRows } from "@/server/db/paging";
-import type { ExportBottleRow, ExportRepository, ExportTastingRow } from "./types";
+import type {
+  ExportBottleRow,
+  ExportProfileRow,
+  ExportRepository,
+  ExportTastingRow,
+} from "./types";
 
 /** One bottle row as the query below returns it. */
 type BottleRecord = {
@@ -101,6 +117,62 @@ export function createExportRepository(db: Db): ExportRepository {
         tastedAt: t.tasted_at,
         by: t.profiles?.display_name ?? null,
       }));
+    },
+
+    async profiles(householdId): Promise<ExportProfileRow[]> {
+      const [main, texts] = await Promise.all([
+        allRows((from, to) =>
+          db
+            .from("vintage_insights")
+            .select(
+              "vintage_id, output, generated_at, wine_vintages!inner(year, wines!inner(name, producers!inner(name)))",
+            )
+            .eq("household_id", householdId)
+            .order("vintage_id")
+            .range(from, to),
+        ),
+        allRows((from, to) =>
+          db
+            .from("vintage_profile_texts")
+            .select(`vintage_id, ${PROFILE_TEXT_COLUMNS}`)
+            .eq("household_id", householdId)
+            .order("vintage_id")
+            .order("language")
+            .range(from, to),
+        ),
+      ]);
+      if (main.error && isMissingTable(main.error)) return [];
+      if (main.error) throw mapDbError(main.error);
+      if (texts.error && !isMissingTable(texts.error)) throw mapDbError(texts.error);
+      const others = new Map<string, ProfileText[]>();
+      for (const t of texts.error ? [] : texts.data)
+        others.set(t.vintage_id, [...(others.get(t.vintage_id) ?? []), ...toProfileTexts([t])]);
+      return main.data.flatMap((r) => {
+        const about = {
+          producer: r.wine_vintages.wines.producers.name,
+          wine: r.wine_vintages.wines.name,
+          year: r.wine_vintages.year,
+        };
+        const stored = InsightOutputSchema.safeParse(r.output);
+        return [
+          ...(stored.success
+            ? [
+                {
+                  ...about,
+                  language: languageOfProfile(stored.data),
+                  output: stored.data,
+                  writtenAt: r.generated_at,
+                },
+              ]
+            : []),
+          ...(others.get(r.vintage_id) ?? []).map((t) => ({
+            ...about,
+            language: languageOf(t),
+            output: t.output,
+            writtenAt: t.generatedAt,
+          })),
+        ];
+      });
     },
   };
 }

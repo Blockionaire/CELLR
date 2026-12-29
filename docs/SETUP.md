@@ -122,12 +122,32 @@ Mail opens Safari instead of the installed app, so the session lands in the wron
 
 3. _Authentication → Emails → Templates_: edit **both** _Confirm sign up_ **and** _Magic link or OTP_
    (new users get the first, returning users the second). For each:
-   - **Subject:** `Your CELLR code`
+   - **Subject:** `Your CELLR code / Je CELLR-code`
    - **Body → Source tab:** select everything, delete it, and paste the whole of `supabase/templates/otp.html`
-     (it contains `{{ .Token }}`, which becomes the code). Check the **Preview** tab: it must show "CELLR",
-     "Your sign-in code:" and a large number, and **no link**. If the old "Follow the link below" text is
+     (it contains `{{ .Token }}`, which becomes the code). Check the **Preview** tab: it must show the text
+     below with a large number, and **no link**. If the old "Follow the link below" text is
      still there, the paste was added to the old content instead of replacing it.
    - **Save changes.**
+
+   The e-mail is in English and Dutch at once, because Supabase sends it before CELLR knows who is signing in
+   (`LANGUAGE.md`). This is what it says:
+
+   > CELLR
+   >
+   > Your sign-in code:
+   > Je inlogcode:
+   >
+   > **123456**
+   >
+   > Enter it in the app. It expires in 15 minutes. If you didn't ask for this, you can ignore this email.
+   >
+   > Vul hem in de app in. De code verloopt na 15 minuten. Heb je hier niet om gevraagd? Dan kun je deze e-mail
+   > negeren.
+
+   A project that was set up before December 2026 has the English one: change the subject and paste the file
+   again, in both templates. Then sign in once with a new address and once with a known one, and look at both
+   e-mails.
+
 4. _Authentication → Rate Limits_: raise **emails per hour** (e.g. 30).
 5. _Authentication → URL Configuration_: set **Site URL** to your Vercel URL (step 5). Codes don't use it,
    but Supabase requires one.

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PROFILE_VERSION, type ImageRef, type InsightOutput } from "@cellr/domain";
 import type { TastingRow } from "@/server/cellar/types";
 import type { Db } from "@/server/db/clients";
+import type { ProfileText } from "@/server/insights/texts";
 import type { InsightRow } from "@/server/insights/types";
 import { createWishlistRepository } from "./repository";
 import {
@@ -66,6 +67,8 @@ interface World {
   vintages: Array<[string, number | null, number, string?]>;
   tastings: TastingRow[];
   own: Record<string, InsightRow>;
+  /** The household's texts in other languages (0101), by vintage. */
+  texts: Record<string, ProfileText[]> | "unreadable";
   shared: Array<{ year: number | null; output: unknown; generatedAt: string }>;
   art: () => Promise<Map<string, { id: string }>>;
   locale: string;
@@ -78,6 +81,7 @@ function setup(over: Partial<World> = {}) {
     vintages: [["v16", 2016, 0]],
     tastings: [],
     own: {},
+    texts: {},
     shared: [],
     art: async () => new Map(),
     locale: "en-GB",
@@ -157,6 +161,11 @@ function setup(over: Partial<World> = {}) {
           asked.push(["insights", household, ids]);
           return of(Object.entries(world.own), ids);
         },
+        async texts(household, ids) {
+          asked.push(["texts", household, ids]);
+          if (world.texts === "unreadable") throw new Error("no such table");
+          return of(Object.entries(world.texts), ids);
+        },
       },
       sharedProfiles: async (_wineId, language) => {
         languages.push(language);
@@ -184,7 +193,12 @@ describe("who may open a wish", () => {
   it("everything beside the wish is asked of that household too", async () => {
     const { service, asked } = setup();
     await service.card("x1");
-    expect(asked.map(([what]) => what).sort()).toEqual(["insights", "tastings", "vintages"]);
+    expect(asked.map(([what]) => what).sort()).toEqual([
+      "insights",
+      "tastings",
+      "texts",
+      "vintages",
+    ]);
     for (const [, household, ids] of asked) {
       expect(household).toBe("mine");
       expect(ids).toEqual(["v16"]);
@@ -334,6 +348,75 @@ describe("the profile on the card", () => {
     expect(await shown({ own: { v16: stored(null) } })).toBeNull();
     const card = await setup({ own: { v16: stored(profile("own")) } }).service.card("x1");
     expect(JSON.stringify(card)).not.toContain("4200");
+  });
+});
+
+describe("the language of the profile on the card", () => {
+  const ENGLISH = "This is the second wine of the estate, with depth and a long finish.";
+  const DUTCH = "Dit is een krachtige rode wijn met diepte en een lange afdronk uit een warm jaar.";
+  const value = { lowCents: 2000, highCents: 3000 } as unknown as InsightOutput["value"];
+  const dutch = stored(profile(DUTCH, { value }));
+  const text = (summary: string, language = "en"): ProfileText => ({
+    language,
+    output: profile(summary),
+    model: "m",
+    generatedAt: "2026-12-05T00:00:00Z",
+  });
+  const shared = (year: number) => ({
+    year,
+    output: profile(`Shared: ${ENGLISH}`),
+    generatedAt: "2026-10-01T00:00:00Z",
+  });
+  const shown = async (over: Partial<World>) =>
+    (await setup({ year: 2016, own: { v16: dutch }, ...over }).service.card("x1")).profile;
+
+  it("the household's own text in the person's language goes before its main one and before a shared one", async () => {
+    const found = await shown({ texts: { v16: [text(ENGLISH)] }, shared: [shared(2016)] });
+    expect(found).toMatchObject({
+      ...{ year: 2016, language: "en", generatedAt: "2026-12-05T00:00:00Z" },
+      // what it is worth is no matter of language: that stays the main one's
+      output: { summary: ENGLISH, value },
+    });
+  });
+
+  it("without one, the shared one in their language goes before the household's in another", async () => {
+    const found = await shown({ shared: [shared(2016)] });
+    expect(found).toMatchObject({ language: "en", output: { summary: `Shared: ${ENGLISH}` } });
+  });
+
+  it("with neither, the household's own is shown as it is, and says its language", async () => {
+    expect(await shown({})).toMatchObject({ language: "nl", output: { summary: DUTCH } });
+    // whoever reads Dutch has it as their own, also with a shared one there
+    expect(await shown({ locale: "nl", shared: [shared(2016)] })).toMatchObject({
+      ...{ language: "nl", output: { summary: DUTCH } },
+    });
+  });
+
+  it("one that is not clear stays before the shared one, and claims no language; a text in theirs goes before it", async () => {
+    const own = { v16: stored(profile("Structured.")) };
+    const found = await shown({ own, shared: [shared(2016)] });
+    expect(found).toMatchObject({ language: null, output: { summary: "Structured." } });
+    expect(await shown({ own, texts: { v16: [text(ENGLISH)] } })).toMatchObject({
+      ...{ language: "en", output: { summary: ENGLISH } },
+    });
+  });
+
+  it("the nearest year still decides first: a text of another year does not go before this year's", async () => {
+    const found = await shown({
+      vintages: [
+        ["v12", 2012, 0],
+        ["v16", 2016, 0],
+      ],
+      own: { v12: dutch, v16: dutch },
+      texts: { v12: [text(ENGLISH)] },
+    });
+    expect(found).toMatchObject({ year: 2016, language: "nl" });
+  });
+
+  it("opens with what is stored when the texts cannot be read", async () => {
+    expect(await shown({ texts: "unreadable" })).toMatchObject({
+      ...{ language: "nl", output: { summary: DUTCH } },
+    });
   });
 });
 

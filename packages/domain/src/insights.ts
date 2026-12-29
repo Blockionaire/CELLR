@@ -943,6 +943,11 @@ export interface VintageInsightView {
      * profile (`WriteProfileSchema`). Null or absent: it cannot, or need not be.
      */
     rewriteIn?: Locale | null;
+    /**
+     * False: only this answer has it. It was written for the person who asked, and could not be kept: the wine was merged,
+     * deleted or got another producer meanwhile, or the profile that is there may not be replaced. Absent: it is kept.
+     */
+    kept?: false;
   } | null;
   /** The household's own value per bottle, which counts for more than any estimate. */
   myValueCents: number | null;

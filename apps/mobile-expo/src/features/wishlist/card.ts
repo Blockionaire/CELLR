@@ -1,5 +1,6 @@
 import {
   countryName,
+  foreignProfile,
   groupWishes,
   searchWishes,
   sortWishes,
@@ -118,6 +119,10 @@ export function cardFromList(list: WishlistView | undefined, wishId: string): Wi
 export const profileYear = ({ wish, profile }: WishCardView): number | null =>
   profile === null || profile.year === wish.year ? null : profile.year;
 
+/** The language its profile is in, when that needs saying: another one than the person reads in. */
+export const profileInAnother = (card: WishCardView, locale: string) =>
+  foreignProfile({ insight: sourcedProfile(card)?.insight ?? null }, locale);
+
 /** What "Sources & reliability" asks of a page: this wine's facts, without a drinking window or a price. */
 export const sourcedCard = (card: WishCardView): SourcedPage => ({
   vintageId: card.wish.wineId,
@@ -138,7 +143,12 @@ export const sourcedCard = (card: WishCardView): SourcedPage => ({
 
 export const sourcedProfile = ({ profile }: WishCardView): SourcedInsight | null =>
   profile && {
-    insight: { output: profile.output, model: "", generatedAt: profile.generatedAt },
+    insight: {
+      output: profile.output,
+      model: "",
+      generatedAt: profile.generatedAt,
+      language: profile.language ?? null,
+    },
     valuation: null,
     myValueCents: null,
   };

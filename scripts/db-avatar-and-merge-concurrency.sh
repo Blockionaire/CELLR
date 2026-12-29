@@ -53,6 +53,13 @@
 #   ae. another member's review being published: waited for, and the merge is refused;
 #   af. a price lookup of the extra beginning: waited for, and the merge is refused until it has ended;
 #   ag. the wine that stays being linked to a catalogue wine the sender has a photo of: undone, and refused when tried again.
+# The household's profile of a wine, in more than one language (0101), being saved for the wine that stays:
+#   ah. (the fact the next two rest on) writing the profile of a row that is there does NOT wait for the wine or its year,
+#      which a merge holds: only for the row itself;
+#   ai. the answer first, where the household had only its own value: the merge waits for it; it is the main profile, and the
+#      extra's is kept beside it;
+#   aj. the merge first: the answer waits, finds a profile it did not see, and changes nothing; it is then kept beside;
+#   ak. a text in a language both have being saved: the merge waits, and both are kept.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-avatar-and-merge-concurrency.sh
 set -euo pipefail
@@ -849,3 +856,58 @@ refused ag merge_photos_changed
 merge_as 1 "$A_W" "$B_W" >"$OUT/m1" || true
 refused ag merge_photos_twice
 ok "ag: the wine that stays linked to a catalogue wine at the moment of the merge: undone, and refused when tried again"
+
+# ---- ah to ak: a profile being saved for the wine that stays (0101) ------------------------------------------------------
+profile() { echo "insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at) values ('$H', '$1', '{\"summary\": \"$2\"}', 'm', now())"; }
+# as server/privileged/server-calls.ts saves an answer for a wine that had no profile when it was asked for
+answer() { echo "update public.vintage_insights set output = '{\"summary\": \"$2\"}', model = 'm', generated_at = now() where household_id = '$H' and vintage_id = '$1' and generated_at is null returning 'saved'"; }
+text() { # year, language, words: and as it keeps a text in another language
+  echo "insert into public.vintage_profile_texts (household_id, vintage_id, language, output, model) values ('$H', '$1', '$2', '{\"summary\": \"$3\"}', 'm')
+        on conflict (household_id, vintage_id, language) do update set output = excluded.output, generated_at = excluded.generated_at"
+}
+main_of() { su "select output->>'summary' || ', worth ' || coalesce(my_value_cents::text, 'nothing') from public.vintage_insights where vintage_id = '$1'"; }
+texts_of() { su "select coalesce(string_agg(language || '=' || (output->>'summary'), ',' order by language), '') from public.vintage_profile_texts where vintage_id = '$1'"; }
+
+two_wines AH
+su "$(own "$B_V" 700)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id in ('$A_W', '$B_W') for update; select 1 from public.wine_vintages where id in ('$A_V', '$B_V') for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_other
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); $(answer "$B_V" Dutch); commit;" >"$OUT/other" 2>&1 ) &
+O=$!
+blocked_or_done "$O" cellr_other
+WAITED=$BLOCKED
+gate_open
+wait "$A"; wait "$O" || true
+[ "$WAITED" = 0 ] || fail "ah: writing a profile that is there waited for the wine or its year: ai and aj then test something else"
+grep -q saved "$OUT/other" || { cat "$OUT/other"; fail "ah: the profile was not saved"; }
+ok "ah: writing the profile of a row that is there does not wait for the wine or the year a merge holds"
+
+two_wines AI
+su "$(own "$B_V" 700); $(profile "$A_V" English)" >/dev/null
+meets ai as_server "$(answer "$B_V" Dutch)"
+merged ai
+grep -q saved "$OUT/other" || { cat "$OUT/other"; fail "ai: the answer was not saved"; }
+[ "$(main_of "$B_V")" = "Dutch, worth 700" ] || fail "ai: the main profile is not the one that was saved: '$(main_of "$B_V")'"
+[ "$(texts_of "$B_V")" = "und-1=English" ] || fail "ai: the extra's profile is lost: '$(texts_of "$B_V")'"
+ok "ai: an answer saved for the wine that stays at the moment of the merge: waited for, and the extra's profile is kept beside it"
+
+two_wines AJ
+su "$(own "$B_V" 700); $(profile "$A_V" English)" >/dev/null
+after_merge aj "$(answer "$B_V" Dutch)"
+grep -qi "error\|saved" "$OUT/other" && { cat "$OUT/other"; fail "aj: the late answer went over the profile the merge put there"; }
+[ "$(main_of "$B_V")" = "English, worth 700" ] || fail "aj: the main profile is not the extra's: '$(main_of "$B_V")'"
+su "begin; select test.as_server(1); $(text "$B_V" nl Dutch); commit" >/dev/null
+[ "$(main_of "$B_V") $(texts_of "$B_V")" = "English, worth 700 nl=Dutch" ] || fail "aj: not both are there: '$(texts_of "$B_V")'"
+ok "aj: the merge first: the late answer waits, changes nothing, and has its place beside the other"
+
+two_wines AK
+su "$(profile "$A_V" English); $(profile "$B_V" "English 2")" >/dev/null
+su "$(text "$A_V" nl Dutch)" >/dev/null
+meets ak as_server "$(text "$B_V" nl "Dutch 2")"
+merged ak
+[ "$(main_of "$B_V")" = "English 2, worth nothing" ] || fail "ak: the main profile of the wine that stays did not stay: '$(main_of "$B_V")'"
+[ "$(texts_of "$B_V")" = "nl=Dutch 2,und-1=English,und-2=Dutch" ] || fail "ak: a text is lost: '$(texts_of "$B_V")'"
+ok "ak: a text saved in a language both have, at the moment of the merge: waited for, and all four are kept"

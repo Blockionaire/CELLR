@@ -56,7 +56,7 @@ import { WriteFailed } from "../mine/read-screen";
 import { errorText, type Translate } from "../places/copy";
 import { ReportButton } from "../report/report-button";
 import { reasonLine } from "../taste/copy";
-import { cardFromList, profileYear, sourcedCard, sourcedProfile } from "./card";
+import { cardFromList, profileInAnother, profileYear, sourcedCard, sourcedProfile } from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
 import { leaveWish, otherWishes, wishPage } from "./wish-page";
 import { WishTags } from "./wish-tags";
@@ -297,6 +297,7 @@ function FullCard({
   const vintage = vintageOf(wish.year);
   const where = placeLine(wish.region, wish.countryCode, locale);
   const writtenFor = profileYear(card);
+  const writtenIn = profileInAnother(card, locale);
   const who = !wish.addedBy
     ? null
     : wish.addedBy.mine
@@ -482,6 +483,11 @@ function FullCard({
                 </Text>
               )}
               <Profile out={profile.output} />
+              {writtenIn === null ? null : (
+                <Text tone="ink2" variant="small">
+                  {t("insights.writtenIn", { language: t(`insights.languages.${writtenIn}`) })}
+                </Text>
+              )}
               <ProfileNote generatedAt={profile.generatedAt} out={profile.output} />
             </View>
           ) : null}

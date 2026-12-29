@@ -2797,6 +2797,42 @@ export type Database = {
           },
         ];
       };
+      vintage_profile_texts: {
+        Row: {
+          generated_at: string;
+          household_id: string;
+          language: string;
+          model: string | null;
+          output: NonNullable<Json>;
+          vintage_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          generated_at?: string;
+          household_id: string;
+          language: string;
+          model?: string | null;
+          output: NonNullable<Json>;
+          vintage_id: string;
+        };
+        Update: {
+          generated_at?: string;
+          household_id?: string;
+          language?: string;
+          model?: string | null;
+          output?: NonNullable<Json>;
+          vintage_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "vintage_profile_texts_profile_fkey";
+            columns: ["household_id", "vintage_id"];
+            isOneToOne: false;
+            referencedRelation: "vintage_insights";
+            referencedColumns: ["household_id", "vintage_id"];
+          },
+        ];
+      };
       vintage_valuations: {
         Row: {
           basis: string;

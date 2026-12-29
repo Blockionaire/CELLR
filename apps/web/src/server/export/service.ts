@@ -98,11 +98,12 @@ export function createExportService(deps: ExportDeps) {
 
   /** What both versions write the same way. */
   async function common(household: ActiveHousehold) {
-    const [name, tastings, favorites, wishlist] = await Promise.all([
+    const [name, tastings, favorites, wishlist, profiles] = await Promise.all([
       deps.householdName(household.id),
       deps.repo.tastings(household.id),
       deps.favorites(household.id),
       deps.wishlist(),
+      deps.repo.profiles(household.id),
     ]);
     return {
       app: "cellr" as const,
@@ -126,6 +127,20 @@ export function createExportService(deps: ExportDeps) {
         note: w.note,
         maxPrice: money(w.maxPriceCents),
         addedAt: w.addedAt,
+      })),
+      profiles: profiles.map(({ output, ...p }) => ({
+        producer: p.producer,
+        wine: p.wine,
+        vintage: p.year,
+        language: p.language,
+        summary: output.summary,
+        style: output.style,
+        tasting: output.tasting,
+        aging: output.aging,
+        pairings: output.pairings,
+        drinkFrom: output.drinkWindow?.from ?? null,
+        drinkUntil: output.drinkWindow?.until ?? null,
+        writtenAt: p.writtenAt,
       })),
     };
   }
@@ -154,6 +169,7 @@ export function createExportService(deps: ExportDeps) {
         tastings: shared.tastings,
         favorites: shared.favorites,
         wishlist: shared.wishlist,
+        profiles: shared.profiles,
       };
     },
 
@@ -181,6 +197,7 @@ export function createExportService(deps: ExportDeps) {
         tastings: shared.tastings,
         favorites: shared.favorites,
         wishlist: shared.wishlist,
+        profiles: shared.profiles,
       };
     },
   };

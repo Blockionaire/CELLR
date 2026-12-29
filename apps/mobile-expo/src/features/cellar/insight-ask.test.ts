@@ -4,7 +4,7 @@ import {
   type VintageInsightView,
   type WineSummary,
 } from "@cellr/domain";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchInsight, fetchMe } from "../../api/cellar";
 import { ApiError, createApiClient, type Fetch } from "../../api/client";
@@ -287,6 +287,28 @@ describe("asking the AI about a wine", () => {
       expect(s.steps).toEqual(["asking", "done"]);
     },
   );
+
+  it("a profile the server could not keep stays on the page, also when the page is read again after it", async () => {
+    const s = await stack("profile");
+    const before = s.shown();
+    s.h.ai = () => ({ insight: { ...PROFILE.insight!, kept: false } });
+    let reads = 0;
+    s.line.cut = (method, path) => {
+      if (method !== "GET" || !path.endsWith("/insight")) return null;
+      reads += 1;
+      return jsonResponse(200, before);
+    };
+    // the page is open: what is made out of date is read again
+    const close = new QueryObserver(s.queryClient, {
+      queryKey: s.key,
+      queryFn: () => fetchInsight(s.api, VINTAGE),
+      staleTime: Infinity,
+    }).subscribe(() => undefined);
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(reads).toBe(1);
+    expect(s.shown()?.insight).toMatchObject({ kept: false, output: { style: "Full-bodied red" } });
+    close();
+  });
 
   it("only the rewrite button names a language, not another tap on a page that offers it", async () => {
     const s = await stack("profile");

@@ -1890,6 +1890,7 @@
     "aging": "How it may develop",
     "estimateNote": "Written by an AI from what it knows about this wine: an estimate, not a fact. Confidence: {level}.",
     "writtenOn": "written {day}",
+    "notKept": "This profile could not be saved, because something changed while it was being written. You only see it this time.",
     "writtenIn": "Written in {language}.",
     "rewriteIn": "Write it in {language}",
     "languages": {

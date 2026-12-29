@@ -16,6 +16,7 @@ import type { Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
 import type { ProfileWrites } from "@/server/privileged/server-calls";
+import { PROFILE_TEXT_COLUMNS, toProfileTexts } from "./texts";
 import type { InsightRow, InsightsRepository, StoredPriceMiss } from "./types";
 
 /** The value history of one vintage goes back this far: twenty years of a lookup every month. */
@@ -282,12 +283,32 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     },
 
     // checked by the service before it gets here; written by the server, with whether it came from the shared cache
-    saveInsight: (householdId, vintageId, insight) =>
+    saveInsight: (householdId, vintageId, insight, over) =>
       server().saveProfile(householdId, vintageId, {
         output: insight.output as Json,
         model: insight.model,
         generatedAt: insight.generatedAt,
         cacheResult: insight.cacheResult,
+        over,
+      }),
+
+    async listTexts(householdId, vintageId) {
+      const { data, error } = await db
+        .from("vintage_profile_texts")
+        .select(PROFILE_TEXT_COLUMNS)
+        .eq("household_id", householdId)
+        .eq("vintage_id", vintageId);
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return toProfileTexts(data);
+    },
+
+    saveText: (householdId, vintageId, text) =>
+      server().saveProfileText(householdId, vintageId, {
+        language: text.language,
+        output: text.output as NonNullable<Json>,
+        model: text.model,
+        generatedAt: text.generatedAt,
       }),
 
     async getShared(vintageId, language) {

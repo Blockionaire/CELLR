@@ -14,6 +14,7 @@ import {
   toValuation,
   VALUATION_COLUMNS,
 } from "./repository";
+import { PROFILE_TEXT_COLUMNS, toProfileTexts, type ProfileText } from "./texts";
 import type { InsightRow, StoredPriceMiss } from "./types";
 
 /**
@@ -41,6 +42,29 @@ export function createInsightPages(db: Db) {
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       return new Map(data.map((r) => [r.vintage_id, toInsightRow(r)]));
+    },
+
+    /** The household's own texts in other languages than those of `insights`, by vintage (`listTexts`). */
+    async texts(
+      householdId: string,
+      vintageIds: readonly string[],
+    ): Promise<ReadonlyMap<string, ProfileText[]> | null> {
+      const { data, error } = await allRows((from, to) =>
+        db
+          .from("vintage_profile_texts")
+          .select(`vintage_id, ${PROFILE_TEXT_COLUMNS}`)
+          .eq("household_id", householdId)
+          .in("vintage_id", [...vintageIds])
+          .order("vintage_id")
+          .order("language")
+          .range(from, to),
+      );
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      const of = new Map<string, ProfileText[]>();
+      for (const r of data)
+        of.set(r.vintage_id, [...(of.get(r.vintage_id) ?? []), ...toProfileTexts([r])]);
+      return of;
     },
 
     /** Per vintage the newest MAX_VALUATIONS, oldest first. */

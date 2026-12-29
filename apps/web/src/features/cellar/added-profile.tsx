@@ -94,6 +94,9 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
               )
             )}
           </ul>
+          {data?.insight?.kept === false && (
+            <p className="text-small text-ink-2">{ti("notKept")}</p>
+          )}
           <p className="text-caption text-ink-2">
             {ti("estimateNote", { level: ti(`confidence.${out.confidence}`) })}
           </p>

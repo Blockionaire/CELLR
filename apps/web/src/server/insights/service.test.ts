@@ -85,6 +85,8 @@ function setup(
   const repo: InsightsRepository = {
     getInsight: vi.fn(async () => ({ row: null }) as { row: null } | null),
     saveInsight: vi.fn(async (_h, _v, i) => (saved.push(i), true)),
+    listTexts: vi.fn(async () => null),
+    saveText: vi.fn(async () => false),
     saveMyValue: vi.fn(async () => true),
     listValues: vi.fn(async () => []),
     listPriced: vi.fn(async () => ({ valued: [], unsure: [], missed: [] })),
