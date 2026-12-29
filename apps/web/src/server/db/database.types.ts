@@ -114,6 +114,7 @@ export type Database = {
         Row: {
           given_at: string | null;
           purpose: string;
+          refused_text_version: string | null;
           revision: number;
           text_version: string | null;
           updated_at: string;
@@ -124,6 +125,7 @@ export type Database = {
         Insert: {
           given_at?: string | null;
           purpose: string;
+          refused_text_version?: string | null;
           revision?: number;
           text_version?: string | null;
           updated_at?: string;
@@ -133,6 +135,7 @@ export type Database = {
         Update: {
           given_at?: string | null;
           purpose?: string;
+          refused_text_version?: string | null;
           revision?: number;
           text_version?: string | null;
           updated_at?: string;
@@ -347,6 +350,7 @@ export type Database = {
           height: number | null;
           household_id: string;
           id: string;
+          label_reading: Json | null;
           lookup_ms: number | null;
           ocr_ms: number | null;
           original_path: string;
@@ -371,6 +375,7 @@ export type Database = {
           height?: number | null;
           household_id: string;
           id?: string;
+          label_reading?: Json | null;
           lookup_ms?: number | null;
           ocr_ms?: number | null;
           original_path: string;
@@ -394,6 +399,7 @@ export type Database = {
           height?: number | null;
           household_id?: string;
           id?: string;
+          label_reading?: Json | null;
           lookup_ms?: number | null;
           ocr_ms?: number | null;
           original_path?: string;
@@ -2734,6 +2740,9 @@ export type Database = {
         Row: {
           cache_checked_at: string | null;
           cache_result: string | null;
+          checked_identity: string | null;
+          checked_profile_id: string | null;
+          checked_wine: string | null;
           created_at: string;
           generated_at: string | null;
           household_id: string;
@@ -2748,6 +2757,9 @@ export type Database = {
         Insert: {
           cache_checked_at?: string | null;
           cache_result?: string | null;
+          checked_identity?: string | null;
+          checked_profile_id?: string | null;
+          checked_wine?: string | null;
           created_at?: string;
           generated_at?: string | null;
           household_id: string;
@@ -2761,6 +2773,9 @@ export type Database = {
         Update: {
           cache_checked_at?: string | null;
           cache_result?: string | null;
+          checked_identity?: string | null;
+          checked_profile_id?: string | null;
+          checked_wine?: string | null;
           created_at?: string;
           generated_at?: string | null;
           household_id?: string;
@@ -3402,6 +3417,10 @@ export type Database = {
         Returns: string;
       };
       admin_ai_costs: { Args: { p_from: string; p_to: string }; Returns: Json };
+      admin_allow_checked_wine_profile: {
+        Args: { p_actor: string; p_profile_id: string };
+        Returns: boolean;
+      };
       admin_beta_feedback: {
         Args: { p_category: string; p_limit: number; p_offset: number };
         Returns: Json;
@@ -3666,6 +3685,10 @@ export type Database = {
       admin_wine_visuals: {
         Args: { p_filter: string; p_limit: number; p_query: string; p_scope: string };
         Returns: Json;
+      };
+      admin_withdraw_checked_wine_profile: {
+        Args: { p_actor: string; p_profile_id: string; p_reason: string };
+        Returns: boolean;
       };
       admin_work_queue: { Args: Record<PropertyKey, never>; Returns: Json };
       ai_budget_hold: {
@@ -3957,6 +3980,18 @@ export type Database = {
         Args: { p_actor: string; p_household_id: string; p_kind: string; p_vintage_id: string };
         Returns: Json;
       };
+      claim_checked_wine_profile: {
+        Args: {
+          p_actor: string;
+          p_bottle_id: string;
+          p_household_id: string;
+          p_identity: Json;
+          p_language: string;
+          p_rules: number;
+          p_text_version: string;
+        };
+        Returns: Json;
+      };
       claim_shared_profile_research: {
         Args: { p_language: string; p_ttl_seconds?: number; p_vintage_id: string };
         Returns: Json;
@@ -4087,6 +4122,16 @@ export type Database = {
         Args: { p_outcome: string; p_round: number; p_samples: Json };
         Returns: number;
       };
+      household_checked_wine_profile: {
+        Args: {
+          p_actor: string;
+          p_household_id: string;
+          p_language: string;
+          p_rules: number;
+          p_vintage_id: string;
+        };
+        Returns: Json;
+      };
       import_wijnkelder_once: {
         Args: {
           p_file_hash: string;
@@ -4182,6 +4227,22 @@ export type Database = {
       };
       pin_step_up_allowed: { Args: { p_step: string; p_user: string }; Returns: boolean };
       platform_metrics: { Args: { p_now?: string }; Returns: Json };
+      publish_checked_wine_profile: {
+        Args: {
+          p_actor: string;
+          p_bottle_id: string;
+          p_household_id: string;
+          p_identity: Json;
+          p_known_outside: boolean;
+          p_language: string;
+          p_made_at: string;
+          p_model: string;
+          p_profile: Json;
+          p_text_version: string;
+          p_token: string;
+        };
+        Returns: Json;
+      };
       publish_community_review: {
         Args: { p_body: string; p_consent: boolean; p_tasting_id: string };
         Returns: Json;
@@ -4218,6 +4279,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_label_reading: {
+        Args: { p_actor: string; p_household_id: string; p_image_id: string; p_reading: Json };
+        Returns: boolean;
+      };
       record_valuation_miss: {
         Args: {
           p_actor: string;
@@ -4234,6 +4299,10 @@ export type Database = {
       };
       release_ai_spend: {
         Args: { p_household_id: string; p_kind: string; p_token: string; p_vintage_id: string };
+        Returns: boolean;
+      };
+      release_checked_wine_profile: {
+        Args: { p_identity: Json; p_language: string; p_token: string };
         Returns: boolean;
       };
       release_shared_profile_research: {
@@ -4419,6 +4488,17 @@ export type Database = {
       unlink_wine_origin: {
         Args: { p_household_id: string; p_origin_id: number };
         Returns: string;
+      };
+      use_checked_wine_profile: {
+        Args: {
+          p_actor: string;
+          p_bottle_id: string;
+          p_household_id: string;
+          p_identity: Json;
+          p_language: string;
+          p_rules: number;
+        };
+        Returns: Json;
       };
       wijnkelder_import_lookup: {
         Args: { p_file_hash: string; p_household: string; p_key: string };

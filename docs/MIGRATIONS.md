@@ -2540,6 +2540,107 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
 
+## 2r. Release 0098 (storage for checked wine profiles that everyone with the same wine may use): a draft, nothing calls it
+
+**Applied nowhere.** Two reviews and the owner's explicit OK come first, for staging and for production apart.
+
+**What it does.** `20270117000098_checked_wine_profiles.sql` only adds:
+
+- `private.checked_wine_profiles`: one row per exact wine, with the English and the Dutch profile, the versions of the rules
+  that made them, a revision and a withdrawal;
+- `private.checked_profile_claims`: who is making one right now, as fingerprints and a token, for five minutes;
+- `bottle_images.label_reading`: what the server read on that label, for the check only;
+- `vintage_insights.checked_profile_id`, `checked_identity` and `checked_wine`: which shared profile a household uses, and
+  fingerprints of the identity and of its own wine as it was then;
+- `ai_consents.refused_text_version`: the newest consent text somebody said no to. It stands on its own;
+- eight functions for the service role: `record_label_reading`, `use_checked_wine_profile` (the exact lookup),
+  `household_checked_wine_profile`, `claim_…`, `release_…` and `publish_checked_wine_profile`,
+  `admin_withdraw_…` and `admin_allow_checked_wine_profile`.
+
+No existing function, policy or right changes. People get no right to the tables, the functions or to write the columns;
+their own household can read the columns, as it reads the rest of those rows. **No server calls any of it, so applying it
+changes nothing for anybody**, and it does not need to be applied before there is a server that does.
+
+**What keeps its promises.**
+
+| Promise                           | Kept by                                                                                                                                                                                                                            |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exactly the same wine             | A unique key over the whole identity; the bottle's producer, name, type, country, year and size are compared again                                                                                                                 |
+| Nothing personal                  | A fixed list of keys at each level, and no household, person, photo or scan in either private table. Nothing lists or searches profiles                                                                                            |
+| One payment                       | The claim: of any number of requests at once one gets a token, and whoever comes later is told that it is there                                                                                                                    |
+| A withdrawal is final             | It empties both languages in one step and is checked at every read, claim and publication, also under later identity rules. Only `admin_allow_checked_wine_profile` ends it, and then the profile is made anew                     |
+| Only with permission              | Sharing takes a bottle the person added, a photo they took and consent `wine` in exactly the wording the server names                                                                                                              |
+| A deleted account leaves nothing  | The reading goes with the photo (0085); nobody whose deletion runs can share. A household takes its links and fingerprints along. A profile that was shared stays: it says nothing about them                                      |
+| An edited or merged wine loses it | `checked_wine` no longer fits. `merge_wines` (0089, and 0096) does not carry the link to the other wine, which is right: the next exact lookup finds what fits, without paying. `merge_wines` is not replaced here, so 0096 stands |
+
+**Proposed, for the reviewers and the owner to decide: known from outside one household.** `publish_checked_wine_profile`
+stores a profile only when the server says that an outside record names the same wine, or when a second household without a
+common member has exactly the same one. Until then the answer is `waiting`, and only the first household's own row holds a
+fingerprint. It keeps a label somebody printed for a birthday, with a name on it, out of the shared table. Its cost: a wine
+without a record is researched twice, by its first two households. Without this rule, one `elsif` and a parameter go.
+
+**What the database cannot check**, and the server must: that the size was read or chosen and is not a default, the colour,
+the place and the release, that the profile passed `checkSharedProfile`, and that an outside record really names this wine.
+The database refuses a name or producer that it normalises differently from the domain (a few letters outside Latin): such a
+wine stays private.
+
+**Version order.** `db push` refuses a version older than the newest applied one. 0094 to 0097 are numbers of open work and
+0098 needs none of them. Once 0098 is applied, whichever of them is not applied yet must be renumbered above
+`20270117000098` before it ships. So 0098 goes last, or the owner decides otherwise.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows no version above `20270116000097` as applied, and every older file
+of the checkout as applied. **Anything else: stop**, and compare with §5. Read-only, on each target:
+
+```sql
+select to_regclass('private.checked_wine_profiles') is null and to_regclass('private.checked_profile_claims') is null as new,
+       (select count(*) from public.bottle_images) as photos,
+       (select count(*) from public.vintage_insights) as insights,
+       (select count(*) from public.ai_consents) as consents;
+```
+
+`new` is `t`. Keep the counts: they are the same afterwards.
+
+**Step 1. Apply 0098, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270117000098_checked_wine_profiles.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and (p.proname like '%checked_wine_profile' or p.proname = 'record_label_reading');
+```
+
+gives eight rows, each `t, f, f`.
+
+```sql
+select (select count(*) from private.checked_wine_profiles) as profiles,
+       (select count(*) from private.checked_profile_claims) as claims,
+       (select count(*) from public.bottle_images where label_reading is not null) as readings,
+       (select count(*) from public.vintage_insights where checked_identity is not null) as links,
+       has_table_privilege('authenticated', 'private.checked_wine_profiles', 'select') as readable,
+       has_column_privilege('authenticated', 'public.bottle_images', 'label_reading', 'update') as writable;
+```
+
+gives `0, 0, 0, 0, f, f`, and the counts from before are the same.
+
+**Step 2. Merge.** Nothing changes for anybody. Switching it on is a later change of the server, with its own approval.
+
+**Taking a profile back, once it is used.** `select public.admin_withdraw_checked_wine_profile('<id>', '<reason>', '<administrator>')`
+as the service role; the reason is one word such as `wrong_wine` or `personal_label`, never a story: it goes to
+`catalog_audit`. The normalised producer and name stay in the row, or the next scan would share it again. When those words
+themselves are somebody's name, the owner deletes the row by hand and accepts that the wine may come back.
+
+**Rolling back.** Nothing calls it, so it can stay. Removing it is a later forward migration (the functions, the three sets of
+columns, then the two tables), and only when no deployment uses it; the columns and tables are empty until then.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0098 is applied. With
+`canceling statement due to lock timeout` one of `bottle_images`, `vintage_insights` or `ai_consents` was busy: each gets
+nullable columns, and the check on them reads the table once. Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

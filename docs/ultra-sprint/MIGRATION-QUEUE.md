@@ -36,6 +36,7 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Applied on staging and production, and in `main`; `../MIGRATIONS.md` §2k        |
 | 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Applied on staging and production; #404 merged; `../MIGRATIONS.md` §2l          |
 | 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Next: the owner agreed to it on 2026-12-28; not applied; `../MIGRATIONS.md` §2m |
+| 0098      | `20270117000098_checked_wine_profiles.sql`                                        | draft PR          | Draft, applied nowhere; two reviews and the owner first; `../MIGRATIONS.md` §2r |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
