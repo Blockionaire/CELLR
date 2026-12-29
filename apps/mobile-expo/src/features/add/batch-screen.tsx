@@ -87,7 +87,7 @@ import {
   type Translate,
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
-import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
+import { checkDetails, detailsOf, type DetailsProblem, type DetailsText } from "./details";
 import { fieldCheckText } from "./check-list";
 import { SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
@@ -805,8 +805,6 @@ function Row({
   );
 }
 
-const priceText = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
-
 /** A photo's review (the single scan's own, scan-review.tsx) and its bottles' count, price and date. */
 function Editor({
   batch,
@@ -825,13 +823,7 @@ function Editor({
 }) {
   const styles = useStyles();
   const flow = scope.runtime.batch;
-  const [details, setDetails] = useState<DetailsText>(() => ({
-    year: "",
-    nv: true,
-    quantity: item.quantity,
-    price: priceText(item.priceCents),
-    date: item.purchasedAt ?? "",
-  }));
+  const [details, setDetails] = useState<DetailsText>(() => detailsOf(item));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   const made = useMemo(() => madeIn(batch), [batch]);
   /** The count, price and date read; the vintage as typed reads (ScanReview's `vintageReady`). */
