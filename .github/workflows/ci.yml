@@ -245,6 +245,10 @@ jobs:
       # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
       - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
         run: bash scripts/db-avatar-and-merge-concurrency.sh
+      # Wish folders (0102): a folder deleted at the moment two wines are merged or a wish is moved into it never takes a wish
+      # along and never deadlocks; two folders made at once never pass the limit.
+      - name: Wish folders under concurrency (0102)
+        run: bash scripts/db-wish-folders-concurrency.sh
       # Unfinished accounts (0093): a friend request to the account at the moment of the purge, in either order, a code
       # confirmed at that moment, and two runs at once: never a deleted account with something pointing at it, never a
       # wait.

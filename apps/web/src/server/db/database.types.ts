@@ -3298,10 +3298,44 @@ export type Database = {
           },
         ];
       };
+      wish_folders: {
+        Row: {
+          created_at: string;
+          household_id: string;
+          id: string;
+          name: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          household_id: string;
+          id?: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          household_id?: string;
+          id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "wish_folders_household_id_fkey";
+            columns: ["household_id"];
+            isOneToOne: false;
+            referencedRelation: "households";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       wishlist_items: {
         Row: {
           added_by: string | null;
           created_at: string;
+          folder_id: string | null;
           household_id: string;
           id: string;
           max_price_cents: number | null;
@@ -3315,6 +3349,7 @@ export type Database = {
         Insert: {
           added_by?: string | null;
           created_at?: string;
+          folder_id?: string | null;
           household_id: string;
           id?: string;
           max_price_cents?: number | null;
@@ -3327,6 +3362,7 @@ export type Database = {
         Update: {
           added_by?: string | null;
           created_at?: string;
+          folder_id?: string | null;
           household_id?: string;
           id?: string;
           max_price_cents?: number | null;
@@ -3337,6 +3373,13 @@ export type Database = {
           year?: number | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "wishlist_items_folder_fkey";
+            columns: ["household_id", "folder_id"];
+            isOneToOne: false;
+            referencedRelation: "wish_folders";
+            referencedColumns: ["household_id", "id"];
+          },
           {
             foreignKeyName: "wishlist_items_household_id_fkey";
             columns: ["household_id"];
