@@ -243,7 +243,10 @@ jobs:
       # A profile photo put on at the moment its owner's account deletion takes it (0089): waited for and taken, or
       # refused; never a photo on the profile, or a file, that nothing lists. A wish added to either wine at the moment
       # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
-      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
+      # Two members merging into one wine, and an own value, a price, a year or its alcohol saved at that moment (0096): kept, never a mix.
+      # Bottles of two years added in one go, head-on: at most one side undone, whole, and tried again. A photo sent or withdrawn,
+      # a picture or review published, a lookup begun, a link made at that moment: waited for, then kept or the merge refused.
+      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089, 0096)
         run: bash scripts/db-avatar-and-merge-concurrency.sh
       # Unfinished accounts (0093): a friend request to the account at the moment of the purge, in either order, a code
       # confirmed at that moment, and two runs at once: never a deleted account with something pointing at it, never a
@@ -481,7 +484,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter=@cellr/web...
-      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack --reporter=verbose
+      # And what the screen says a merge of two wines would lose, next to what that merge then does.
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack merge-losses.stack --reporter=verbose
       - if: always()
         run: supabase stop --no-backup
 

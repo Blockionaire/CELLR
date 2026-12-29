@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import type { WineSummary } from "@cellr/domain";
+import { createTranslator } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { ApiError, type ApiClient } from "../../api/client";
+import { fetchMergeLosses } from "../../api/wines";
 import { createMerger, mergeHeld, mergeRefusal, type MergeOutcome } from "./merge";
 import { createWriteRunner } from "./write";
 
@@ -101,5 +104,56 @@ describe("merging a wine", () => {
     const merger = createMerger(api, EXTRA, null);
     await expect(merger.merge(REAL)).rejects.toBe(lost);
     expect(await merger.merge(REAL)).toEqual({ kind: "merged", result: RESULT });
+  });
+});
+
+describe("what is said before a merge", () => {
+  it("says whose own value stays, on the page with the button that merges, in the app and on the website", () => {
+    const app = readFileSync(new URL("./merge-sheet.tsx", import.meta.url), "utf8");
+    const web = readFileSync(
+      new URL("../../../../web/src/features/cellar/merge-wine-sheet.tsx", import.meta.url),
+      "utf8",
+    );
+    for (const sheet of [app, web]) {
+      const said = sheet.indexOf('t("ownValue"');
+      expect(said).toBeGreaterThan(sheet.indexOf('t("confirm"'));
+      expect(said).toBeLessThan(sheet.indexOf('t("permanent")'));
+      // and what this choice takes away for good, which is known before the button works
+      expect(sheet.indexOf("<LossLines")).toBeGreaterThan(said);
+      expect(sheet.indexOf("<LossLines")).toBeLessThan(sheet.indexOf('t("permanent")'));
+      expect(sheet).toMatch(/disabled=\{losses\.isPending/);
+    }
+  });
+
+  it("asks what a merge into that wine would take away", async () => {
+    const { api, calls } = fakeApi([], []);
+    await fetchMergeLosses(api, EXTRA, REAL);
+    expect(calls).toEqual([{ path: `/wines/${EXTRA}/merge?into=${REAL}` }]);
+  });
+
+  it("names what is lost in whole sentences, in both languages", () => {
+    const say = (locale: "en" | "nl", key: string, values: Record<string, string | number>) => {
+      const messages = JSON.parse(
+        readFileSync(new URL(`../../i18n/messages/web.${locale}.json`, import.meta.url), "utf8"),
+      ) as { merge: Record<string, string> };
+      const t = createTranslator({ locale, messages, namespace: "merge" });
+      return (t as (k: string, v: object) => string)(key, { wine: "A", target: "B", ...values });
+    };
+    expect(say("en", "losesShared", { what: "alcohol" })).toContain("the alcohol you have for A");
+    expect(say("en", "losesOwn", { what: "both" })).toMatch(
+      /^The grapes and alcohol of the two wines are different\./,
+    );
+    expect(say("en", "losesReviews", { count: 1 })).toBe(
+      "The review you published of A will disappear.",
+    );
+    expect(say("nl", "losesShared", { what: "alcohol" })).toContain(
+      "Van A gaat het alcoholpercentage verloren.",
+    );
+    expect(say("nl", "losesOwn", { what: "grapes" })).toMatch(
+      /^De druiven van de twee wijnen verschillen\./,
+    );
+    expect(say("nl", "losesReviews", { count: 2 })).toBe(
+      "Van A verdwijnen de 2 reviews die je publiceerde.",
+    );
   });
 });

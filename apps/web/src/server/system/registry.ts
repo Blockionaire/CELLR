@@ -2245,6 +2245,8 @@ const edges: SystemEdge[] = [
     expo("api/wines.ts", "api.put(`/wines/${at(wineId)}/favorite`"),
     expo("api/wines.ts", "api.patch<WineDetail>(`/wines/${at(wineId)}`"),
     expo("api/wines.ts", "`/wines/${at(wineId)}/merge`"),
+    // what that merge would take away, asked before it is confirmed
+    expo("api/wines.ts", "`/wines/${at(wineId)}/merge?into=${at(intoWineId)}`"),
     expo("api/wines.ts", "api.get<WineSourcesData>(`/wines/${at(wineId)}/sources`"),
     expo("api/wines.ts", "api.get<WineRatingsData>(`/wines/${at(wineId)}/ratings`"),
     expo("api/extras.ts", "api.get<ExtrasView>(`/cellar/${at(vintageId)}/extras`"),
@@ -3117,8 +3119,9 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-community",
     "data-write",
-    "review moderation (admin, service role)",
+    "review moderation (admin, service role); how many reviews of their own a member published from a wine about to be merged (only the number)",
     web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
+    web("server/privileged/server-calls.ts", '.from("community_reviews")'),
   ),
   edge(
     "data-community",
@@ -3531,6 +3534,11 @@ const edges: SystemEdge[] = [
     web("server/privileged/server-calls.ts", 'writer().rpc("catalog_vintage_as_user"'),
     web("server/privileged/server-calls.ts", 'writer().rpc("merge_wines_as_user"'),
     ev(M + "20261227000077_server_calls_expand.sql", "perform private.act_as(p_actor);"),
+    // 0096: a merge keeps the grapes, prices, values and photos of the wine that goes, or is refused
+    ev(
+      M + "20270115000096_merge_keeps_data.sql",
+      "create or replace function public.merge_wines(p_source uuid, p_target uuid)",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3834,7 +3842,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value, a price arrives, or a year, its alcohol or the grapes are being corrected, which loses none of them, never mixes grapes, and never deadlocks with a bottle being added (0096); where bottles of two years meet a merge head-on, at most one of the two is undone, whole; and a bottle photo sent or withdrawn, a picture or another member's review published, a price lookup begun or a catalogue link made at that moment, which is waited for and then kept or refuses the merge",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
@@ -3844,6 +3852,9 @@ const edges: SystemEdge[] = [
     // 0089: a wish added to the wine that stays, and to the extra, at the moment of the merge
     ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
     ev("scripts/db-avatar-and-merge-concurrency.sh", "merge_wines_as_user"),
+    // 0096: what a merge keeps
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "insert into public.vintage_valuations"),
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "public.withdraw_bottle_photos_as_user"),
   ),
   edge(
     "github-actions",
@@ -4471,7 +4482,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.177.0",
+  version: "1.177.1",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
