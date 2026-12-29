@@ -46,6 +46,9 @@
     "free": "({count} vrij)",
     "full": "(vol)",
     "hint": "Zet de fles hier",
+    "chosen": "Plank {row}, plek {col}: hier komt je fles",
+    "chosenOne": "Plank {row}, plek {col}: hier komt fles {n} van {count}",
+    "notSelected": "Niet geselecteerd",
     "choose": "Welke plek",
     "notPlaced": "Nog geen plek"
   },
