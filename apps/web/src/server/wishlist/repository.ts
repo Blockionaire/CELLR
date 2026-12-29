@@ -116,7 +116,7 @@ export function createWishlistRepository(db: Db): WishlistRepository {
       return toWish(data);
     },
 
-    async update(id, patch) {
+    async update(householdId, id, patch) {
       const update: Database["public"]["Tables"]["wishlist_items"]["Update"] = {};
       if (patch.year !== undefined) update.year = patch.year;
       if (patch.note !== undefined) update.note = patch.note;
@@ -124,6 +124,7 @@ export function createWishlistRepository(db: Db): WishlistRepository {
       const { data, error } = await db
         .from("wishlist_items")
         .update(update)
+        .eq("household_id", householdId)
         .eq("id", id)
         .select(COLUMNS)
         .maybeSingle();
@@ -136,8 +137,13 @@ export function createWishlistRepository(db: Db): WishlistRepository {
       return data ? toWish(data) : null;
     },
 
-    async remove(id) {
-      const { data, error } = await db.from("wishlist_items").delete().eq("id", id).select("id");
+    async remove(householdId, id) {
+      const { data, error } = await db
+        .from("wishlist_items")
+        .delete()
+        .eq("household_id", householdId)
+        .eq("id", id)
+        .select("id");
       if (error) {
         if (isMissingTable(error)) throw notReady();
         throw mapDbError(error);

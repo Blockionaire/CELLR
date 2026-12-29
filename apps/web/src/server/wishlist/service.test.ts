@@ -49,11 +49,11 @@ function setup(
         maxPriceCents: input.maxPriceCents,
       });
     },
-    async update(id, patch) {
+    async update(_h, id, patch) {
       const found = state.rows?.find((r) => r.id === id);
       return found ? { ...found, ...(patch.note !== undefined ? { note: patch.note } : {}) } : null;
     },
-    async remove(id) {
+    async remove(_h, id) {
       state.removed.push(id);
       return state.rows?.some((r) => r.id === id) ?? false;
     },

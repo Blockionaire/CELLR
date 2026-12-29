@@ -12,7 +12,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Animated, RefreshControl, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
-import { ApiError } from "../../api/client";
 import { wishKey, wishlistKey, wishRatingsKey, wishSourcesKey } from "../../api/keys";
 import { fetchWish } from "../../api/wishlist";
 import { SavedBanner } from "../../ui/banner";
@@ -53,6 +52,7 @@ import { errorText, type Translate } from "../places/copy";
 import { ReportButton } from "../report/report-button";
 import { cardFromList, profileYear, sourcedCard, sourcedProfile } from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
+import { leaveWish, otherWishes, wishPage } from "./wish-page";
 import { WishTags } from "./wish-tags";
 import { createPutBack, takeOff, type PutBack } from "./writes";
 
@@ -72,8 +72,6 @@ export function WishScreen({ wishId }: { wishId: string }) {
   if (!scope || !context) return null;
   return <Wish context={context} key={`${scope.key}:${wishId}`} scope={scope} wishId={wishId} />;
 }
-
-const isGone = (error: unknown) => error instanceof ApiError && error.code === "NOT_FOUND";
 
 function Wish({
   scope,
@@ -100,11 +98,10 @@ function Wish({
   const [removed, setRemoved] = useState<PutBack | null>(null);
   const removal = useRefreshingWrite<"removed">(scope, ["wishlist"]);
   const undo = useRefreshingWrite<"back">(scope, ["wishlist"]);
-  const leave = () => (router.canGoBack() ? router.back() : router.replace("/wishlist"));
+  const leave = () => leaveWish(router);
 
-  const card =
-    read.data ??
-    cardFromList(client.getQueryData<WishlistView>(wishlistKey(scope.userId, household)), wishId);
+  const list = client.getQueryData<WishlistView>(wishlistKey(scope.userId, household));
+  const card = read.data ?? cardFromList(list, wishId);
 
   const remove = async (wish: WishlistItem) => {
     if (removal.busy()) return;
@@ -116,6 +113,14 @@ function Wish({
     const done = await undo.run(back.send);
     if (done.status === "done") leave();
   };
+
+  const failure = read.error ?? (scope.householdId === null ? scope.me.error : null);
+  const page = wishPage({
+    removed: removed !== null,
+    removal: removal.state,
+    error: failure,
+    hasCard: card !== null,
+  });
 
   if (removed)
     return (
@@ -139,9 +144,7 @@ function Wish({
         />
       </Plain>
     );
-  // while it is being taken off, the refresh finds it gone before the removal is done: that is no news
-  const taking = removal.state.status === "pending" || removal.state.status === "done";
-  if (isGone(read.error) && !taking)
+  if (page === "gone")
     return (
       <Plain title={t("wishlist.title")}>
         <EmptyState
@@ -152,11 +155,10 @@ function Wish({
       </Plain>
     );
   if (!card) {
-    const failure = read.error ?? (scope.householdId === null ? scope.me.error : null);
     const again = () => void (scope.householdId === null ? scope.me.refetch() : read.refetch());
     return (
       <Plain title={t("wishlist.title")}>
-        {failure ? (
+        {page === "failed" ? (
           <LoadFailed
             error={failure}
             message={errorText(t, failure)}
@@ -173,6 +175,7 @@ function Wish({
   return (
     <>
       <FullCard
+        also={otherWishes(list?.items, card.wish)}
         busy={removal.state.status === "pending"}
         card={card}
         context={context}
@@ -221,6 +224,7 @@ function Plain({ title, children }: { title: string; children: ReactNode }) {
 
 function FullCard({
   card,
+  also,
   read,
   context,
   busy,
@@ -232,6 +236,8 @@ function FullCard({
   t,
 }: {
   card: WishCardView;
+  /** The other wishes for this wine. */
+  also: WishlistItem[];
   /** The card's own answer: until it is there, `card` is what the list knew. */
   read: UseQueryResult<WishCardView>;
   context: CellarContext;
@@ -275,7 +281,9 @@ function FullCard({
     [context.userId, household, wish.id],
   );
   const name = `${wish.producer} ${wish.wineName}`;
-  const vintage = wish.year === null ? t("wishlist.anyVintage") : formatVintage(wish.year);
+  const vintageOf = (year: number | null) =>
+    year === null ? t("wishlist.anyVintage") : formatVintage(year);
+  const vintage = vintageOf(wish.year);
   const where = placeLine(wish.region, wish.countryCode, locale);
   const writtenFor = profileYear(card);
   const who = !wish.addedBy
@@ -392,23 +400,33 @@ function FullCard({
           <StaleNote message={errorText(t, read.error)} stale={t("mobile.mine.stale")} />
         ) : null}
 
-        {wish.note || who ? (
+        {wish.note || who || also.length > 0 ? (
           <Section title={t("wishlist.detailsTitle")}>
             {wish.note ? (
               <Card padding="sm" variant="tile">
                 <Text>{wish.note}</Text>
               </Card>
             ) : null}
-            {who ? (
-              <Facts
-                rows={[
-                  [
-                    t("mobile.mine.wishlist.card.added"),
-                    `${who} · ${formatDay(wish.addedAt, locale)}`,
-                  ],
-                ]}
-              />
-            ) : null}
+            <Facts
+              rows={[
+                ...(who
+                  ? [
+                      [
+                        t("mobile.mine.wishlist.card.added"),
+                        `${who} · ${formatDay(wish.addedAt, locale)}`,
+                      ] as const,
+                    ]
+                  : []),
+                ...(also.length > 0
+                  ? [
+                      [
+                        t("mobile.mine.wishlist.card.also"),
+                        also.map(({ year }) => vintageOf(year)).join(", "),
+                      ] as const,
+                    ]
+                  : []),
+              ]}
+            />
           </Section>
         ) : null}
 

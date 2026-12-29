@@ -142,6 +142,11 @@ describe.skipIf(process.env.REAL_STACK !== "1")("a wish's card, on the real stac
     // a member who is looking at another household of theirs does not open it from there either
     const second = await household(one);
     await expect(listOf(one, second).card(wish.id)).rejects.toMatchObject(refused);
+    // ...nor changes or removes it from there; the wish stays as it was
+    await expect(listOf(one, second).update(wish.id, { note: "x" })).rejects.toMatchObject(refused);
+    await expect(listOf(one, second).remove(wish.id)).rejects.toMatchObject(refused);
+    await expect(listOf(other, theirs).remove(wish.id)).rejects.toMatchObject(refused);
+    expect((await listOf(one, mine).card(wish.id)).wish.note).toBe("for the summer");
     // and the same wine on the other household's own list shows nothing of the first one's
     const own = await listOf(other, theirs).add({
       ...{ wineId: wine, year: null, note: null, maxPriceCents: null },

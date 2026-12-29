@@ -195,15 +195,25 @@ describe("who may open a wish", () => {
     const filters: Array<[string, unknown]> = [];
     const query = {
       select: () => query,
+      update: () => query,
+      delete: () => query,
+      then: (answer: (rows: { data: never[]; error: null }) => void) =>
+        answer({ data: [], error: null }),
       eq: (column: string, value: unknown) => (filters.push([column, value]), query),
       maybeSingle: async () => ({ data: null, error: null }),
     };
     const repo = createWishlistRepository({ from: () => query } as unknown as Db);
-    expect(await repo.get("mine", "x2")).toBeNull();
-    expect(filters).toEqual([
+    const thatOne = [
       ["household_id", "mine"],
       ["id", "x2"],
-    ]);
+    ];
+    expect(await repo.get("mine", "x2")).toBeNull();
+    expect(filters.splice(0)).toEqual(thatOne);
+    // changing and removing it ask the same
+    expect(await repo.update("mine", "x2", { note: "changed" })).toBeNull();
+    expect(filters.splice(0)).toEqual(thatOne);
+    expect(await repo.remove("mine", "x2")).toBe(false);
+    expect(filters).toEqual(thatOne);
   });
 });
 

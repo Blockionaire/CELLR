@@ -54,7 +54,8 @@
       "writtenFor": "Written about the {year}.",
       "gone": "This wine is no longer on your wishlist",
       "goneBody": "It was bought or taken off the list.",
-      "removedBody": "Changed your mind? Put it back with one tap."
+      "removedBody": "Changed your mind? Put it back with one tap.",
+      "also": "Also on your wishlist"
     }
   },
   "ratings": {

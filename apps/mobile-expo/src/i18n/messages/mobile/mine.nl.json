@@ -54,7 +54,8 @@
       "writtenFor": "Geschreven over de {year}.",
       "gone": "Deze wijn staat niet meer op je verlanglijst",
       "goneBody": "Hij is gekocht of van de lijst gehaald.",
-      "removedBody": "Toch niet? Zet hem met één tik terug."
+      "removedBody": "Toch niet? Zet hem met één tik terug.",
+      "also": "Ook op je verlanglijst"
     }
   },
   "ratings": {

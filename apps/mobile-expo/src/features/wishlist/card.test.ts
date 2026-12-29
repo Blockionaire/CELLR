@@ -179,6 +179,8 @@ describe("the full card", () => {
   it("only reads when it opens: nothing on it asks for a new profile, a price or a photo", () => {
     const source = readFileSync(join(__dirname, "wish-screen.tsx"), "utf8");
     expect(source).not.toMatch(/api\/insight|askInsight|useInsight|\.post\(|\.put\(/);
+    // nor are the parts of a wine's page here that have a paid button in them
+    expect(source).not.toMatch(/<WineProfile\b|<WorthSection\b/);
     // the same parts as a wine's own page, so that both look alike
     const parts = ["TiltStage", "BottlePortrait", "WineTitle", "WineBar", "TasteSection"];
     const page = readFileSync(join(__dirname, "../cellar/wine-screen.tsx"), "utf8");

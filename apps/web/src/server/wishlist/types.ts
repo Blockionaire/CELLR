@@ -21,6 +21,7 @@ export interface WishlistRepository {
   wine(wineId: string): Promise<WishedWineRow | null>;
   /** CONFLICT when that wine (and vintage) is already on the list; throws a plain message when not switched on. */
   insert(householdId: string, input: AddWish): Promise<WishRow>;
-  update(id: string, patch: UpdateWish): Promise<WishRow | null>;
-  remove(id: string): Promise<boolean>;
+  /** Both as `get`: a wish of another household is not there, also when the person is a member of that one too. */
+  update(householdId: string, id: string, patch: UpdateWish): Promise<WishRow | null>;
+  remove(householdId: string, id: string): Promise<boolean>;
 }

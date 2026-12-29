@@ -157,14 +157,14 @@ export function createWishlistService({
 
     async update(wishId: string, patch: UpdateWish): Promise<WishlistItem> {
       const { id } = await household();
-      const row = await repo.update(wishId, patch);
+      const row = await repo.update(id, wishId, patch);
       if (!row) throw new DomainError("NOT_FOUND");
       return toItem(id, row);
     },
 
     async remove(wishId: string): Promise<void> {
-      await household();
-      if (!(await repo.remove(wishId))) throw new DomainError("NOT_FOUND");
+      const { id } = await household();
+      if (!(await repo.remove(id, wishId))) throw new DomainError("NOT_FOUND");
     },
   };
 }
