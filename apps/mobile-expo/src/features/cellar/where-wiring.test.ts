@@ -114,6 +114,13 @@ describe("the review's points", () => {
     expect(many).toContain('tMany("held", { where: whereText(text, waits) })');
   });
 
+  it("says that the chosen ones wait for that one, and leaves them chosen when it is settled", () => {
+    expect(many).toContain('waiting > 0 ? <Text>{tMany("first", { count: waiting })}</Text>');
+    expect(many).toContain("if (notAskedYet(chosen, now.these).length === 0) setSelecting(false);");
+    // closing the sheet and its Undo both end the choosing that way
+    expect(many.match(/doneChoosing\(now\);/g)).toHaveLength(2);
+  });
+
   it("counts a late answer as moved when the places say so, before the next tap can move that bottle again", () => {
     expect(moveMany).toMatch(
       /if \(open && view && arrived\(view, open\.step\)\) \{.*?setMoved\(\(all\) => new Set\(\[\.\.\.all, step\.bottleId\]\)\);/,
