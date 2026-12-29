@@ -13,36 +13,37 @@ Hosted production and staging both hold 0001–0063 (checked read-only with `mig
 
 Each step needs the owner's go. Once 0070 is applied, `db push` refuses any version older than the newest applied one without `--include-all`, which is forbidden. So 0064 (#198) and 0066–0069 must be renumbered above `20261225000075` before they can ship. This supersedes the 0064/0065 pairing in Phase 0 step 2 below: 0065 ships with 0070, and 0064 follows later under a new version.
 
-| Version   | Actual filename observed                                                          | Source            | Repository state                                                                |
-| --------- | --------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
-| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Renumbered to 0080 (below); #198 is replaced                                    |
-| 0065      | `20261215000065_smart_cellar_layout_cas.sql`                                      | #130              | On main; ships with 0070 (§2a step 2)                                           |
-| 0066      | `20261216000066_shared_racks.sql`                                                 | #131 / #143 stack | Draft branch; renumber above 0075 before it ships                               |
-| 0067      | `20261217000067_privacy_recovery_ledger.sql`                                      | #208              | Draft branch; renumber above 0075 before it ships                               |
-| 0068      | `20261218000068_smart_cellar_depth_additive.sql`                                  | #132              | Draft branch; renumber above 0075 before it ships                               |
-| 0069      | `20261219000069_sommelier_multi_conversations.sql`                                | #225              | Open branch; renumber above 0075 before it ships                                |
-| 0070      | `20261220000070_direct_client_expand.sql`                                         | PR (a)            | Draft PR; §2a step 2                                                            |
-| 0071–0075 | `20261221000071_…` to `20261225000075_…`                                          | #250              | Draft PR; §2a step 4                                                            |
-| 0076–0077 | `20261226000076_rls_in_place_fixes.sql`, `20261227000077_server_calls_expand.sql` | SEC-2 (a)         | Draft PR; §2b step 2                                                            |
-| 0078      | `20261228000078_server_calls_close.sql`                                           | SEC-2 (b)         | Draft PR; §2b step 4                                                            |
-| 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Applied 2026-12-23; `../MIGRATIONS.md` §2d                                      |
-| 0082      | `20270101000082_ai_consent.sql`                                                   | #276              | Applied 2026-12-23; `../MIGRATIONS.md` §2d                                      |
-| 0083      | `20270102000083_pin_attempts.sql`                                                 | #281              | Applied 2026-12-23; `../MIGRATIONS.md` §2e                                      |
-| 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2f                           |
-| 0086      | `20270105000086_social_safety.sql`                                                | #318              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2g                           |
-| 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h                           |
-| 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | #390              | Applied on staging and production; #390 merged; `../MIGRATIONS.md` §2i          |
-| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Applied on staging and production; #347 merged; `../MIGRATIONS.md` §2j          |
-| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Applied on staging and production, and in `main`; `../MIGRATIONS.md` §2k        |
-| 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Applied on staging and production; #404 merged; `../MIGRATIONS.md` §2l          |
-| 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Applied on staging and production; `../MIGRATIONS.md` §2m                       |
-| 0093      | `20270112000093_unfinished_accounts_purge.sql`                                    | #409              | On `main`, installed switched off; `../MIGRATIONS.md` §2n                       |
-| 0094      | `20270113000094_more_grapes.sql`                                                  | #439              | Applied on staging and production; `../MIGRATIONS.md` §2o                       |
-| 0095      | `20270114000095_photo_storage_use_and_rls_helper.sql`                             | #456              | Applied on staging and production; `../MIGRATIONS.md` §2p                       |
-| 0096      | `20270115000096_merge_keeps_data.sql`                                             | #458              | Applied on staging and production; `../MIGRATIONS.md` §2q                       |
-| 0097      | `20270116000097_scan_reservations.sql`                                            | #460              | Applied on staging and production; `../MIGRATIONS.md` §2s                       |
-| 0098      | `20270117000098_checked_wine_profiles.sql`                                        | #464              | Applied on staging and production; `../MIGRATIONS.md` §2r; nothing calls it yet |
-| 0099      | `20270118000099_bottle_art_small.sql`                                             | #482              | Applied on staging and production; `../MIGRATIONS.md` §2t                       |
+| Version   | Actual filename observed                                                          | Source            | Repository state                                                                            |
+| --------- | --------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- |
+| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Renumbered to 0080 (below); #198 is replaced                                                |
+| 0065      | `20261215000065_smart_cellar_layout_cas.sql`                                      | #130              | On main; ships with 0070 (§2a step 2)                                                       |
+| 0066      | `20261216000066_shared_racks.sql`                                                 | #131 / #143 stack | Draft branch; renumber above 0075 before it ships                                           |
+| 0067      | `20261217000067_privacy_recovery_ledger.sql`                                      | #208              | Draft branch; renumber above 0075 before it ships                                           |
+| 0068      | `20261218000068_smart_cellar_depth_additive.sql`                                  | #132              | Draft branch; renumber above 0075 before it ships                                           |
+| 0069      | `20261219000069_sommelier_multi_conversations.sql`                                | #225              | Open branch; renumber above 0075 before it ships                                            |
+| 0070      | `20261220000070_direct_client_expand.sql`                                         | PR (a)            | Draft PR; §2a step 2                                                                        |
+| 0071–0075 | `20261221000071_…` to `20261225000075_…`                                          | #250              | Draft PR; §2a step 4                                                                        |
+| 0076–0077 | `20261226000076_rls_in_place_fixes.sql`, `20261227000077_server_calls_expand.sql` | SEC-2 (a)         | Draft PR; §2b step 2                                                                        |
+| 0078      | `20261228000078_server_calls_close.sql`                                           | SEC-2 (b)         | Draft PR; §2b step 4                                                                        |
+| 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Applied 2026-12-23; `../MIGRATIONS.md` §2d                                                  |
+| 0082      | `20270101000082_ai_consent.sql`                                                   | #276              | Applied 2026-12-23; `../MIGRATIONS.md` §2d                                                  |
+| 0083      | `20270102000083_pin_attempts.sql`                                                 | #281              | Applied 2026-12-23; `../MIGRATIONS.md` §2e                                                  |
+| 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2f                                       |
+| 0086      | `20270105000086_social_safety.sql`                                                | #318              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2g                                       |
+| 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h                                       |
+| 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | #390              | Applied on staging and production; #390 merged; `../MIGRATIONS.md` §2i                      |
+| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Applied on staging and production; #347 merged; `../MIGRATIONS.md` §2j                      |
+| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Applied on staging and production, and in `main`; `../MIGRATIONS.md` §2k                    |
+| 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Applied on staging and production; #404 merged; `../MIGRATIONS.md` §2l                      |
+| 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Applied on staging and production; `../MIGRATIONS.md` §2m                                   |
+| 0093      | `20270112000093_unfinished_accounts_purge.sql`                                    | #409              | On `main`, installed switched off; `../MIGRATIONS.md` §2n                                   |
+| 0094      | `20270113000094_more_grapes.sql`                                                  | #439              | Applied on staging and production; `../MIGRATIONS.md` §2o                                   |
+| 0095      | `20270114000095_photo_storage_use_and_rls_helper.sql`                             | #456              | Applied on staging and production; `../MIGRATIONS.md` §2p                                   |
+| 0096      | `20270115000096_merge_keeps_data.sql`                                             | #458              | Applied on staging and production; `../MIGRATIONS.md` §2q                                   |
+| 0097      | `20270116000097_scan_reservations.sql`                                            | #460              | Applied on staging and production; `../MIGRATIONS.md` §2s                                   |
+| 0098      | `20270117000098_checked_wine_profiles.sql`                                        | #464              | Applied on staging and production; `../MIGRATIONS.md` §2r; nothing calls it yet             |
+| 0099      | `20270118000099_bottle_art_small.sql`                                             | #482              | Applied on staging and production; `../MIGRATIONS.md` §2t                                   |
+| 0102      | `20270121000102_wish_folders.sql`                                                 | draft PR          | Draft, applied nowhere; two reviews and the owner first; `../MIGRATIONS.md`, "Release 0102" |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.

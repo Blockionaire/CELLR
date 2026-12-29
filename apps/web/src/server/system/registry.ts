@@ -1499,7 +1499,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, cellars, locations, zones, favourites, wishlist",
     responsibility:
-      "Physical bottles, where they are (cellars, locations, zones), extras, favourites and the wishlist. Since migration 0085 a bottle's note and a wish's note record who wrote the current text (bottles.notes_by, wishlist_items.note_by), kept by a trigger when the text changes and not writable by a client, so an account deletion clears only that person's notes.",
+      "Physical bottles, where they are (cellars, locations, zones), extras, favourites and the wishlist. Since migration 0085 a bottle's note and a wish's note record who wrote the current text (bottles.notes_by, wishlist_items.note_by), kept by a trigger when the text changes and not writable by a client, so an account deletion clears only that person's notes. Migration 0102 (draft, applied nowhere) adds folders for the wishlist (wish_folders, wishlist_items.folder_id): shared by the household, one per wish; deleting one keeps its wishes, and no code uses them yet.",
     inputs: [],
     outputs: [],
     sources: [M + "20261120000043_smart_cellar_structure.sql"],
@@ -1510,6 +1510,7 @@ const components = [
       "cellar_locations",
       "cellars",
       "favorites",
+      "wish_folders",
       "wishlist_items",
     ],
   },
@@ -4518,7 +4519,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.179.0",
+  version: "1.186.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

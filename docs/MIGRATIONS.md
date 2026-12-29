@@ -3267,6 +3267,92 @@ cleared with their picture, and harm nothing. Removing the column is a later for
 `canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment. With `violates check
 constraint "wine_bottle_art_original_check"` a picture has a name the server never gave: stop, and look at that row.
 
+## Release 0102 (folders for the wishlist): after 0096, the migration first, then the app that uses it
+
+> **DRAFT. NOT approved to be applied anywhere.** Two database reviews and the owner's explicit yes come first.
+
+One file, `20270121000102_wish_folders.sql`. The owner decided on 2026-12-29: a wish is in **one folder or in none**, and the
+wishlist stays shared by the household.
+
+**What it adds.**
+
+| What                           | How it behaves                                                                                                                                                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public.wish_folders`          | A name (1 to 60 characters, one line) in a household; a name once per household whatever its capitals; at most 50. Every member sees, makes, renames and deletes them                                                   |
+| `wishlist_items.folder_id`     | Empty for every wish there is. The foreign key is on **household and folder together**, so a wish can never be in another household's folder, whoever writes it; the refusal is the same as for one that does not exist |
+| Deleting a folder              | Empties `folder_id` of its wishes and nothing else. **A wish is never deleted with it**                                                                                                                                 |
+| `private.wish_folders_limit()` | The trigger behind the 50. It runs after the insert, so the access rule has already refused whoever is not a member                                                                                                     |
+| `merge_wines`                  | Replaced by 0096's text with three parts marked `0102` (below)                                                                                                                                                          |
+
+**Merging two wines.** The new table does not point at a wine, so the test that compares the merge with the database's own
+foreign keys has nothing to decide. The wish does point at a wine, and 0096 copies wishes with a fixed list of columns:
+without a change here a moved wish would lose its folder without a word. Now:
+
+- a wish that moves to the wine that stays keeps its folder;
+- of two wishes for the same year, the one that stays gets the other's folder when it is in none, and stays in its own
+  folder when it has one. That is no reason to refuse a merge: no words are lost, and moving a wish is one tap;
+- the household's folders are held (`for key share`) before its wishes. Deleting a folder takes the folder and then its
+  wishes, so the two wait for each other in one order. What can still meet head-on: a wish moved into a folder at the very
+  moment that folder is deleted, when it was in it already or is being changed twice. The database then undoes one of the two
+  whole (40P01), and trying again works.
+
+To see that nothing else changed, compare the function in the two files:
+
+```bash
+git diff --no-index -- supabase/migrations/20270115000096_merge_keeps_data.sql supabase/migrations/20270121000102_wish_folders.sql
+```
+
+**For the reviewers to judge.**
+
+- **Who made a folder is not kept.** It is the household's, like a place, so an account deletion has nothing to clear on it. It
+  also means the name stays when the person who typed it deletes their account but others remain in the household, as the name
+  of a place does. In a household of one it goes with the household.
+- **A session may write the table directly**, under the rules above, as it may the wishes (0009).
+
+**Order.** After 0096, whose `merge_wines` it replaces: applied before it, 0096 would put the old text back. After 0100 and
+0101 as well, or those take a later version: `db push` refuses a version older than the newest applied one. If another open
+migration also replaces `merge_wines`, stop: one of the two has to be written on top of the other.
+
+**The app.** The server and apps live today never name the column: what they read and write stays the same, and a wish they
+add is in no folder. Nothing uses the folders until the app's own pull request; that one also has to put them in the export.
+
+**Before you start, read-only on each target.** `migration list` shows the version before this one as the last applied. A
+recent backup is checked (`BACKUP-RECOVERY.md`). Then, in the SQL Editor:
+
+```sql
+select current_setting('server_version_num')::int >= 150000 as empties_one_column;            -- t (needs Postgres 15)
+select to_regclass('public.wish_folders') is null as not_there_yet;                           -- t
+-- the merge that is replaced is 0096's, and nothing later
+select position('0096:' in prosrc) > 0 as has_0096, position('0102:' in prosrc) > 0 as has_0102
+  from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;                    -- t, f; otherwise stop
+select count(*) as wishes from public.wishlist_items;                                         -- keep this number
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
+`20270121000102_wish_folders.sql`), `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Adding
+the column and its foreign key holds the wishlist for a moment; adding or reading a wish waits for that. Then, read-only:
+
+```sql
+select count(*) as wishes, count(folder_id) as in_a_folder from public.wishlist_items;        -- as before, and 0
+select relrowsecurity from pg_class where oid = 'public.wish_folders'::regclass;              -- t
+select count(*) from pg_policies where schemaname = 'public' and tablename = 'wish_folders';  -- 4
+select has_table_privilege('anon', 'public.wish_folders', 'select')                              as visitor,      -- f
+       has_column_privilege('authenticated', 'public.wish_folders', 'name', 'update')            as rename,       -- t
+       has_column_privilege('authenticated', 'public.wish_folders', 'household_id', 'update')    as move_away,    -- f
+       has_function_privilege('authenticated', 'private.wish_folders_limit()', 'execute')        as limit_direct; -- f
+select position('0096:' in prosrc) > 0 as has_0096, position('0102:' in prosrc) > 0 as has_0102,
+       has_function_privilege('authenticated', oid, 'execute') as members, has_function_privilege('anon', oid, 'execute') as visitor
+  from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;                    -- t, t, f, f (only the server calls it, since 0078)
+```
+
+**Rolling back.** The app needs nothing back while nothing uses the folders: an empty table and an empty column do no harm.
+To take it out all the same, a new migration puts 0096's `merge_wines` back **first**, then drops
+`wishlist_items.folder_id` (its foreign key and index go along), the table `wish_folders` and the function
+`private.wish_folders_limit()`. Once people have made folders that deletes them, so it then needs the owner's yes.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0102 is applied. With
+`canceling statement due to lock timeout` (5 s) something held the wishlist or the households: rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

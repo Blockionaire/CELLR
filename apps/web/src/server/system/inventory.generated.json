@@ -88,7 +88,8 @@
     { "name": "wine_sources", "references": ["wines"] },
     { "name": "wine_vintages", "references": ["wines"] },
     { "name": "wines", "references": ["households", "producers"] },
-    { "name": "wishlist_items", "references": ["households", "wines"] }
+    { "name": "wish_folders", "references": ["households"] },
+    { "name": "wishlist_items", "references": ["households", "wines", "wish_folders"] }
   ],
   "functions": [
     "account_avatar_done",
@@ -317,7 +318,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 86, "latest": "20270118000099_bottle_art_small.sql" },
+  "migrations": { "count": 87, "latest": "20270121000102_wish_folders.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
