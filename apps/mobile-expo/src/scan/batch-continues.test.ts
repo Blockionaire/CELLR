@@ -974,7 +974,7 @@ describe("going on with a batch", () => {
     at.offline = false;
     const next = launch(at);
     await next.run(() => next.flow.open());
-    const state = () => stateOf(next.store.get()!, next.store.get()!.items[1]!);
+    const state = () => stateOf(next.store.get()!, next.store.get()!.items[0]!);
     expect(state()).toBe("unsure");
     await next.run(() => next.flow.save([]));
     expect(state()).toBe("unsure");
