@@ -1,5 +1,5 @@
 -- Checked wine profiles that everyone with exactly the same wine may use: STORAGE ONLY. Nothing calls this yet, nobody
--- sees anything of it, and no existing function, policy or right changes: two private tables, four columns that are empty,
+-- sees anything of it, and no existing function, policy or right changes: two private tables, three columns that are empty,
 -- and functions for the server's service role (docs/MIGRATIONS.md, "Release 0098").
 --
 -- The rules are in packages/domain (checked-identity.ts, shared-profile.ts): when two wines are exactly the same, and what
@@ -12,10 +12,9 @@
 -- - Nothing lists or searches profiles. Somebody who has that very bottle in their cellar finds its profile, nobody else.
 -- - What the server read on the label stays with the photo it was read on (bottle_images), until the profile was shared or
 --   refused, and is gone with that photo: a person's account deletion and a household's deletion take it along by themselves.
--- - A wine is shared once it is known from outside one household: an outside record names it, or a second household without
---   a common member scanned exactly the same wine. Until then the first household's own row holds a fingerprint, no words:
---   what somebody printed on a label for a birthday is not kept for others. (Proposed, not decided:
---   docs/RECOGNITION-ROADMAP.md. All of it is one commit, to be taken out in one step.)
+-- - A wine is shared after one scan, and only when the server holds evidence from outside CELLR's households that this exact
+--   wine exists (the owner's decision; the runbook says what counts). Without it nothing is stored here, however many
+--   households scan the same label: what somebody printed on a bottle for a wedding stays with each of them.
 --
 -- Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried. How long the locks are then held
 -- is not: the checks on the new columns read both tables once. It is measured on staging first (the runbook).
@@ -95,16 +94,9 @@ comment on column public.bottle_images.label_reading is
 
 alter table public.vintage_insights
   add column checked_profile_id uuid references private.checked_wine_profiles on delete set null,
-  add column checked_identity   text check (checked_identity ~ '^[0-9a-f]{64}$'),
   add column checked_wine       text check (checked_wine ~ '^[0-9a-f]{64}$'),
-  add constraint vintage_insights_checked_whole
-    check (num_nonnulls(checked_profile_id, checked_identity) <= 1
-           and (num_nonnulls(checked_profile_id, checked_identity) = 0 or checked_wine is not null));
+  add constraint vintage_insights_checked_whole check (checked_profile_id is null or checked_wine is not null);
 create index vintage_insights_checked_profile_idx on public.vintage_insights (checked_profile_id) where checked_profile_id is not null;
-create index vintage_insights_checked_identity_idx on public.vintage_insights (checked_identity) where checked_identity is not null;
-comment on column public.vintage_insights.checked_identity is
-  'Fingerprint of the exact wine this household scanned and may share, while it is not known from outside this household: '
-  'the wine_key, the same under every version of the identity rules.';
 comment on column public.vintage_insights.checked_profile_id is
   'The shared profile this household uses for this vintage. Only read through household_checked_wine_profile(), which checks '
   'each time that it still counts.';
@@ -441,7 +433,7 @@ begin
   insert into public.vintage_insights as i (household_id, vintage_id, checked_profile_id, checked_wine)
   values (p_household_id, bottle.vintage_id, pid, bottle.wine_print)
   on conflict (household_id, vintage_id) do update
-     set checked_profile_id = excluded.checked_profile_id, checked_identity = null, checked_wine = excluded.checked_wine
+     set checked_profile_id = excluded.checked_profile_id, checked_wine = excluded.checked_wine
    where (i.checked_profile_id, i.checked_wine) is distinct from (excluded.checked_profile_id, excluded.checked_wine);
   return public.household_checked_wine_profile(p_actor, p_household_id, bottle.vintage_id, p_language, p_rules);
 end $$;
@@ -509,13 +501,14 @@ end $$;
 
 -- Shares a profile that passed the check (checkSharedProfile). The household's own profile is stored before this.
 -- "published": everyone with this wine gets it now · "kept": there was one already, by the same or newer rules
--- "waiting": not known from outside this household yet, so nothing of it is stored but the household's own fingerprint
+-- "private": no evidence from outside, so nothing of it is stored and the household keeps its own profile
 -- "withdrawn": it may not be shared. These four empty the reading of the label.
 -- "refused", with a reason: something here does not hold. Only the claim is given back, nothing else changed.
 -- Any other failure (a deadlock, a timeout, a member who is leaving at this moment) is raised: nothing changed, the claim
 -- neither, and the server may try again.
 -- "claim_lost": it took too long, or this was never the holder: nothing changed.
--- p_known_outside: the server found this same wine in an outside record it may use.
+-- p_known_outside: the server itself holds evidence that this exact wine exists outside CELLR's households (the runbook says
+-- what counts: never what the model or the request says). Anything but true shares nothing.
 create function public.publish_checked_wine_profile(
   p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb, p_language text, p_token uuid, p_profile jsonb,
   p_text_version text, p_known_outside boolean
@@ -547,19 +540,8 @@ begin
 
     if private.checked_withdrawn(r.wine_key) then
       answer := 'withdrawn';
-    elsif p_known_outside is not true
-          and not exists (select 1 from private.checked_wine_profiles c where c.wine_key = r.wine_key)
-          -- two households at once, one in each language, see each other: they take the lock above in turn
-          -- only a publication leaves this fingerprint, so a wine that was typed and never scanned counts for nothing
-          and not exists (
-            select 1 from public.vintage_insights i
-             where i.checked_identity = r.wine_key and i.household_id <> p_household_id
-               and i.checked_wine = private.checked_wine_print(i.vintage_id)
-               -- two households of one person are one opinion
-               and not exists (select 1 from public.household_members a
-                                join public.household_members b on b.user_id = a.user_id
-                               where a.household_id = i.household_id and b.household_id = p_household_id)) then
-      answer := 'waiting';
+    elsif p_known_outside is not true then
+      answer := 'private';
     else
       insert into private.checked_wine_profiles as c
              (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release,
@@ -581,10 +563,8 @@ begin
       end if;
     end if;
 
-    if answer <> 'withdrawn' then
-      update public.vintage_insights i
-         set checked_profile_id = pid, checked_wine = bottle.wine_print,
-             checked_identity = case when answer = 'waiting' then r.wine_key end
+    if pid is not null then
+      update public.vintage_insights i set checked_profile_id = pid, checked_wine = bottle.wine_print
        where i.household_id = p_household_id and i.vintage_id = bottle.vintage_id and i.output is not null;
       if not found then raise exception 'no_own_profile' using errcode = 'P0001'; end if;
     end if;
@@ -604,7 +584,6 @@ end $$;
 
 -- An administrator takes a wine's profile back, in both languages, for every household at once, and with it those of the same
 -- wine under other identity rules. The texts are deleted; the identity stays, so that no later scan shares this wine again.
--- The fingerprints of households that waited go too: once a withdrawal is ended, the wine has to be known from outside anew.
 -- True = it was shared until now.
 create function public.admin_withdraw_checked_wine_profile(p_profile_id uuid, p_reason text, p_actor uuid)
   returns boolean language plpgsql volatile security definer set search_path = '' as $$
@@ -615,7 +594,6 @@ begin
   select c.wine_key into k from private.checked_wine_profiles c where c.id = p_profile_id;
   if k is null then return false; end if;
   perform private.lock_checked_wine(k);
-  update public.vintage_insights i set checked_identity = null where i.checked_identity = k;
   with gone as (
     update private.checked_wine_profiles c
        set withdrawn_at = clock_timestamp(), updated_at = clock_timestamp(), revision = c.revision + 1,

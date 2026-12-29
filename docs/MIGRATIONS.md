@@ -2553,7 +2553,7 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   person confirms the wine in a request after the scan's, and the profile is made after that one has answered, or later
   still, on a tap. What the phone sends back as "read" is the phone's word;
 - `vintage_insights.checked_profile_id` and `checked_wine`: which shared profile a household uses, and a fingerprint of its
-  own wine as it was then; and `checked_identity`, a fingerprint of a wine that waits (see "Proposed" below);
+  own wine as it was then;
 - seven functions for the service role: `record_label_reading`, `use_checked_wine_profile` (the exact lookup),
   `household_checked_wine_profile`, `claim_…`, `release_…` and `publish_checked_wine_profile`, and
   `admin_withdraw_checked_wine_profile`.
@@ -2582,16 +2582,24 @@ long as it is valid. So there is another payment:
 - when the identity rules or the profile rules have a new version, once per version and language;
 - when `publish_…` refused, for whoever asks next;
 - after a withdrawal was ended by hand;
-- when the answer was `waiting` (see "Proposed" below): the first household keeps its own profile, and the second one pays for
-  the profile that is shared.
+- when there is no evidence from outside (see below): each household that has such a wine pays for its own profile.
 
-**Proposed, for the owner to decide: known from outside one household.** `publish_checked_wine_profile` stores a profile only
-when the server says that an outside record names the same wine, or when a second household without a common member scanned
-exactly the same one. A wine that was typed and not scanned counts for nothing. Until then the answer is `waiting`, and only
-the first household's own row holds a fingerprint; a withdrawal clears those too. It keeps a label somebody printed for a
-birthday, with a name on it, out of the shared table. Its cost: a wine without a record is researched twice, by its first two
-households. It is one commit of the pull request: reverting that commit, before anything is applied, takes all of it out. The
-server must be sure that an outside record really names this wine; the database cannot check it.
+**Which wines are shared (decided by the owner).** A wine is shared after one scan, and only when our own dataset or a public
+website knows that exact wine. Everything else, such as a label somebody printed for a wedding or a wine nobody knows, stays
+private in each household that has it, however many households scan it. `publish_checked_wine_profile` stores and shares
+nothing unless `p_known_outside` is `true`. Otherwise it answers `private`: no row, no fingerprint, the reading of the label
+is emptied and the claim is given back. The household keeps its own profile.
+
+**How the server decides `p_known_outside`.** The database cannot check it, so this is a condition for the server's code (a later
+pull request, with tests). The server computes it itself, from evidence it holds itself. It is `true` only with one of these:
+
+- an exact match in the dataset on producer and wine name, and on the vintage where that matters. A near match is none;
+- a page the server fetched itself, whose text names both the producer and the wine name.
+
+It never comes from the model's own `sources` list or anything else the model says, and never from the request. What households
+typed or scanned is no evidence either, not even when several did. In doubt it is `false`. When the server knows that it has no
+evidence, it need not publish at all: it gives the claim back (`release_…`) and empties the reading of the label itself
+(`record_label_reading` with null), because giving the claim back leaves the reading where it is, and so does a refusal.
 
 **What the database cannot check**, and the server must: that the size was read or chosen and is not a default, the colour
 and the release, that the place is the whole one ("Rioja" for a "Rioja Alavesa" passes), and that the profile passed
@@ -2601,8 +2609,7 @@ under another spelling than the household has ("Californië", "Westkaap", "Lower
 is a third. None of these is an error: the lookup answers `none` and the claim `private`, without a claim. The same answers
 come for a bottle that really is another wine; the database cannot tell the two apart. The claim answers `private` too when the
 bottle or its photo is somebody else's, the person gave no permission in that wording, or its front photo has no reading.
-An identity or a reading that is
-too long is refused as `invalid_identity` or `invalid_reading`, before any table is asked.
+An identity or a reading that is too long is refused as `invalid_identity` or `invalid_reading`, before any table is asked.
 
 **Conditions for the first server that calls it.**
 
@@ -2611,7 +2618,8 @@ too long is refused as `invalid_identity` or `invalid_reading`, before any table
 - The identity it sends holds the domain's own match strings (`CheckedWineIdentity.match`), never the shown ones or a
   normalisation of its own. `apps/web/src/server/insights/checked-identity-sql.test.ts` and the database's test share one
   list of wines that says which.
-- On `private` it may have a profile researched for this household only, and it never publishes that one.
+- When the claim answers `private` it may have a profile researched for this household only, and it never publishes that one.
+- It decides `p_known_outside` as above.
 - A wine that `publish_…` refused is not asked for again by itself: the claim is free at once. An error is something else (a
   deadlock, a timeout, or `55P03` when the person is leaving the household at that moment): nothing changed and the claim
   stands, so it may publish once more with the same token.
@@ -2690,7 +2698,7 @@ gives seven rows, each `t, f, f`.
 select (select count(*) from private.checked_wine_profiles) as profiles,
        (select count(*) from private.checked_profile_claims) as claims,
        (select count(*) from public.bottle_images where label_reading is not null) as readings,
-       (select count(*) from public.vintage_insights where checked_wine is not null or checked_identity is not null) as links,
+       (select count(*) from public.vintage_insights where checked_wine is not null) as links,
        has_table_privilege('authenticated', 'private.checked_wine_profiles', 'select') as readable,
        has_column_privilege('authenticated', 'public.bottle_images', 'label_reading', 'update') as writable;
 ```
@@ -2746,9 +2754,8 @@ update private.checked_wine_profiles c
 commit;
 ```
 
-The first gives as many rows as the array has. It may all be run twice. Then let no household wait on a fingerprint of before:
-`update public.vintage_insights set checked_identity = null where checked_identity is not null;` If a note is missing, the server's switch for shared profiles
-stays off until the owner has decided.
+The first gives as many rows as the array has. It may all be run twice. If a note is missing, the server's switch for
+shared profiles stays off until the owner has decided.
 
 **Rolling back.** Nothing calls it, so it can stay. Removing it is a later forward migration (the functions, the columns, then the two tables), and only when no deployment uses it; the columns and tables are empty until then.
 

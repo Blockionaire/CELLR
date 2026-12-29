@@ -11,8 +11,8 @@
 #   6. A publication that was first: who withdraws the permission or leaves waits until it is done. Somebody who is leaving
 #      at that moment, alone or not: no deadlock, and nothing is shared.
 #   7. A wine that is corrected while its profile is looked up: the link that is made does not count for it.
-#   8. Two households at once, one in English and one in Dutch, of a wine nobody knows from outside: they see each other,
-#      so the second of them shares it. Never both waiting, never two rows.
+#   8. Two households at once, one in English and one in Dutch, of a wine without evidence from outside: both keep it
+#      private and leave no trace. With evidence for one of them only that one shares, after one scan.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-checked-profiles-concurrency.sh
 set -euo pipefail
@@ -69,7 +69,7 @@ create function test.fresh() returns void language sql security definer as \$\$
   delete from private.checked_wine_profiles;
   delete from private.checked_profile_claims;
   update public.bottle_images set label_reading = '{"facts": {}, "text": "Sol"}';
-  update public.vintage_insights set checked_profile_id = null, checked_identity = null, checked_wine = null;
+  update public.vintage_insights set checked_profile_id = null, checked_wine = null;
 \$\$;
 create function test.ident(rules int default 1) returns jsonb language sql as \$\$
   select jsonb_build_object('rules', rules) || '{"producer": "bodegas uno", "name": "sol", "country": "ES", "place": "rioja", "type": "red", "colour": "red",
@@ -267,19 +267,31 @@ gate_open; wait "$held_pid"
 [ "$(as_server "select test.reads(1, 'en')")" = "state=ready" ] || fail "somebody else's correction took a profile away"
 echo "• a wine corrected while its profile is looked up: the profile does not count for it"
 
-# ---- 8. Two households, two languages, nothing known from outside -----------------------------------------------------
-for round in $(seq 1 8); do
+# ---- 8. Two households, two languages, without evidence from outside --------------------------------------------------
+together() {   # what the server knows for household 2; household 1 never has evidence
+  local t1 t2
   su "select test.fresh()" >/dev/null
   t1=$(claim 1 en); t2=$(claim 2 nl)
   gate_close
   at_barrier "select test.publish(1, 'en', '$t1', outside => false)" >"$OUT/p1" &
-  at_barrier "select test.publish(2, 'nl', '$t2', outside => false)" >"$OUT/p2" &
+  at_barrier "select test.publish(2, 'nl', '$t2', outside => $1)" >"$OUT/p2" &
   release_barrier 2; wait
-  got=$(cat "$OUT/p1" "$OUT/p2" | grep '^state=' | sort | tr '\n' ' ')
-  [ "$got" = "state=published state=waiting " ] || fail "round $round: two households at once: $got $(cat "$OUT/p1" "$OUT/p2" | head -3)"
-  [ "$(su "select count(*) from private.checked_wine_profiles")" = 1 ] || fail "round $round: not one row"
+  grep -q '^state=private$' "$OUT/p1" || fail "a wine without evidence: $(cat "$OUT/p1")"
+  [ "$(su "select count(*) from private.checked_profile_claims")" = 0 ] || fail "a claim was left behind"
+  [ "$(su "select count(*) from public.bottle_images i join test.homes x on x.i = i.id where x.n <= 2 and i.label_reading is not null")" = 0 ] \
+    || fail "the reading of a label was left behind"
+}
+for round in 1 2 3 4; do
+  together false
+  grep -q '^state=private$' "$OUT/p2" || fail "round $round: a second household shared it: $(cat "$OUT/p2")"
+  [ "$(profiles)" = 0 ] || fail "round $round: a wine without evidence is in the shared table"
+  [ "$(su "select count(*) from public.vintage_insights where checked_wine is not null")" = 0 ] || fail "round $round: a fingerprint was left behind"
+  together true
+  grep -q '^state=published$' "$OUT/p2" || fail "round $round: one scan with evidence: $(cat "$OUT/p2")"
+  [ "$(su "select count(*) from private.checked_wine_profiles where profile_en is null and profile_nl is not null")" = 1 ] \
+    || fail "round $round: not only the profile with evidence was stored"
 done
-echo "• two households at once, one per language: the first waits, the second shares it"
+echo "• two households at once, without evidence: both stay private, no trace; with evidence one scan is enough"
 
 [ "$(su "select count(*) from pg_stat_database where datname = current_database() and deadlocks > 0")" = 0 ] || fail "a deadlock happened"
 echo "• no deadlock"

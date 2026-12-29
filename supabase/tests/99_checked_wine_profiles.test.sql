@@ -669,48 +669,44 @@ begin
     (test.cp_insight(c.h, c.v)).checked_profile_id is not null and test.cp_read(15, c.h, c.v, 'en', 1) = '{"state": "none"}');
 end $$;
 
--- Known from outside one household (proposed; one commit).
+-- Only a wine that is known from outside is shared (the owner's decision), and then after one scan.
 do $$
 declare
-  a record; b record; c record; pid uuid; ident jsonb := test.cp_identity('{"name": "luna"}');
+  a record; b record; c record; rows_before bigint; ident jsonb := test.cp_identity('{"name": "luna"}');
   prof jsonb := jsonb_set(test.cp_profile(), '{wine,name}', '"Luna"');
   again jsonb := '{"facts": {}, "text": ""}';
 begin
   a := test.cp_home(7, '{"name": "Luna"}'); b := test.cp_home(8, '{"name": "Luna"}'); c := test.cp_home(9, '{"name": "Luna"}');
   perform test.as_service();
-  perform test.rec('checked profiles: a wine only this household knows waits',
-    test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
-  perform test.rec('checked profiles: then no word of it is stored, its reading is gone and its claim is given back',
-    test.cp_all() !~ 'Luna|luna' and test.cp_claims() = 0 and test.cp_reading(a.i) is null
-    and (test.cp_insight(a.h, a.v)).checked_identity ~ '^[0-9a-f]{64}$' and (test.cp_insight(a.h, a.v)).checked_profile_id is null
-    and (test.cp_insight(a.h, a.v)).output ->> 'summary' = 'their own' and test.cp_read(7, a.h, a.v, 'en', 1) = '{"state": "none"}');
-  perform test.rec('checked profiles: the same household again changes nothing',
-    public.record_label_reading(test.uid(7), a.h, a.i, again) and test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
-  -- the first household starts anew: what the second one did so far may not count
-  perform test.su();
-  update public.vintage_insights set checked_identity = null where household_id = a.h;
-  perform test.as_service();
-  perform test.rec('checked profiles: a household that has the wine and never scanned it is no second one',
-    public.use_checked_wine_profile(test.uid(8), b.h, b.b, ident, 'en', 1) = '{"state": "none"}'
-    and (test.cp_insight(b.h, b.v)).checked_identity is null
-    and public.record_label_reading(test.uid(7), a.h, a.i, again) and test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'waiting');
-  perform test.su();
-  insert into public.household_members (household_id, user_id, role) values (a.h, test.uid(10), 'member'), (b.h, test.uid(10), 'member');
-  perform test.as_service();
-  perform test.rec('checked profiles: nor is one with a member of the first',
-    test.cp_publish(8, b.h, b.b, 'en', ident, prof, outside => false) = 'waiting');
-  perform test.rec('checked profiles: a second household that scanned it is',
-    test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => false) = 'published');
-  pid := (test.cp_insight(c.h, c.v)).checked_profile_id;
-  perform test.rec('checked profiles: who waited finds it too, and waits no longer',
-    public.use_checked_wine_profile(test.uid(8), b.h, b.b, ident, 'en', 1) ->> 'state' = 'ready' and (test.cp_insight(b.h, b.v)).checked_identity is null);
-  perform test.rec('checked profiles: a withdrawal forgets who waited',
-    (test.cp_insight(a.h, a.v)).checked_identity is not null
-    and public.admin_withdraw_checked_wine_profile(pid, 'personal_label', null)
-    and (select x.checked_identity is null from test.cp_insight(a.h, a.v) x));
-  perform test.cp_allow(pid);
-  perform test.rec('checked profiles: so that a wine that is allowed again does not come straight back',
-    public.record_label_reading(test.uid(9), c.h, c.i, again) and test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => false) = 'waiting');
+  rows_before := test.cp_count();
+  perform test.rec('checked profiles: a wine without evidence from outside stays private',
+    test.cp_publish(7, a.h, a.b, 'en', ident, prof, outside => false) = 'private');
+  perform test.rec('checked profiles: also when a second, unrelated household scans the same label',
+    test.cp_publish(8, b.h, b.b, 'en', ident, prof, outside => false) = 'private');
+  perform test.rec('checked profiles: and a third, whose server did not say',
+    test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => null) = 'private');
+  perform test.rec('checked profiles: no trace of the label is left: no row, no claim, no reading and no fingerprint',
+    test.cp_count() = rows_before and test.cp_all() !~ 'Luna|luna' and test.cp_claims() = 0
+    and test.cp_reading(a.i) is null and test.cp_reading(b.i) is null and test.cp_reading(c.i) is null
+    and concat(to_jsonb(test.cp_insight(a.h, a.v)), to_jsonb(test.cp_insight(b.h, b.v)), to_jsonb(test.cp_insight(c.h, c.v))) !~ '[0-9a-f]{64}'
+    and num_nonnulls((test.cp_insight(a.h, a.v)).checked_profile_id, (test.cp_insight(b.h, b.v)).checked_profile_id,
+                     (test.cp_insight(c.h, c.v)).checked_profile_id) = 0);
+  perform test.rec('checked profiles: each household keeps its own profile, and finds no shared one',
+    (test.cp_insight(a.h, a.v)).output ->> 'summary' = 'their own' and (test.cp_insight(b.h, b.v)).output ->> 'summary' = 'their own'
+    and test.cp_read(7, a.h, a.v, 'en', 1) = '{"state": "none"}'
+    and public.use_checked_wine_profile(test.uid(8), b.h, b.b, ident, 'en', 1) = '{"state": "none"}');
+
+  perform public.record_label_reading(test.uid(9), c.h, c.i, again);
+  perform test.rec('checked profiles: with evidence one scan is enough',
+    test.cp_publish(9, c.h, c.b, 'en', ident, prof, outside => true) = 'published' and test.cp_count() = rows_before + 1
+    and test.cp_read(9, c.h, c.v, 'en', 1) ->> 'state' = 'ready');
+  perform public.record_label_reading(test.uid(7), a.h, a.i, again);
+  perform test.rec('checked profiles: without evidence nothing is added to a wine that is shared either',
+    test.cp_publish(7, a.h, a.b, 'nl', ident, prof || '{"language": "nl", "summary": "Without evidence."}', outside => false) = 'private'
+    and test.cp_all() !~ 'Without evidence' and test.cp_reading(a.i) is null
+    and public.use_checked_wine_profile(test.uid(7), a.h, a.b, ident, 'nl', 1) = '{"state": "none"}');
+  perform test.rec('checked profiles: and what was shared with evidence is there for who has that wine',
+    public.use_checked_wine_profile(test.uid(7), a.h, a.b, ident, 'en', 1) ->> 'state' = 'ready');
 end $$;
 
 -- What the domain sends, as it is: the household's wine is found by it, and its profile is stored.
