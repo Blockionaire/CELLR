@@ -1,4 +1,5 @@
 import {
+  foreignProfile,
   formatDay,
   PROFILE_SCALES,
   profileAction,
@@ -61,7 +62,10 @@ export function WineProfile({
   if (!view.ready) return <Text tone="ink2">{t("notReady")}</Text>;
 
   const stored = view.insight;
-  const again = profileAction(view);
+  // In another language than the person's: said, and only that can then be asked for (the rest would stay in it).
+  const foreign = foreignProfile(view, locale);
+  const rewriteIn = foreign ? (stored?.rewriteIn ?? null) : null;
+  const again = foreign ? null : profileAction(view);
   return (
     <View style={styles.stack}>
       {insight.error ? (
@@ -70,6 +74,22 @@ export function WineProfile({
       {stored ? (
         <>
           <Profile out={stored.output} />
+          {foreign ? (
+            <View style={styles.box}>
+              <Text tone="ink2" variant="small">
+                {t("writtenIn", { language: t(`languages.${foreign}`) })}
+              </Text>
+              {rewriteIn ? (
+                <Button
+                  needsConnection
+                  busy={ask.busy}
+                  kind="secondary"
+                  label={t("rewriteIn", { language: t(`languages.${rewriteIn}`) })}
+                  onPress={() => ask.rewrite(rewriteIn)}
+                />
+              ) : null}
+            </View>
+          ) : null}
           {again ? (
             <View style={styles.box}>
               <Text tone="ink2" variant="small">

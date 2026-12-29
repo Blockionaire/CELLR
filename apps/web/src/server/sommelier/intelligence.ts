@@ -5,6 +5,7 @@ import {
   isSmallTalk,
   nextQuestion,
   normalizeText,
+  pickLocale,
   readState,
   selectOffers,
   STANDARD_BOTTLE_ML,
@@ -370,7 +371,7 @@ export function createSommelierIntelligence(deps: IntelligenceDeps) {
           },
           WINE_KNOWLEDGE,
         );
-        const lang = request.locale === "nl" ? "nl" : "en";
+        const lang = pickLocale([request.locale]);
         const styles: PlanStyle[] = suggestions.map((s) => ({
           styleId: s.style.id,
           label: s.style.label[lang],

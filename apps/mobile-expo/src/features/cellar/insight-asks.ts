@@ -1,4 +1,4 @@
-import type { AskKind, AskState, InsightAsk } from "./insight-ask";
+import type { AskFor, AskKind, AskState, InsightAsk } from "./insight-ask";
 
 /**
  * THE ASKS UNDER WAY, held outside the screens (runtime.ts), as the scan in progress is (scan/store.ts): one per person,
@@ -14,8 +14,8 @@ export interface InsightAsks {
   state(key: string): AskState;
   /** A page shows this ask, from now until the returned function is called. Asks nothing. */
   subscribe(key: string, listener: () => void): () => void;
-  /** One ask, for a tap. `make` is used only when there is none under this key. */
-  ask(key: string, make: (links: AskLinks) => InsightAsk): Promise<AskState>;
+  /** One ask, for a tap (`what`: see `InsightAsk.ask`). `make` is used only when there is none under this key. */
+  ask(key: string, make: (links: AskLinks) => InsightAsk, what?: AskFor): Promise<AskState>;
   dismiss(key: string): void;
   /** Forgets every ask: what is still on its way is neither kept nor shown. */
   clear(): void;
@@ -60,7 +60,7 @@ export function createInsightAsks(): InsightAsks {
         tidy(key);
       };
     },
-    async ask(key, make) {
+    async ask(key, make, what) {
       let entry = entries.get(key);
       if (!entry) {
         const current = () => entries.get(key) === entry;
@@ -74,7 +74,7 @@ export function createInsightAsks(): InsightAsks {
         entries.set(key, entry);
       }
       try {
-        return await entry.ask();
+        return await entry.ask(what);
       } finally {
         if (entries.get(key) === entry) tidy(key);
       }

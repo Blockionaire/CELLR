@@ -330,7 +330,7 @@ describe("what is not a plain button", () => {
 
   it("sends a change again only with a connection", () => {
     for (const [file, again] of [
-      ["cellar/ai-ask.tsx", "ask.ask"],
+      ["cellar/ai-ask.tsx", "ask.again"],
       ["cellar/cellar-screen.tsx", "toggleFavorite(wish.wineId, wish.on)"],
       ["cellar/wine-screen.tsx", "addSame()"],
       ["photo/photo-steps.tsx", "flow.retry()"],

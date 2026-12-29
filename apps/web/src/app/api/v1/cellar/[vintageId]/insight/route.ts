@@ -1,4 +1,4 @@
-import { SaveMyValueSchema } from "@cellr/domain";
+import { SaveMyValueSchema, WriteProfileSchema } from "@cellr/domain";
 import { authed, readJson, uuidParam } from "@/server/http";
 import { servicesFor } from "@/server/services";
 
@@ -15,10 +15,15 @@ export const GET = authed<Params>(async ({ ctx, params }) =>
   servicesFor(ctx).insights.get(uuidParam(params.vintageId)),
 );
 
-/** POST → asks the AI for a profile of this vintage (an estimate), keeps it, and returns it. */
-export const POST = authed<Params>(async ({ ctx, params }) =>
-  servicesFor(ctx).insights.generate(uuidParam(params.vintageId)),
-);
+/**
+ * POST { rewriteIn? } → asks the AI for a profile of this vintage (an estimate), keeps it, and returns it. `rewriteIn`: the
+ * person asked to have one that is in another language written in theirs; without it a stored one stays in its own.
+ */
+export const POST = authed<Params>(async ({ request, ctx, params }) => {
+  const id = uuidParam(params.vintageId);
+  const { rewriteIn } = await readJson(request, WriteProfileSchema, { optional: true });
+  return servicesFor(ctx).insights.generate(id, { rewriteIn });
+});
 
 /**
  * PATCH → the profile from what already exists (the household's own, or the shared profile of this exact wine and

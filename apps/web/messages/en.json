@@ -1899,6 +1899,12 @@
     "aging": "How it may develop",
     "estimateNote": "Written by an AI from what it knows about this wine: an estimate, not a fact. Confidence: {level}.",
     "writtenOn": "written {day}",
+    "writtenIn": "Written in {language}.",
+    "rewriteIn": "Write it in {language}",
+    "languages": {
+      "en": "English",
+      "nl": "Dutch"
+    },
     "confidence": {
       "low": "low",
       "medium": "medium",

@@ -10,6 +10,7 @@ import {
   type BottleExtrasView,
   type RemindersView,
   type VintageInsightView,
+  type WriteProfile,
 } from "@cellr/domain";
 import { api } from "@/lib/api";
 
@@ -23,11 +24,15 @@ export const useInsight = (vintageId: string) =>
     queryFn: () => api.get<VintageInsightView>(`/cellar/${vintageId}/insight`),
   });
 
-/** Asks the AI for a profile of the wine; the answer replaces what was shown. */
+/**
+ * Asks the AI for a profile of the wine; the answer replaces what was shown. `rewriteIn`: one that is in another language,
+ * written again in this one.
+ */
 export function useGenerateInsight(vintageId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<VintageInsightView>(`/cellar/${vintageId}/insight`),
+    mutationFn: (write: WriteProfile | void) =>
+      api.post<VintageInsightView>(`/cellar/${vintageId}/insight`, write ?? undefined),
     onSuccess: (view) => {
       queryClient.setQueryData(insightKey(vintageId), view);
       // the AI also sets the drinking window, which the wine page keeps in its own copy

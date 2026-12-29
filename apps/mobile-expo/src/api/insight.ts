@@ -3,6 +3,7 @@ import {
   type PriceGapsView,
   type PriceStep,
   type VintageInsightView,
+  type WriteProfile,
 } from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
 
@@ -28,13 +29,17 @@ const paid = (options?: RequestOptions): RequestOptions => ({
 
 const at = (id: string) => encodeURIComponent(id);
 
-/** `POST /cellar/:vintageId/insight`: a profile written by the AI, or the stored one when that is final. */
+/**
+ * `POST /cellar/:vintageId/insight { rewriteIn? }`: a profile written by the AI, or the stored one when that is final.
+ * `rewriteIn`: one in another language, written again in this one.
+ */
 export const askProfile = (
   api: ApiClient,
   vintageId: string,
   options?: RequestOptions,
+  write: WriteProfile = {},
 ): Promise<VintageInsightView> =>
-  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, {}, paid(options));
+  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, write, paid(options));
 
 /** `POST /cellar/:vintageId/value`: what a bottle sells for, looked up on the web. 404: no trustworthy source. */
 export const askValue = (

@@ -18,7 +18,9 @@ import { isLocale, pickLocale, type Locale } from "./locale";
  *   (migration 0093 takes a language other than English for a sign that it was used);
  * - signed in on this phone just now: the account's language, whatever the phone's;
  * - still signed in from before the app kept this: the language on the screen, which was the phone's. The person has been
- *   reading the app in it, and the account's may be one that nobody looked at in years;
+ *   reading the app in it, and the account's may be one that nobody looked at in years. Once per install: an empty
+ *   second file says that this app has kept a language before. When that is there and the record is not (lost,
+ *   unreadable, cleaned up at launch), the account's wins, and nothing is written over it;
  * - the phone's own language (or iOS's setting for this app) was changed since: that one, as the latest choice;
  * - the account's language was changed elsewhere (the website, another phone): that one;
  * - chosen here and not saved yet: the choice, sent again until the account has it.
@@ -36,16 +38,20 @@ export interface KeptLanguage {
   device: Locale;
 }
 
-/** The language for this person now that the account answered; null when there is nothing to decide yet. */
+/**
+ * The language for this person now that the account answered; null when there is nothing to decide yet. `first`: this
+ * install has never kept one, so without a record it is the first start after the update.
+ */
 export function decide(
   kept: KeptLanguage | null,
   me: Pick<Me, "userId" | "displayName" | "locale">,
   device: Locale,
+  first: boolean,
 ): KeptLanguage | null {
   if (me.displayName === null) return null;
   const server = pickLocale([me.locale]);
   const now = (locale: Locale): KeptLanguage => ({ userId: me.userId, locale, server, device });
-  if (kept === null) return now(device);
+  if (kept === null) return now(first ? device : server);
   if (kept.userId !== me.userId || kept.locale === null) return now(server);
   if (kept.device !== device) return now(device);
   const unsaved = kept.locale !== kept.server;
@@ -72,7 +78,14 @@ export interface LanguageLinks {
   session: Pick<SessionManager, "getSnapshot" | "subscribe">;
 }
 
-export function createLanguage(file: TextFile, device: () => Locale) {
+/** `began`: the empty file that says this install has kept a language before. No wipe takes it away: it names nobody. */
+export function createLanguage(file: TextFile, device: () => Locale, began: TextFile) {
+  let first: boolean;
+  try {
+    first = began.read() === null;
+  } catch {
+    first = false; // not known: then nothing is written over the account's language
+  }
   let links: LanguageLinks | null = null;
   let kept: KeptLanguage | null = null;
   let saving: Promise<void> | null = null;
@@ -82,11 +95,32 @@ export function createLanguage(file: TextFile, device: () => Locale) {
   } catch {
     // a file that cannot be read: the account's answer decides again
   }
+  // A record without the marker is from the app version before the marker. Written now: while no language changes, nothing
+  // else would, and a record lost later on would then pass for the first start after the update.
+  if (kept && first) {
+    first = false;
+    try {
+      began.write("");
+    } catch {
+      // the next start tries again
+    }
+  }
 
   const keep = (next: KeptLanguage) => {
+    const accountChanged =
+      kept?.userId === next.userId && kept.server !== null && kept.server !== next.server;
     kept = next;
+    // The server gives a wine's profile in the account's language when it can (wineInsightKey): what was read before is
+    // read again, on the page that is open at once and on the others when they are.
+    if (accountChanged)
+      void links?.client.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] === "wine" && queryKey[4] === "insight",
+      });
     try {
       file.write(JSON.stringify(next));
+      // After the record, never before it: an app killed in between still has the record to go by.
+      if (first) began.write("");
+      first = false;
     } catch {
       // kept for this launch only
     }
@@ -137,7 +171,7 @@ export function createLanguage(file: TextFile, device: () => Locale) {
         const me = state.data as Me | undefined;
         if (queryKey[0] !== "me" || !me || me.userId !== queryKey[1]) return;
         if (next.session.getSnapshot().userId !== me.userId) return;
-        const decided = decide(kept, me, device());
+        const decided = decide(kept, me, device(), first);
         if (!decided) return;
         if (JSON.stringify(decided) !== JSON.stringify(kept)) keep(decided);
         void save();
