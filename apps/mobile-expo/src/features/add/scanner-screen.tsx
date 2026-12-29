@@ -33,6 +33,7 @@ import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
 import { useNow } from "../home/hooks";
+import { chosenFrom } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
@@ -845,6 +846,12 @@ function SpotChoice({
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
+        chosen={chosenFrom(
+          units,
+          place?.spot,
+          quantity,
+          draft.choice?.wine.type ?? draft.fields.type,
+        )}
         onPick={(spot, label) => onPlace({ spot, label })}
         turnTo={madeId}
         units={units}

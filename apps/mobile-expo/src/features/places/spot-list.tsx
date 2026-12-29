@@ -4,9 +4,12 @@ import { Pressable, View } from "react-native";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
-import { spotLabel, type Translate } from "./copy";
+import { spotKey } from "./arrivals";
+import { orderIn, type Chosen } from "./chosen";
+import { chosenLabel, spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
 import { freeButtons, runs, shelfSummaries, wineLine, type Cell } from "./model";
+import { ChosenBadge, FlatBottle } from "./spot-map";
 
 export interface SpotListProps {
   unit: RackUnit;
@@ -21,6 +24,8 @@ export interface SpotListProps {
   /** Many free spots on a shelf are one button per run ("Spots 1–4"), which stands for the first of them. */
   byRun?: boolean;
   disabled?: boolean;
+  /** The spots chosen for what is being placed, as on the map (spot-map.tsx). Not with `byRun`. */
+  chosen?: Chosen | null | undefined;
 }
 
 /**
@@ -28,6 +33,7 @@ export interface SpotListProps {
  * text sizes. Each shelf says how many of its spots are free; each bottle is one row ("Spot 5: Producer · Wine
  * 2019"); free spots are one line of runs ("Free: 1–4, 6–8"), or, where a free spot is what is being chosen, one
  * button each. With `byRun` a shelf with many has one button per run: for "a bottle here", not for "exactly there".
+ * A chosen spot's button has the bottle in it, a thick edge, and the map's check mark or number.
  */
 export function SpotList({
   unit,
@@ -38,8 +44,10 @@ export function SpotList({
   freeHint,
   byRun = false,
   disabled = false,
+  chosen,
 }: SpotListProps) {
   const styles = useStyles();
+  const order = orderIn(chosen, unit.id);
   const shelves = useMemo(() => shelfSummaries(unit), [unit]);
   return (
     <View style={styles.list}>
@@ -95,20 +103,46 @@ export function SpotList({
               {freeButtons(shelf.free, byRun).map(({ from: col, to }) => {
                 const cell: Cell = { row: shelf.row, col, bottle: null };
                 const run = to > col ? { row: shelf.row, from: col, to } : null;
+                const nth = run ? 0 : (order.get(spotKey(shelf.row, col)) ?? 0);
+                const isChosen = nth > 0;
                 return (
                   <Pressable
-                    accessibilityHint={run ? t("mobile.places.list.runHint", run) : freeHint}
+                    accessibilityHint={
+                      run ? t("mobile.places.list.runHint", run) : isChosen ? undefined : freeHint
+                    }
                     accessibilityLabel={
-                      run ? t("mobile.places.list.runLabel", run) : spotLabel(t, cell)
+                      run
+                        ? t("mobile.places.list.runLabel", run)
+                        : isChosen
+                          ? chosenLabel(t, cell, nth, order.size)
+                          : spotLabel(t, cell)
                     }
                     accessibilityRole="button"
-                    accessibilityState={{ disabled }}
+                    accessibilityState={
+                      chosen === undefined ? { disabled } : { disabled, selected: isChosen }
+                    }
+                    // as on the map: iOS says "selected" by itself, and nothing for a spot that is not
+                    accessibilityValue={
+                      chosen !== undefined && !isChosen
+                        ? { text: t("mobile.places.picker.notSelected") }
+                        : undefined
+                    }
                     disabled={disabled}
                     key={col}
                     onPress={() => onFree(cell)}
-                    style={({ pressed }) => [styles.freeButton, pressed ? styles.pressed : null]}
+                    style={({ pressed }) => [
+                      styles.freeButton,
+                      isChosen ? styles.chosenButton : null,
+                      pressed ? styles.pressed : null,
+                    ]}
                   >
-                    <Text tone="accent" weight="medium">
+                    {isChosen ? (
+                      <>
+                        <ChosenBadge nth={nth} of={order.size} />
+                        <FlatBottle height={26} type={chosen?.type ?? null} />
+                      </>
+                    ) : null}
+                    <Text tone="accent" weight={isChosen ? "semibold" : "medium"}>
                       {run
                         ? t("mobile.places.list.run", run)
                         : t("mobile.places.list.spot", { col })}
@@ -151,7 +185,14 @@ const useStyles = makeStyles(({ colors }) => ({
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.accentFg,
+    flexDirection: "row",
+    gap: space.xs,
     alignItems: "center",
     justifyContent: "center",
+  },
+  chosenButton: {
+    borderWidth: 3,
+    backgroundColor: colors.raised,
+    boxShadow: `0 0 8px 1px ${colors.accentFg}`,
   },
 }));

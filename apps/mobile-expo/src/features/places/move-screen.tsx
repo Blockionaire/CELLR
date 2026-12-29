@@ -10,6 +10,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { chosenFrom } from "./chosen";
 import { sizeText, whereLabel } from "./copy";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { findBottle, wineLine } from "./model";
@@ -51,6 +52,8 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
   const write = usePlaceWrite(scope);
   const offline = useOffline();
   const [note, setNote] = useState<string | null>(null);
+  /** The spot that was tapped, shown with the bottle in it while the move is on its way; let go when it failed. */
+  const [going, setGoing] = useState<Spot | null>(null);
 
   if (racks.data === undefined)
     return (
@@ -94,6 +97,8 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
   async function move(to: Spot | NoPlace, unitLabel: string | null) {
     setNote(null);
     const result = await write.run(async () => {
+      // only for the move that is sent: a second tap in the same moment sends nothing and lights nothing
+      setGoing(to.locationId === null ? null : to);
       await moveBottleTo(scope.api, bottleId, to);
       // an older move of it that was not heard of is overtaken by this one, wherever it was asked for
       movedNotes.movedAgain(scope.key, bottle.vintageId, [bottleId]);
@@ -117,6 +122,7 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
       return;
     }
     if (result.status !== "failed") return;
+    setGoing(null);
     const kind = moveFailure(result.error);
     if (kind === "uncertain") return setNote(t("mobile.places.move.uncertain"));
     if (kind === "reload") {
@@ -155,6 +161,7 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
           </Text>
           {offline ? <Notice message={t("mobile.shell.lookOnly")} tone="info" /> : null}
           <PlacePicker
+            chosen={chosenFrom(units, going, 1, bottle.type)}
             currentBottleId={bottleId}
             disabled={write.busy || offline}
             notPlaced={

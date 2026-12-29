@@ -47,7 +47,10 @@ describe("a rolling number", () => {
 
 describe("the rack's spots", () => {
   it("leave a dragged bottle's landing to the drag, and move nothing under Reduce Motion", () => {
-    expect(spots).toContain("dropped: (bottleId) => drag?.landed(bottleId) ?? false,");
+    // and a bottle that was seen on its chosen spot already does not drop in once more (chosen.ts)
+    expect(spots).toContain(
+      "(drag?.landed(bottleId) ?? false) || onChosen(unit, bottleId, seen.current),",
+    );
     expect(drag).toMatch(
       /this\.dropped\.add\(plan\.bottle\.bottleId\);\s*this\.show\(\{ \.\.\.lifted, held: false \}\);\s*now\.onDrop\(plan\);/,
     );

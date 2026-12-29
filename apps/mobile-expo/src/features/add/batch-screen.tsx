@@ -71,6 +71,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useNow } from "../home/hooks";
+import { chosenFrom } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
@@ -1171,7 +1172,8 @@ function PlaceLine({
   const { text, problem } = placeText(t, planned, item.quantity);
   const choose = (place: PlaceChoice) => {
     flow.setPlaceFor(item.key, place);
-    setOpen(false);
+    // a spot that was tapped is seen where it is, and can still be changed; the other choices are said above
+    if (place.kind !== "spot") setOpen(false);
   };
   const place = item.place;
   // the spots planned for the other photos read as taken ("Photo 2"), and the free counts leave them out
@@ -1230,6 +1232,16 @@ function PlaceLine({
             <>
               <Text weight="medium">{t("mobile.batch.place.spotsTitle")}</Text>
               <PlacePicker
+                // where the plan puts its bottles, also when the app chose it
+                chosen={
+                  planned.kind === "placed"
+                    ? {
+                        locationId: planned.locationId,
+                        type: item.choice?.wine.type ?? item.fields.type,
+                        slots: planned.slots,
+                      }
+                    : null
+                }
                 disabled={batch.saving}
                 onPick={(spot, label) =>
                   choose({
@@ -1754,10 +1766,16 @@ function Unplaced({
       ) : null}
       {open && !placed ? (
         <PlacePicker
+          // lit while it is on its way; it closes once the bottle is placed, and stays for another choice when not
+          chosen={chosenFrom(
+            picking,
+            move?.status === "moving" ? move.spot : null,
+            1,
+            item.saved?.wine.type ?? null,
+          )}
           currentBottleId={bottleId}
           disabled={move?.status === "moving"}
           onPick={(spot) => {
-            setOpen(false);
             void flow.placeBottle(item.key, bottleId, spot, readAt).then(onRefresh);
           }}
           units={picking}

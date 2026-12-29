@@ -7,6 +7,8 @@ import { Chip, ChipGroup } from "../../ui/chip";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import type { Chosen } from "./chosen";
+import { feel } from "./feel";
 import { useText } from "./hooks";
 import { firstPlace, type Cell } from "./model";
 import { SpotList } from "./spot-list";
@@ -18,8 +20,9 @@ import { usePlaceView, ViewToggle } from "./view-toggle";
  * bottle (features/places/move-screen.tsx), and by WP5 (adding a bottle) and WP4 (a wine's bottles) next
  * (docs/mobile/NATIVE-APP-PLAN.md §3). The household's places as a row of choices, and the chosen one with its shelves
  * and spots, as a map or as a list (the list first while VoiceOver is on): one place at a time, so that a household
- * of many large places does not draw them all at once. It opens on the place the bottle is in, else the first with a
- * free spot. A free spot can be tapped, a taken one is read ("Shelf 2, spot 5: Producer · Wine 2019"), never tapped.
+ * of many large places does not draw them all at once. It opens on the place of the chosen spot, else the one the bottle
+ * is in, else the first with a free spot. A free spot can be tapped, which is felt as a light tick, and shows the bottle
+ * there once the screen says it is chosen; a taken one is read ("Shelf 2, spot 5: Producer · Wine 2019"), never tapped.
  *
  * The data is `GET /racks` (api/places.ts `fetchRacks`, key `racksKey`), fetched by the screen that shows the
  * picker, so that the screen reloads it after a 409 and shows its own loading, empty and error states. The picker
@@ -41,6 +44,11 @@ export interface PlacePickerProps {
   notPlaced?: { onPick: () => void; label?: string; selected?: boolean } | undefined;
   /** A place that was just made for this bottle: the picker turns to it, once. */
   turnTo?: string | null;
+  /**
+   * The spots chosen for what is being placed (`chosenFrom` in chosen.ts), null while there are none: each shows the
+   * bottle, lit, on the map and in the list. Required, so that no screen forgets that a tap must be seen.
+   */
+  chosen: Chosen | null;
 }
 
 export function PlacePicker({
@@ -50,6 +58,7 @@ export function PlacePicker({
   currentBottleId = null,
   notPlaced,
   turnTo = null,
+  chosen: spots,
 }: PlacePickerProps) {
   const styles = useStyles();
   const t = useText();
@@ -66,7 +75,9 @@ export function PlacePicker({
     unit.free === 0
       ? t("mobile.places.picker.full")
       : t("mobile.places.picker.free", { count: unit.free });
-  const chosen = units.find((unit) => unit.id === chosenId) ?? firstPlace(units, currentBottleId);
+  const chosen =
+    units.find((unit) => unit.id === (chosenId ?? spots?.locationId)) ??
+    firstPlace(units, currentBottleId);
   return (
     <View style={styles.picker}>
       {units.length > 0 ? <ViewToggle onChange={setView} t={t} value={view} /> : null}
@@ -85,8 +96,12 @@ export function PlacePicker({
         </ChipGroup>
       ) : null}
       {(chosen ? [chosen] : []).map((unit) => {
-        const pick = (cell: Cell) =>
+        const pick = (cell: Cell) => {
+          feel("land");
+          // stays on this place: when the spot turns out to be taken, another one here is the next choice
+          setChosenId(unit.id);
           onPick({ locationId: unit.id, row: cell.row, col: cell.col }, unit.label);
+        };
         return (
           <View key={unit.id} style={styles.unit}>
             <Text accessibilityRole="header" weight="medium">
@@ -98,6 +113,7 @@ export function PlacePicker({
             {view === "map" ? (
               <SpotMap
                 canTap={(cell) => cell.bottle === null}
+                chosen={spots}
                 currentBottleId={currentBottleId}
                 disabled={disabled}
                 hint={hint}
@@ -107,6 +123,7 @@ export function PlacePicker({
               />
             ) : (
               <SpotList
+                chosen={spots}
                 currentBottleId={currentBottleId}
                 disabled={disabled}
                 freeHint={hint}

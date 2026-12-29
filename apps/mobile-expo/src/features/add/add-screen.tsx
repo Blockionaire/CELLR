@@ -31,6 +31,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
+import { chosenFrom } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import type { Target } from "../places/fill-spot";
 import { useRacks, useText } from "../places/hooks";
@@ -495,6 +496,12 @@ function Where({
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
+        chosen={chosenFrom(
+          units,
+          place ? { locationId: place.locationId, ...place.slot! } : null,
+          quantity,
+          add.wine?.wine.type ?? null,
+        )}
         onPick={(spot, label) =>
           onChoice(
             choose({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label }),

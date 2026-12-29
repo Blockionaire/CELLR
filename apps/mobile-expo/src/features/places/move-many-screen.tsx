@@ -12,12 +12,14 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import type { Chosen } from "./chosen";
 import { sizesLine } from "./copy";
 import { usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { whyNotAll } from "./how-far";
 import { findBottle, wineLine } from "./model";
 import {
   arrived,
+  chosenOf,
   moveEach,
   withLate,
   planInto,
@@ -66,6 +68,8 @@ export function MoveMany({
   const [moved, setMoved] = useState<ReadonlySet<string>>(new Set());
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [at, setAt] = useState({ done: 0, count: 0 });
+  /** Where they are going, each spot shown with its bottle and number while they are on their way. */
+  const [going, setGoing] = useState<Chosen | null>(null);
   const page = useRef<ScrollViewInstance>(null);
   // the move whose answer was lost, until the places say that it went through after all: looked for a few times while
   // this screen is up, and by the wine's page after it (moved.ts keeps it)
@@ -137,7 +141,9 @@ export function MoveMany({
     setOpen(null);
     setOutcome(null);
     setAt({ done: 0, count: steps.length });
+    // the spots are lit by the run that is sent: a second tap in the same moment sends nothing and lights nothing
     const result = await write.run(async () => {
+      setGoing(chosenOf(steps, first.bottle.type));
       const run = await moveEach(steps, {
         send: (step) => sendStep(scope.api, step),
         reread: () => fetchRacks(scope.api).catch(() => undefined),
@@ -149,9 +155,11 @@ export function MoveMany({
         movedNotes.opened(scope.key, vintageId, { step: run.stopped.step, place });
       return run;
     });
+    if (result.status === "failed") setGoing(null);
     if (result.status !== "done") return;
     const run = result.value;
     if (run.moved.length === steps.length && left === 0) return router.back();
+    setGoing(null);
     if (run.stopped?.open) setOpen({ step: run.stopped.step, place, vintageId });
     setMoved((all) => new Set([...all, ...run.moved.map((s) => s.bottleId)]));
     setOutcome({ ...run, left, asked, place });
@@ -223,6 +231,7 @@ export function MoveMany({
             />
           ) : null}
           <PlacePicker
+            chosen={going}
             disabled={write.busy || offline}
             notPlaced={
               placed

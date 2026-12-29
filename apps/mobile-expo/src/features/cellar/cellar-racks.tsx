@@ -91,7 +91,7 @@ function Page({
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
-  const { fill, sheet } = useFillSpot(scope);
+  const { fill, sheet, asking } = useFillSpot(scope);
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
   // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
@@ -223,6 +223,7 @@ function Page({
         ) : null}
         {units.map((unit) => (
           <Place
+            asking={asking?.unitId === unit.id ? asking : null}
             expanded={opened.has(unit.id)}
             highlight={highlight}
             key={unit.id}
@@ -273,6 +274,7 @@ function Place({
   expanded,
   onToggle,
   onFree,
+  asking,
   onOpen,
   highlight,
   phaseOf,
@@ -286,6 +288,8 @@ function Place({
   onToggle: () => void;
   /** An empty spot was tapped; absent without a connection. */
   onFree: ((cell: Cell) => void) | undefined;
+  /** The empty spot whose sheet is open now, ringed. */
+  asking: { row: number; col: number } | null;
   onOpen: () => void;
   highlight: Highlight;
   phaseOf: PhaseOf;
@@ -340,6 +344,7 @@ function Place({
             onHold={(bottle) =>
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
+            asking={asking}
             onFree={onFree}
             cooler={cooler}
             onOpen={onOpen}
