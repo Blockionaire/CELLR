@@ -34,31 +34,52 @@ export function isAbout(kind: FavouriteKind, key: string, wine: TasteWine): bool
   return (wine.grapes ?? []).some(same);
 }
 
+type Profile = Pick<TasteProfileView, "byType" | "ratedLow">;
+
 /**
- * Why a wine suits my taste, or null. Read from my favourites among wines of the same kind only: three great red
- * Burgundies say nothing about a white one. The kind by itself ("you like red") is no reason: it would hold for half of
- * the shop. Nor does a wine suit me that I rated low myself, or whose producer I did, however much I like its region.
- * The favourite I rate highest is the reason that is given.
+ * Asks of any number of wines why each suits my taste, or null. Read from my favourites among wines of the same kind
+ * only: three great red Burgundies say nothing about a white one. The kind by itself ("you like red") is no reason: it
+ * would hold for half of the shop. Nor does a wine suit me that I rated low myself, or whose producer I did, however
+ * much I like its region; a wine I rated highly stays, whatever I think of the rest of its producer. The favourite I
+ * rate highest is the reason that is given.
+ *
+ * What I rated low is made ready once, here: a cellar of a thousand wines is asked on the phone.
  */
-export function suitsTaste(
-  view: Pick<TasteProfileView, "byType" | "ratedLow">,
-  wine: TasteWine & { wineId: string },
-): TasteReason | null {
-  const section = view.byType[wine.type];
-  const low = view.ratedLow;
-  if (!section || low?.wines.includes(wine.wineId)) return null;
-  if (low?.producers[wine.type]?.some((name) => isAbout("producer", name, wine))) return null;
-  const of = (kind: TasteReason["kind"], list: readonly Favourite[] = []) =>
-    list
-      .filter((f) => isAbout(kind, f.key, wine))
-      .map(({ key, wines, average }) => ({ kind, key, wines, average }));
-  const reasons = [
-    ...of("producer", section.favouriteProducers),
-    ...of("region", section.favouriteRegions),
-    ...of("grape", section.favouriteGrapes),
-  ];
-  return reasons.sort((a, b) => b.average - a.average || b.wines - a.wines)[0] ?? null;
+export function tasteMatcher({
+  byType,
+  ratedLow,
+}: Profile): (wine: TasteWine & { wineId: string }) => TasteReason | null {
+  const lowWines = new Set(ratedLow?.wines);
+  const liked = new Set(ratedLow?.exceptions);
+  const lowProducers = new Map(
+    Object.entries(ratedLow?.producers ?? {}).map(([type, names]) => [
+      type,
+      new Set(names.map(normalizeText)),
+    ]),
+  );
+  return (wine) => {
+    const section = byType[wine.type];
+    if (!section || lowWines.has(wine.wineId)) return null;
+    if (!liked.has(wine.wineId) && lowProducers.get(wine.type)?.has(normalizeText(wine.producer)))
+      return null;
+    const of = (kind: TasteReason["kind"], favourites: readonly Favourite[] = []) =>
+      favourites
+        .filter((f) => isAbout(kind, f.key, wine))
+        .map(({ key, wines, average }) => ({ kind, key, wines, average }));
+    const reasons = [
+      ...of("producer", section.favouriteProducers),
+      ...of("region", section.favouriteRegions),
+      ...of("grape", section.favouriteGrapes),
+    ];
+    return reasons.sort((a, b) => b.average - a.average || b.wines - a.wines)[0] ?? null;
+  };
 }
+
+/** The same for one wine. */
+export const suitsTaste = (
+  view: Profile,
+  wine: TasteWine & { wineId: string },
+): TasteReason | null => tasteMatcher(view)(wine);
 
 export interface SuitedItem {
   item: CellarItem;
@@ -70,14 +91,15 @@ export interface SuitedItem {
  * favourite, then the most pressing one. At most two for one reason, so that one loved region does not fill the list.
  */
 export function cellarForTaste(
-  view: Pick<TasteProfileView, "byType" | "ratedLow">,
+  view: Profile,
   items: readonly CellarItem[],
   limit = 5,
 ): SuitedItem[] {
+  const reasonFor = tasteMatcher(view);
   const waits = ({ item }: SuitedItem) => (item.drink.phase === "young" ? 1 : 0);
   const suited = items
     .flatMap((item): SuitedItem[] => {
-      const reason = item.count > 0 ? suitsTaste(view, item) : null;
+      const reason = item.count > 0 ? reasonFor(item) : null;
       return reason ? [{ item, reason }] : [];
     })
     .sort(

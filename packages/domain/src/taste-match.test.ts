@@ -136,6 +136,42 @@ describe("whether a wine suits my taste", () => {
     expect(cellarForTaste(view, cellar).map((s) => s.item.producer)).toEqual(["Never tasted"]);
   });
 
+  it("a wine I rated highly stays, whatever I think of the rest of its producer", () => {
+    const mala = { region: "Rioja", producer: "Bodega Mala" };
+    const view = profile([
+      ...three({ region: "Rioja", score: 10 }),
+      tasted({ ...mala, wineId: "their-best", score: 9 }),
+      tasted({ ...mala, score: 2 }),
+      tasted({ ...mala, score: 4 }),
+    ]);
+    expect(view.ratedLow).toMatchObject({
+      producers: { red: ["Bodega Mala"] },
+      exceptions: ["their-best"],
+    });
+    const of = (wineId: string) => wine({ ...mala, wineId, vintageId: wineId });
+    expect(suitsTaste(view, of("their-best"))).toMatchObject({ key: "Rioja" });
+    expect(suitsTaste(view, of("another"))).toBeNull();
+    const cellar = cellarForTaste(view, [of("another"), of("their-best")]);
+    expect(cellar.map((s) => s.item.wineId)).toEqual(["their-best"]);
+  });
+
+  it("makes the low producers ready once, not again for every wine", () => {
+    let read = 0;
+    const view = profile(three({ region: "Rioja" }));
+    const producers = {
+      get red() {
+        read += 1;
+        return ["Bodega Mala"];
+      },
+    };
+    const cellar = Array.from({ length: 50 }, (_, i) =>
+      wine({ region: "Rioja", producer: i % 2 ? "Bodega Mala" : "Other", vintageId: `c${i}` }),
+    );
+    const asked = { ...view, ratedLow: { wines: [], producers, exceptions: [] } };
+    expect(cellarForTaste(asked, cellar, 50).length).toBeGreaterThan(0);
+    expect(read).toBe(1);
+  });
+
   it("a kind of wine is a favourite of its own, for the way to it in the cellar", () => {
     expect(isAbout("style", "red", wine())).toBe(true);
     expect(isAbout("style", "white", wine())).toBe(false);

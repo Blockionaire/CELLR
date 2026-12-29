@@ -209,9 +209,7 @@ describe("why a wine suits my taste", () => {
   });
 
   it("is asked of the same wish on the list and on its page, so a grape counts on both", () => {
-    expect(source("../wishlist/wishlist-screen.tsx")).toContain(
-      "suitsTaste(taste, firstWish(wine))",
-    );
+    expect(source("../wishlist/wishlist-screen.tsx")).toContain("reasonFor(firstWish(wine))");
     expect(source("../wishlist/wish-screen.tsx")).toContain("suitsTaste(taste.data, card.wish)");
     const loved = buildTasteProfile(
       ["a", "b", "c"].map((wineId) => tasted({ wineId, grapes: ["Nebbiolo"] })),

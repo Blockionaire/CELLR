@@ -164,6 +164,8 @@ export interface RatedLow {
    * of that kind. So a producer whose reds I love stays one for red when I did not like the whites.
    */
   producers: Partial<Record<WineType, string[]>>;
+  /** Wines of those producers that I did rate highly, by `wineId`: my stars for a wine go before those for its maker. */
+  exceptions: string[];
 }
 
 export interface ValueWine extends WineRef {
@@ -386,11 +388,18 @@ function ratedLow(tastings: readonly TasteTasting[], types: readonly WineType[])
       const own = all.filter((p) => p.type === type);
       return isLow(own.length > 0 ? own : all) ? [all[0]!.ref.producer] : [];
     });
+  const producers = Object.fromEntries(
+    types.map((type) => [type, lowFor(type)]),
+  ) as RatedLow["producers"];
+  const low = new Map(
+    types.map((type) => [type, new Set((producers[type] ?? []).map(normalizeText))]),
+  );
   return {
     wines: rated.filter((p) => isLow([p])).map((p) => p.wineId),
-    producers: Object.fromEntries(
-      types.map((type) => [type, lowFor(type)]),
-    ) as RatedLow["producers"],
+    producers,
+    exceptions: rated
+      .filter((p) => !isLow([p]) && low.get(p.type)?.has(normalizeText(p.ref.producer)))
+      .map((p) => p.wineId),
   };
 }
 

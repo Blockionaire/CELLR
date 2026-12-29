@@ -1,13 +1,13 @@
 import {
   saysWhoAdded,
-  suitsTaste,
+  tasteMatcher,
   wishedWines,
   type TasteProfileView,
   type WishlistItem,
   type WishlistView,
 } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
 import { tasteKey, wishlistKey } from "../../api/keys";
@@ -180,6 +180,8 @@ function WishlistBody({
   const styles = useStyles();
   const [choice, setChoice] = useState<WishChoice>(WISH_START);
   const [arranging, setArranging] = useState(false);
+  // made once per profile: the list is drawn again at every key typed in its search
+  const reasonFor = useMemo(() => (taste ? tasteMatcher(taste) : () => null), [taste]);
   const { groups, found } = wishGroups(data, choice, locale);
   const active = wishChoices(choice);
   const several = wishedWines(data.items).length > 1;
@@ -260,7 +262,7 @@ function WishlistBody({
                   }
                   onRemove={onRemove}
                   saysWho={saysWho}
-                  suits={taste !== undefined && suitsTaste(taste, firstWish(wine)) !== null}
+                  suits={reasonFor(firstWish(wine)) !== null}
                   t={t}
                   wine={wine}
                 />
