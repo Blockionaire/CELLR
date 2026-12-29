@@ -16,6 +16,11 @@ export const BOTTLE_PHOTO_LIMITS = { bytes: IMAGE_LIMITS.photoBytes, minEdge: 40
 
 /** A finished 2D bottle picture the admin uploads: PNG (usually with transparency) or JPEG. */
 export const BOTTLE_ART_LIMITS = { bytes: 4 * 1024 * 1024, minEdge: 200, maxEdge: 4096 } as const;
+/**
+ * Its small version, for lists and for the copy a phone keeps: made once by the server when the picture is uploaded
+ * (WebP, with its transparency), and always the same picture as the original.
+ */
+export const BOTTLE_ART_SMALL = { edge: 640, bytes: 150 * 1024 } as const;
 export const BOTTLE_ART_TYPES = ["image/png", "image/jpeg"] as const;
 export type BottleArtType = (typeof BOTTLE_ART_TYPES)[number];
 
@@ -28,8 +33,12 @@ export interface BottleArtRef {
   shared?: boolean;
 }
 
-/** Where the app fetches a published picture (the server checks, every time, that the viewer may see it). */
-export const bottleArtUrl = (id: string) => `/api/v1/bottle-art/${id}`;
+/**
+ * Where the app fetches a published picture (the server checks, every time, that the viewer may see it). `small` is
+ * answered with the picture itself while it has no small version.
+ */
+export const bottleArtUrl = (id: string, size: "full" | "small" = "full") =>
+  `/api/v1/bottle-art/${id}${size === "small" ? "?size=small" : ""}`;
 
 export const BottlePhotoFieldsSchema = z.object({
   vintageId: z.uuid(),

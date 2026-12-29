@@ -13,6 +13,9 @@ covered by `apps/web/e2e/bottle-art-reuse.spec.ts` and `apps/web/e2e/scan-photo-
 | A 2D picture (illustration)   | `public.wine_bottle_art` (+ the file in the `bottle-art` bucket)  | **a wine** (`vintage_id` unused) |
 | Photos sent to make a picture | `public.bottle_photo_submissions` + `bottle_photo_images`         | the person who sent them         |
 
+Since migration 0099 a picture can have a small version (`wine_bottle_art.small_path`, a second file in the same bucket):
+the same people see it, and it goes when the picture goes.
+
 A picture is shown through `public.wine_bottle_art_for(wine_ids)`: the published picture of a catalogue wine (to
 everyone), of the household's own wine (to that household only), or, for a household's provisional wine, the picture
 of the catalogue wine it is **verifiably** mapped to (`private.bottle_art_mapping`: an admin link or a verified

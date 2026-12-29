@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { isDomainError } from "@cellr/domain";
 import { VintageScreen } from "@/features/cellar/vintage-screen";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 import { getPageContext } from "@/server/context";
 import { getFeatures } from "@/server/env";
 import { getPageMe } from "@/server/me";
@@ -40,18 +41,20 @@ export default async function VintagePage({ params, searchParams }: Props) {
   if (!detail) return null;
   const currency = me?.households.find((h) => h.id === me.activeHouseholdId)?.currency ?? "EUR";
   return (
-    <VintageScreen
-      initial={detail}
-      currency={currency}
-      viewer={me && { userId: me.userId, householdId: me.activeHouseholdId }}
-      initialRate={rate}
-      initialPick={pick === "1"}
-      initialWhere={where === "1"}
-      sourcesPanel={getFeatures().sources_panel}
-      ratings={{
-        external: getFeatures().catalog_ratings,
-        community: getFeatures().community_reviews,
-      }}
-    />
+    <ClientMessages namespaces={["merge"]}>
+      <VintageScreen
+        initial={detail}
+        currency={currency}
+        viewer={me && { userId: me.userId, householdId: me.activeHouseholdId }}
+        initialRate={rate}
+        initialPick={pick === "1"}
+        initialWhere={where === "1"}
+        sourcesPanel={getFeatures().sources_panel}
+        ratings={{
+          external: getFeatures().catalog_ratings,
+          community: getFeatures().community_reviews,
+        }}
+      />
+    </ClientMessages>
   );
 }

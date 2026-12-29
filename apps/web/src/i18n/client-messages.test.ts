@@ -290,7 +290,7 @@ describe("the translations that go to the browser", () => {
 
   it("the shared layer hands over what Home and the page of a wine use, and nothing else", () => {
     expect(listedBy(home), "Home's translations are the shared layer's").toEqual([]);
-    expect(listedBy(wine), "a wine's translations are the shared layer's").toEqual([]);
+    expect(listedBy(wine), "a wine's are too, but for the merge sheet's own").toEqual(["merge"]);
     const { needs } = needsOf([home, wine]);
     const unused = SHARED_MESSAGES.filter((e) => ![...needs].some((n) => touches(e, n)));
     expect(unused, "in SHARED_MESSAGES, used by neither Home nor the page of a wine").toEqual([]);
