@@ -122,7 +122,8 @@ export function createRateLimiter(repo: RateLimitRepository) {
           released = true;
           try {
             // false: not given back (the hour's ceiling of give-backs, or past the two minutes): the scan counts
-            if (!(await repo.release(reserved))) logWarn("rate_limit_kept", { bucket: rate.bucket });
+            if (!(await repo.release(reserved)))
+              logWarn("rate_limit_kept", { bucket: rate.bucket });
           } catch (error) {
             logError("rate_limit_not_given_back", error, { bucket: rate.bucket });
           }

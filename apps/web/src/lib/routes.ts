@@ -2,7 +2,7 @@
 export type PathKind = "public" | "auth-only" | "protected";
 
 // the legal pages are linked from the sign-in page and from the App Store listing: readable signed out
-const PUBLIC_PREFIXES = ["/design", "/privacy", "/terms", "/support"];
+const PUBLIC_PREFIXES = ["/design", "/privacy", "/terms", "/support", "/sources"];
 const AUTH_ONLY_PREFIXES = ["/sign-in"];
 
 /** Where signing in starts. */

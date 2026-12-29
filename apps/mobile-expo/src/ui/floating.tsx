@@ -3,13 +3,18 @@ import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, View, type AccessibilityRole, type AccessibilityState } from "react-native";
+import {
+  ActivityIndicator,
+  Animated,
+  View,
+  type AccessibilityRole,
+  type AccessibilityState,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { PRESSED_STILL, useReducedMotion } from "./motion";
-import { OfflineBanner } from "./offline-banner";
 import { useOpenOnce } from "./open-once";
 import { usePageLight } from "./page-light";
 import { LIGHT_REACH, over } from "./page-light-model";
@@ -17,7 +22,7 @@ import { Press } from "./press";
 import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, shadows, space, spacing } from "./tokens";
-import { useOffReason } from "./use-connection";
+import { useConnected } from "./use-connection";
 
 /**
  * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on frosted
@@ -49,8 +54,7 @@ export function RoundButton({
   on?: boolean;
 }) {
   const styles = useStyles();
-  const reason = useOffReason(needsConnection);
-  const disabled = isDisabled || reason !== null;
+  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const size = useSpringOn(on, reduced);
   const press = () => {
@@ -58,14 +62,26 @@ export function RoundButton({
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     onPress();
   };
+  const {
+    reason,
+    waits,
+    press: tap,
+  } = useConnected({
+    needsConnection,
+    // a heart that turned on meanwhile is not turned off again
+    what: `${label} ${on}`,
+    off: isDisabled,
+    onPress: press,
+  });
+  const disabled = isDisabled || reason !== null || waits;
   return (
     <Press
       accessibilityLabel={reason ? `${label}, ${reason}` : label}
       accessibilityRole={role}
-      accessibilityState={{ ...state, disabled }}
+      accessibilityState={{ ...state, disabled, busy: waits || state?.busy === true }}
       disabled={disabled}
       dims={false}
-      onPress={press}
+      onPress={tap}
       scale={ROUND_PRESSED}
       style={styles.round}
     >
@@ -78,7 +94,11 @@ export function RoundButton({
               reduced && pressed && !disabled ? PRESSED_STILL : null,
             ]}
           >
-            <Icon color={reason ? "ink3" : "ink"} name={icon} size={20} />
+            {waits ? (
+              <ActivityIndicator color={colors.ink} />
+            ) : (
+              <Icon color={reason ? "ink3" : "ink"} name={icon} size={20} />
+            )}
           </Animated.View>
         </>
       )}
@@ -123,7 +143,7 @@ export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
 
 /**
  * The top of a page without a navigation bar: a round back button on the left, the page's own round buttons on the
- * right, floating over the page; the offline line under them. Behind the clock and the Dynamic Island the page's own
+ * right, floating over the page (the offline line stands at the foot of such a page). Behind the clock and the Dynamic Island the page's own
  * colour, fading out below them, so text scrolling up never runs through the status bar. The route hides the native
  * header (`headerShown: false`) and keeps the back swipe; a page opened without one before it goes back to Home, and
  * a double tap goes back once. `title`: what stands between the buttons (a wine's name once its own has scrolled away).
@@ -174,17 +194,13 @@ export function FloatingBar({
             {children}
           </View>
         </View>
-        {/* Read by VoiceOver, but a finger on it drags the page under it. */}
-        <View pointerEvents="none">
-          <OfflineBanner />
-        </View>
       </View>
     </>
   );
 }
 
 const useStyles = makeStyles(({ colors, scheme }) => ({
-  bar: { position: "absolute", left: 0, right: 0, gap: space.xs },
+  bar: { position: "absolute", left: 0, right: 0 },
   status: { position: "absolute", top: 0, left: 0, right: 0 },
   fill: { flex: 1 },
   // below the status bar, the page's colour fades out over a short distance

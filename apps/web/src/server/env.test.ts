@@ -77,6 +77,21 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
   });
 });
 
+describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
+  it("is off unless the switch says exactly on, and `all` never turns it on", async () => {
+    for (const value of [undefined, "", "off", "true", "1", "ON", "yes"]) {
+      vi.stubEnv("CELLR_AUTO_PROFILE", value);
+      const { getAutoProfile } = await load();
+      expect(getAutoProfile(), String(value)).toBe(false);
+    }
+    vi.stubEnv("CELLR_AUTO_PROFILE", undefined);
+    vi.stubEnv("CELLR_FEATURES", "all");
+    expect((await load()).getAutoProfile()).toBe(false);
+    vi.stubEnv("CELLR_AUTO_PROFILE", " on ");
+    expect((await load()).getAutoProfile()).toBe(true);
+  });
+});
+
 describe("getPublicSite (the public website)", () => {
   it("nothing set: no address, nothing indexed, no App Store link", async () => {
     for (const name of ["CELLR_SITE_URL", "CELLR_PUBLIC_INDEXING", "CELLR_APP_STORE_URL"])

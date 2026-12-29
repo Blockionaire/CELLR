@@ -21,6 +21,7 @@ import { useLocale } from "use-intl";
 import { ApiError } from "../../api/client";
 import {
   bottlesNowOf,
+  canFillIn,
   canReadAgain,
   countOf,
   editable,
@@ -617,6 +618,19 @@ function Row({
             kind="secondary"
             label={t("mobile.batch.actions.readAgain")}
             onPress={() => flow.readAgain(item.key)}
+          />
+        ) : null}
+        {canFillIn(batch, item) ? (
+          // whatever kept it from being read, the wine can be filled in here, under its photo
+          <Button
+            accessibilityHint={t("mobile.add.fillInHint")}
+            disabled={batch.saving}
+            kind="secondary"
+            label={t("mobile.add.fillIn")}
+            onPress={() => {
+              flow.byHand(item.key);
+              onOpen("producer");
+            }}
           />
         ) : null}
         {state === "lost" && item.sentIn ? (

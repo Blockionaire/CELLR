@@ -22,6 +22,7 @@ import {
   type ProfileLanguage,
 } from "@cellr/domain";
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
+import { createArrivalsRepository } from "@/server/cellar/arrivals";
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarPages, createVintagePages } from "@/server/cellar/pages";
@@ -79,8 +80,10 @@ import { createStatsService } from "@/server/stats/service";
 import { createInsightPages } from "@/server/insights/pages";
 import { createInsightsRepository, windowOf } from "@/server/insights/repository";
 import { createInsightsService, toInsightView } from "@/server/insights/service";
+import { profileAfterAdd } from "@/server/insights/auto-profile";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
+  getAutoProfile,
   getFeatures,
   getScanBeta,
   getRatingWeights,
@@ -308,9 +311,33 @@ export function servicesFor(ctx: RequestContext) {
     recordUsage: ({ householdId, task, status, usage }) =>
       recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
   });
+  const arrivals = createArrivalsRepository(ctx.db, ctx.userId);
   return {
     avatars,
     library,
+    /**
+     * The automatic wine profile after an add (A5, docs/AUTO-PROFILE.md): only with CELLR_AUTO_PROFILE on, only for
+     * a wine that came in for the first time, bound to the household that received the bottles, through the same
+     * consent, claim and limit as a tap and a budget hold that must succeed. Called after the add answered; never
+     * throws.
+     */
+    profileAfterAdd: (added: Parameters<typeof profileAfterAdd>[1], startedAt: number) =>
+      profileAfterAdd(
+        {
+          enabled: getAutoProfile(),
+          householdOf: arrivals.householdOf,
+          isActive: async (householdId) => (await household()).id === householdId,
+          bottlesOf: arrivals.bottlesOf,
+          firstsSince: arrivals.firstsSince,
+          reuse: async (vintageId, householdId) =>
+            (await insights.reuse(vintageId, { householdId })).insight !== null,
+          generate: async (vintageId, householdId, deadline) => {
+            await insights.generate(vintageId, { automatic: true, householdId, deadline });
+          },
+        },
+        added,
+        startedAt,
+      ),
     /** Home's one bottle-photo invitation, in the household Home shows; none when anything is missing. */
     bottlePhotoInvite: async () => {
       try {

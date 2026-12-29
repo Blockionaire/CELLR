@@ -16,7 +16,21 @@ export interface ShareUsed {
 export type BudgetHolder = (
   task: string,
   estimateUsdMicro: number,
+  /** `person`: the person's own share must be held too, or the holder answers "" (not configured) or throws. */
+  need?: { person: boolean },
 ) => Promise<string | ShareUsed | null>;
+
+/** How long a call that requires a hold (`requireHold`) waits for it; no answer in time is no hold, and no call. */
+export const REQUIRED_HOLD_TIMEOUT_MS = 5_000;
+
+const inTime = <T>(work: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("budget_hold_timeout")), ms);
+    work.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error: unknown) => (clearTimeout(timer), reject(error)),
+    );
+  });
 
 /**
  * What a task does when the platform budget CANNOT BE CHECKED (the database is down, the hold function is missing)
@@ -76,11 +90,13 @@ export function withBudget(
         webSearch: request.webSearch === true,
         ...(request.maxSearches !== undefined ? { searches: request.maxSearches } : {}),
       });
-      const strict = budgetModeOf(request.task) === "closed";
+      const required = request.requireHold === true;
+      const strict = required || budgetModeOf(request.task) === "closed";
       let holdId: string | null | undefined;
       let used: ShareUsed | null = null;
       try {
-        const answer = await hold(request.task, estimate);
+        const asked = hold(request.task, estimate, { person: required });
+        const answer = await (required ? inTime(asked, REQUIRED_HOLD_TIMEOUT_MS) : asked);
         if (answer !== null && typeof answer === "object") used = answer;
         holdId = used ? null : (answer as string | null);
       } catch {

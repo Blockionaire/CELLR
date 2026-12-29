@@ -18,6 +18,7 @@ import {
   catalogShare,
   WATCH,
   watchWarnings,
+  classifyWatch,
   type AdminSignUpWatch,
 } from "./admin";
 
@@ -400,5 +401,66 @@ describe("watching an open sign-up", () => {
     expect(kinds({}, budget(5, null))).toEqual(["budget-unset"]);
     expect(kinds({}, budget(5, null), false)).toEqual([]);
     expect(watchWarnings(quiet, null, true)).toEqual([]);
+  });
+  it("as two health measurements: activity (monitor E) and the month's budget (monitor F)", () => {
+    const of = (watch: Partial<AdminSignUpWatch>, part: "activity" | "budget", b = budget(0)) =>
+      classifyWatch(watchWarnings({ ...quiet, ...watch }, b, true), part, "read");
+    expect(of({}, "activity")).toEqual({ status: "healthy", reason: "ok" });
+    expect(of({}, "budget")).toEqual({ status: "healthy", reason: "ok" });
+    expect(of({ counting: false }, "activity")).toEqual({
+      status: "degraded",
+      reason: "not_counting",
+    });
+    expect(of({ counting: false }, "budget")).toEqual({ status: "healthy", reason: "ok" });
+    expect(of({ accounts_1h: WATCH.accountsHour }, "activity")).toEqual({
+      status: "failed",
+      reason: "accounts_burst",
+    });
+    expect(of({ codes_24h: WATCH.codesDay }, "activity").reason).toBe("codes_burst");
+    expect(of({ code_address_hour: WATCH.codesAddressHour }, "activity").reason).toBe(
+      "codes_one_address",
+    );
+    expect(of({ refused_24h: WATCH.refusedDay }, "activity").reason).toBe("refusals");
+    // all spending, the day's too, and no budget at all are the budget part's: they never keep E failing
+    expect(of({}, "budget", budget(80))).toEqual({ status: "failed", reason: "budget_day" });
+    expect(of({}, "activity", budget(80))).toEqual({ status: "healthy", reason: "ok" });
+    expect(of({}, "budget", budget(5, null))).toEqual({ status: "failed", reason: "budget_unset" });
+    expect(of({}, "activity", budget(5, null))).toEqual({ status: "healthy", reason: "ok" });
+    // "not counting" never hides a real warning
+    expect(of({ counting: false, codes_1h: WATCH.codesHour }, "activity").reason).toBe(
+      "codes_burst",
+    );
+  });
+  it("the month's spending is the budget part's", () => {
+    const month = {
+      day: { recorded: 1, held: 0, total: 1, limit: 100, share: 0.01 },
+      month: { recorded: 90, held: 0, total: 90, limit: 100, share: 0.9 },
+      openHolds: 0,
+    };
+    const w = watchWarnings(quiet, month, true);
+    expect(classifyWatch(w, "budget", "read")).toEqual({
+      status: "failed",
+      reason: "budget_month",
+    });
+    expect(classifyWatch(w, "activity", "read")).toEqual({ status: "healthy", reason: "ok" });
+  });
+  it("spending that could not be read makes the budget part unknown, never quiet; activity does not judge it", () => {
+    const w = (watch: Partial<AdminSignUpWatch>) =>
+      watchWarnings({ ...quiet, ...watch }, null, true);
+    expect(classifyWatch(w({}), "budget", "unread")).toEqual({
+      status: "unknown",
+      reason: "budget_unreadable",
+    });
+    expect(classifyWatch(w({}), "activity", "unread")).toEqual({ status: "healthy", reason: "ok" });
+    expect(classifyWatch(w({ counting: false }), "activity", "unread").status).toBe("degraded");
+    expect(classifyWatch(w({ accounts_1h: WATCH.accountsHour }), "activity", "unread")).toEqual({
+      status: "failed",
+      reason: "accounts_burst",
+    });
+    // no AI configured: nothing to spend, so nothing unknown
+    expect(classifyWatch(watchWarnings(quiet, null, false), "budget", "no-ai")).toEqual({
+      status: "healthy",
+      reason: "ok",
+    });
   });
 });

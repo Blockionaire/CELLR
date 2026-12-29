@@ -146,6 +146,11 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Nobody waits for this one: it does not count in `onWaiting` (offline/filler.ts). */
   quiet?: boolean;
+  /**
+   * The version of what is changed that the change was made from (a place's `revision`), sent as `If-Match` as the
+   * website does: the server refuses the change when it is no longer the latest, and nothing is saved.
+   */
+  ifMatch?: string;
 }
 
 export interface ApiClient {
@@ -348,7 +353,7 @@ export function createApiClient(options: {
     accessToken: string,
     payload: Payload,
     household: string | null | undefined,
-    { signal: outer, timeoutMs: ownMs = timeoutMs }: RequestOptions,
+    { signal: outer, timeoutMs: ownMs = timeoutMs, ifMatch }: RequestOptions,
   ): Promise<Answer> => {
     // From the same session state as the token, looked up by the token itself: a token and a person of two
     // different accounts are never sent together. A session that can name its person and does not know this token
@@ -363,6 +368,7 @@ export function createApiClient(options: {
       ...householdHeader(method, path, household),
     };
     if (person !== null) headers[CLIENT_PERSON_HEADER] = person;
+    if (ifMatch) headers["if-match"] = `"${ifMatch}"`;
     if (payload.kind === "json") headers["content-type"] = "application/json";
     if (payload.kind === "bytes") {
       headers["content-type"] = payload.body.contentType;

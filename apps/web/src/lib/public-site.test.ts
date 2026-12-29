@@ -65,7 +65,7 @@ describe("the X-Robots-Tag rules", () => {
   it("never lift it for a page behind the sign-in, nor for the sign-in page or the galleries", () => {
     // "/" is the welcome page for a visitor without a session, which a search engine always is (proxy.ts)
     for (const page of PUBLIC_PAGES) if (page !== "/") expect(classifyPath(page)).toBe("public");
-    expect(PUBLIC_PAGES).toHaveLength(4);
+    expect(PUBLIC_PAGES).toHaveLength(5);
   });
 });
 

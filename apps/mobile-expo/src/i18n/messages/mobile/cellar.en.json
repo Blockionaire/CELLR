@@ -11,10 +11,32 @@
   "stale": "This couldn't be refreshed, so it may be out of date.",
   "swipeHint": "Swipe a wine to the right to make it a favourite, or tap its heart.",
   "clearSearch": "Clear the search",
+  "addSearched": "Add “{query}” by hand",
   "filters": "Filter and sort",
   "favoriteMark": "Favourite",
   "photoAlt": "The label of {wine}",
   "worth": "Worth now",
+  "paid": "paid {price}",
+  "paidNote": "What you paid",
+  "trust": {
+    "fair": "Fairly sure: the prices of three or more websites are close together.",
+    "few": "An indication: the prices of two websites are close together.",
+    "wide": "An indication: the prices found are far apart.",
+    "one": "Not very sure: it rests on one website.",
+    "auction": "Not very sure: it rests on auctions only.",
+    "guess": "A rough guess: there is no page with a price behind it.",
+    "profileOf": "From the wine's AI profile, last written on {day}.",
+    "old": "This was looked up more than a year ago, so the price may have changed.",
+    "oldProfile": "This was written more than a year ago, so the price may have changed."
+  },
+  "basis": {
+    "own": "Your own values.",
+    "estimates": "These are estimates, not amounts someone offered for them.",
+    "both": "Your own value for {own, plural, one {# bottle} other {# bottles}}, an estimate for {estimated}.",
+    "where": "Each wine's page shows where its value comes from.",
+    "oneOwn": "{amount}, your own value",
+    "oneEstimate": "{amount}, estimate"
+  },
   "glanceGoes": "Goes to {part} further down.",
   "share": "Share {wine}",
   "again": {
