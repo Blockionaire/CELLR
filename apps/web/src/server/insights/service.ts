@@ -536,7 +536,8 @@ export function createInsightsService(deps: InsightsDeps) {
      *
      * `householdId` (automatic only): the household that received the bottles. Everything is read, claimed and
      * written for that one; when it is no longer the person's active household (they switched, or left), it stops
-     * (CONFLICT), at the start and again before the profile is kept. `deadline`: no paid call may still run then.
+     * (CONFLICT): at the start, before EVERY paid call (the one without search after a failed research too), and
+     * again before the profile is kept. `deadline`: no paid call may still run then.
      */
     async generate(
       vintageId: string,
@@ -653,10 +654,12 @@ export function createInsightsService(deps: InsightsDeps) {
         if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
         await deps.spend();
 
-        const ask = (research: boolean) => {
+        const ask = async (research: boolean) => {
           const timeoutMs = research ? PAID_CALL_MS.research : PAID_CALL_MS.plain;
           // never a paid call that could outlive the claim it is made under
           if (leftMs() < timeoutMs) throw aiAway();
+          // the automatic profile: still the household it is for, right before every paid call
+          await stillThere();
           return deps.llm!.generateObject({
             task: "wine_insight",
             model: "chat",

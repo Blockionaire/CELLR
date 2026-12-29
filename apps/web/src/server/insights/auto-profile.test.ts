@@ -513,12 +513,38 @@ describe("the automatic profile goes through what a tap goes through, and more s
   });
 
   it("the person switched or left while the call ran: the answer is not kept anywhere", async () => {
-    const { calls, repo, service } = profiles({}, { active: ["h1", "h2"] });
+    // looks: at the start, right before the call, and before keeping it
+    const { calls, repo, service } = profiles({}, { active: ["h1", "h1", "h2"] });
     await expect(
       service.generate("v1", { automatic: true, householdId: "h1", deadline: T0 + 200_000 }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(calls).toHaveLength(1);
     expect(repo.saveInsight).not.toHaveBeenCalled();
+  });
+
+  it("switched right before the call: nothing is sent", async () => {
+    const { calls, repo, service } = profiles({}, { active: ["h1", "h2"] });
+    await expect(
+      service.generate("v1", { automatic: true, householdId: "h1", deadline: T0 + 200_000 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(calls).toHaveLength(0);
+    expect(repo.saveInsight).not.toHaveBeenCalled();
+  });
+
+  it("switched while the research call ran and failed: the fallback is not sent", async () => {
+    const failed = { ok: false, kind: "unavailable", usage } as AiResult<unknown>;
+    const { calls, repo, service } = profiles({}, { answer: failed, active: ["h1", "h1", "h2"] });
+    await expect(
+      service.generate("v1", { automatic: true, householdId: "h1", deadline: T0 + 200_000 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(calls.map((c) => c.webSearch)).toEqual([true]);
+    expect(repo.saveInsight).not.toHaveBeenCalled();
+    // with the household unchanged the fallback is sent, as before
+    const same = profiles({}, { answer: failed });
+    await same.service
+      .generate("v1", { automatic: true, householdId: "h1", deadline: T0 + 200_000 })
+      .catch(() => {});
+    expect(same.calls.map((c) => c.webSearch)).toEqual([true, undefined]);
   });
 
   it("a deadline too near for a whole call: no paid call is started", async () => {
