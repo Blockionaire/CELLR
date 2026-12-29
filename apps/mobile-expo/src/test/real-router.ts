@@ -121,6 +121,33 @@ function readApp() {
   };
 }
 
+/**
+ * The app opened by a link while it was closed: what the root stack holds after each of `guards`, the names of the
+ * screens a moment of the start allows (`Stack.Protected` in app/_layout.tsx). The router keeps what is still allowed,
+ * and takes the first allowed screen when nothing is. (The root layout names no anchor, which would be put under it.)
+ */
+export function coldStart(path: string, guards: readonly (readonly string[])[]): string[][] {
+  const { root, config, namesOf, routerOf, getStateFromPath, createInitialState, ROOT_CHAIN } =
+    (app ??= readApp());
+  const target = getStateFromPath(path, config);
+  const inApp: Pick<State, "routes"> =
+    target.routes[0].name === "__root" ? target.routes[0].state : target;
+  const routes = inApp.routes.map((route, i) => ({ ...route, key: `${route.name}-link-${i}` }));
+  let state: State = {
+    ...createInitialState({ routeNames: namesOf(root), parentChain: ROOT_CHAIN }),
+    routes,
+    index: routes.length - 1,
+  };
+  return guards.map((routeNames) => {
+    state = (
+      routerOf(root).reduce(state, { type: "ROUTE_NAMES_CHANGED", payload: { routeNames } }) as {
+        state: State;
+      }
+    ).state;
+    return state.routes.map((route) => route.name);
+  });
+}
+
 /** The app as it opens, on Home. */
 export function realRouter() {
   const {
@@ -213,6 +240,8 @@ export function realRouter() {
       while (route.state) route = route.state.routes[route.state.index]!;
       return route.params;
     },
+    /** The root stack's pages themselves, as the router tells them apart. */
+    routes: () => state.routes.map(({ key, name }) => ({ key, name })),
     /** What lies on top of what, over everything: more than one "(tabs)" is an app on top of an app. */
     stack: () => state.routes.map((route) => route.name),
   };

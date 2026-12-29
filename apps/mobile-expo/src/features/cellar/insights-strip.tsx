@@ -36,7 +36,7 @@ export function InsightsStrip({ summary, onOpen }: { summary: string; onOpen: ()
         <Icon color="accentFg" name="chart.bar" size={18} />
       </View>
       <View style={styles.words}>
-        <Eyebrow numberOfLines={1}>{t("title")}</Eyebrow>
+        <Eyebrow numberOfLines={stacked ? 0 : 1}>{t("title")}</Eyebrow>
         <Text numberOfLines={stacked ? undefined : 1} tone="ink2" variant="small">
           {summary}
         </Text>

@@ -28,7 +28,7 @@ import { refreshAfterChange } from "../../api/query-cache";
 import { deleteTasting, saveTasting, type TastingRef } from "../../api/tastings";
 import { setFavorite, updateWine } from "../../api/wines";
 import { knownOf } from "./errors";
-import { takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-out";
+import { lookForOut, takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-out";
 
 /**
  * THE CELLAR'S WRITES, each followed by `refreshAfterChange` (api/query-cache.ts): the list, the wine, History, Home
@@ -61,6 +61,8 @@ export interface CellarWrites {
     uncertain: boolean,
     quiet?: boolean,
   ): Promise<Taken>;
+  /** What became of a bottle whose taking out was not heard of, from History; null: it is still in the cellar. */
+  lookForOut(bottle: TakeOutBottle, reason: OutReason): Promise<Taken | null>;
   /** Undo of an open or of taking out, or "put back" from History: back in the cellar, in `to` when it is still free. */
   restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
   saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
@@ -133,6 +135,8 @@ export function createCellarWrites(deps: {
         );
       return quiet ? send() : changed(send);
     },
+    lookForOut: (bottle, reason) =>
+      lookForOut({ history: () => fetchHistory(api) }, bottle, reason),
     restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
     deleteTasting: (bottleId, only) => changed(() => deleteTasting(api, bottleId, only)),

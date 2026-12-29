@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { heldPress } from "./held-press";
 import { Icon, type IconProps } from "./icon";
+import { useLargeText } from "./large-text";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, space } from "./tokens";
@@ -35,6 +36,7 @@ export function ListRow({
   needsConnection = false,
 }: ListRowProps) {
   const styles = useStyles();
+  const large = useLargeText();
   const { colors } = useTheme();
   const { reason, waits, press } = useConnected({
     needsConnection,
@@ -43,6 +45,11 @@ export function ListRow({
   });
   const under = reason ?? subtitle;
   const label = [title, under, value].filter(Boolean).join(", ");
+  const end = value ? (
+    <Text tone="ink2" variant="small">
+      {value}
+    </Text>
+  ) : null;
   const content = (
     <>
       {icon ? <Icon name={icon} size={20} color={destructive ? "danger" : "accentFg"} /> : null}
@@ -53,12 +60,9 @@ export function ListRow({
             {under}
           </Text>
         ) : null}
+        {large ? end : null}
       </View>
-      {value ? (
-        <Text tone="ink2" variant="small">
-          {value}
-        </Text>
-      ) : null}
+      {large ? null : end}
       {waits ? (
         <ActivityIndicator color={colors.ink3} />
       ) : onPress && !reason ? (

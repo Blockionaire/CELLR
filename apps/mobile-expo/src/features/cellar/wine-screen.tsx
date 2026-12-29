@@ -36,6 +36,7 @@ import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
 import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
@@ -358,6 +359,7 @@ function Loaded({
   flyBack: (still: boolean) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   // the page's wine-coloured light from the top, on dark (ui/page-light.tsx): the stage stands in it, as on the web
   const light = usePageLight();
   const locale = useLocale();
@@ -984,6 +986,7 @@ function Loaded({
                   onPress={() => openTile(to)}
                   style={({ pressed }) => [
                     styles.cell,
+                    large ? styles.cellWide : null,
                     styles.tile,
                     pressed ? styles.tileDown : null,
                   ]}
@@ -992,7 +995,12 @@ function Loaded({
                   {label}
                 </Press>
               ) : (
-                <View accessibilityLabel={said} accessible key={cell.key} style={styles.cell}>
+                <View
+                  accessibilityLabel={said}
+                  accessible
+                  key={cell.key}
+                  style={[styles.cell, large ? styles.cellWide : null]}
+                >
                   {value}
                   {label}
                 </View>
@@ -1778,6 +1786,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomWidth: 1,
     borderColor: colors.hairline,
   },
+  // large text: one figure a row, or a price would break in the middle
+  cellWide: { flexBasis: "100%" },
   cell: { flexBasis: "50%", flexGrow: 1, gap: space.xxs, paddingHorizontal: space.xs },
   // a tile that goes somewhere: the web's TILE_BUTTON, a soft ground while pressed and room for a finger
   tile: { minHeight: MIN_TOUCH, justifyContent: "center", borderRadius: radii.control },

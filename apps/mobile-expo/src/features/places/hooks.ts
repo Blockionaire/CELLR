@@ -1,9 +1,4 @@
-import type {
-  HouseholdSummary,
-  RackView,
-  SmartCellarCapabilities,
-  SmartStorageUnitView,
-} from "@cellr/domain";
+import type { HouseholdSummary, RackView, SmartCellarCapabilities } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
@@ -13,7 +8,11 @@ import { fetchMe } from "../../api/cellar";
 import { meKey, racksKey, smartCellarKey, smartPlacesKey } from "../../api/keys";
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
-import { fetchSmartCellarCapabilities, fetchSmartPlaces } from "../../api/smart-places";
+import {
+  fetchSmartCellarCapabilities,
+  fetchSmartPlaces,
+  type SmartPlace,
+} from "../../api/smart-places";
 import { useReadOnly } from "../../ui/use-connection";
 import { holdForTemplates } from "./templates";
 import { getRuntime } from "../../runtime";
@@ -74,7 +73,7 @@ export function useRacks(scope: PlacesScope): UseQueryResult<RackView> {
  * Cellar API is closed, and when it could not be read. Never an error on screen: without it a place is drawn as its
  * kind, rows and columns, as before. Not asked again for a minute (a template changes on the website, rarely).
  */
-export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageUnitView[] | null> {
+export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartPlace[] | null> {
   return useQuery({
     queryKey: smartPlacesKey(scope.userId, scope.householdId ?? "none"),
     queryFn: ({ signal }) => fetchSmartPlaces(scope.api, signal),

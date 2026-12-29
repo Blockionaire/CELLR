@@ -241,7 +241,8 @@ AI) are applied on staging and production since 2026-12-24.
 The scripts are in `apps/mobile-expo/README.md`, one per part: the first proof (Phase 0), Places, the cellar, Home and
 onboarding, adding a bottle, several bottles in a row, Profile and account, wishlist with ratings, taste and Insights,
 bringing the old app's cellar over, and AI consent. The one for Friends waits with Friends. The repository records no
-full run of any of them.
+full run of any of them. [PHONE-TESTS.md](PHONE-TESTS.md) is the short version: per test what to do and what should happen,
+for what only a phone can show, with what is known and not fixed.
 
 | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Why tests cannot show it                                                |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
