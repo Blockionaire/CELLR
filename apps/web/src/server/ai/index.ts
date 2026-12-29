@@ -1,6 +1,6 @@
 import "server-only";
 import { getAiEnv } from "@/server/env";
-import { holdAiBudget, holdAiBudgetFor } from "@/server/privileged/ai-budget";
+import { holdAiBudget, holdAiBudgetFor, releaseAiBudget } from "@/server/privileged/ai-budget";
 import { budgetModeOf, withBudget } from "./budget";
 import { attemptGate, withConsent, type ConsentCheck } from "./consent";
 import { createEvaluationOpenAiProvider } from "./evaluation";
@@ -31,6 +31,7 @@ export function getLlmProvider(consent: ConsentCheck, userId: string): LlmProvid
           budgetModeOf(task) === "closed" || need?.person === true,
           need?.person === true,
         ),
+      releaseAiBudget,
     ),
     gate,
   );
@@ -47,6 +48,7 @@ export function getEvaluationLlmProvider(): LlmProvider | null {
     createEvaluationOpenAiProvider({ ...env, apiKey: env.apiKey }),
     (request) => planCall(env, request),
     holdAiBudget,
+    releaseAiBudget,
   );
 }
 

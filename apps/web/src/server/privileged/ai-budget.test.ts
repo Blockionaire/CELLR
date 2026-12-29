@@ -192,6 +192,7 @@ describe("a call that requires a hold (the automatic wine profile, A5): the real
           budgetModeOf(task) === "closed" || need?.person === true,
           need?.person === true,
         ),
+      releaseAiBudget,
     );
     const result = await llm.generateObject(profile(requireHold));
     return { calls, result };
@@ -240,6 +241,46 @@ describe("a call that requires a hold (the automatic wine profile, A5): the real
       const { calls, result } = await pending;
       expect(calls).toBe(0);
       expect(result).toMatchObject({ ok: false, kind: "budget" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a hold that the database still takes at 6 s: no call, and the hold is given back, so it is not charged", async () => {
+    vi.useFakeTimers();
+    try {
+      removed.mockResolvedValue({ error: null });
+      rpc.mockReturnValue(
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ data: { hold: "late-1" }, error: null }), 6_000),
+        ),
+      );
+      const pending = ask(true);
+      await vi.advanceTimersByTimeAsync(REQUIRED_HOLD_TIMEOUT_MS + 1);
+      const { calls, result } = await pending;
+      expect(calls).toBe(0);
+      expect(result).toMatchObject({ ok: false, kind: "budget", usage: { notSent: true } });
+      expect(removed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(removed.mock.calls).toEqual([["late-1"]]);
+      expect(log.logWarn).toHaveBeenCalledWith("ai_budget_hold_late", { task: "wine_insight" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a refusal that arrives late gives nothing back (there is no hold)", async () => {
+    vi.useFakeTimers();
+    try {
+      rpc.mockReturnValue(
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ data: { refused: "total" }, error: null }), 6_000),
+        ),
+      );
+      const pending = ask(true);
+      await vi.advanceTimersByTimeAsync(6_001);
+      expect((await pending).calls).toBe(0);
+      expect(removed).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

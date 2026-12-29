@@ -20,14 +20,26 @@ export type BudgetHolder = (
   need?: { person: boolean },
 ) => Promise<string | ShareUsed | null>;
 
-/** How long a call that requires a hold (`requireHold`) waits for it; no answer in time is no hold, and no call. */
+/**
+ * How long a call that requires a hold (`requireHold`) waits for it; no answer in time is no hold, and no call. A hold
+ * that the database still takes after that is given back at once (`release`), as for a call never sent.
+ */
 export const REQUIRED_HOLD_TIMEOUT_MS = 5_000;
 
-const inTime = <T>(work: Promise<T>, ms: number): Promise<T> =>
+/** `work` within `ms`, or a rejection; what `work` still answers after that goes to `late`. */
+const inTime = <T>(work: Promise<T>, ms: number, late: (value: T) => void): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("budget_hold_timeout")), ms);
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new Error("budget_hold_timeout"));
+    }, ms);
     work.then(
-      (value) => (clearTimeout(timer), resolve(value)),
+      (value) => {
+        clearTimeout(timer);
+        if (expired) late(value);
+        else resolve(value);
+      },
       (error: unknown) => (clearTimeout(timer), reject(error)),
     );
   });
@@ -76,6 +88,8 @@ export function withBudget(
   provider: LlmProvider,
   planOf: (request: GenerateObjectRequest<unknown>) => { model: string; maxOutputTokens: number },
   hold: BudgetHolder,
+  /** Gives back a hold whose call was never sent (one that arrived after `REQUIRED_HOLD_TIMEOUT_MS`). Never throws. */
+  release: (holdId: string) => Promise<void> = async () => {},
 ): LlmProvider {
   return {
     async generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>> {
@@ -94,7 +108,12 @@ export function withBudget(
       let used: ShareUsed | null = null;
       try {
         const asked = hold(request.task, estimate, { person: required });
-        const answer = await (required ? inTime(asked, REQUIRED_HOLD_TIMEOUT_MS) : asked);
+        // Too late: no call is made for it, and a hold taken after all is given back, so it is not charged.
+        const late = (answer: string | ShareUsed | null) => {
+          logWarn("ai_budget_hold_late", { task: request.task });
+          if (typeof answer === "string" && answer !== "") void release(answer).catch(() => {});
+        };
+        const answer = await (required ? inTime(asked, REQUIRED_HOLD_TIMEOUT_MS, late) : asked);
         if (answer !== null && typeof answer === "object") used = answer;
         holdId = used ? null : (answer as string | null);
       } catch {
