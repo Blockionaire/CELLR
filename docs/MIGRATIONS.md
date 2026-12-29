@@ -2553,7 +2553,7 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   person confirms the wine in a request after the scan's, and the profile is made after that one has answered, or later
   still, on a tap. What the phone sends back as "read" is the phone's word;
 - `vintage_insights.checked_profile_id` and `checked_wine`: which shared profile a household uses, and a fingerprint of its
-  own wine as it was then; and `checked_identity`, a fingerprint of a wine that waits (see "Proposed" below);
+  own wine as it was then;
 - seven functions for the service role: `record_label_reading`, `use_checked_wine_profile` (the exact lookup),
   `household_checked_wine_profile`, `claim_…`, `release_…` and `publish_checked_wine_profile`, and
   `admin_withdraw_checked_wine_profile`.
@@ -2573,14 +2573,6 @@ changes nothing for anybody**, and it does not need to be applied before there i
 | Only with permission              | Sharing takes a bottle the person added, a photo they took and consent `wine` in exactly the wording the server names                                                                                                              |
 | A deleted account leaves nothing  | The reading goes with the photo (0085); nobody whose deletion runs can share. A household takes its links and fingerprints along. A profile that was shared stays: it says nothing about them                                      |
 | An edited or merged wine loses it | `checked_wine` no longer fits. `merge_wines` (0089, and 0096) does not carry the link to the other wine, which is right: the next exact lookup finds what fits, without paying. `merge_wines` is not replaced here, so 0096 stands |
-
-**Proposed, for the owner to decide: known from outside one household.** `publish_checked_wine_profile` stores a profile only
-when the server says that an outside record names the same wine, or when a second household without a common member scanned
-exactly the same one. A wine that was typed and not scanned counts for nothing. Until then the answer is `waiting`, and only
-the first household's own row holds a fingerprint; a withdrawal clears those too. It keeps a label somebody printed for a
-birthday, with a name on it, out of the shared table. Its cost: a wine without a record is researched twice, by its first two
-households. It is one commit of the pull request: reverting that commit, before anything is applied, takes all of it out. The
-server must be sure that an outside record really names this wine; the database cannot check it.
 
 **What the database cannot check**, and the server must: that the size was read or chosen and is not a default, the colour
 and the release, that the place is the whole one ("Rioja" for a "Rioja Alavesa" passes), and that the profile passed
@@ -2644,7 +2636,7 @@ gives seven rows, each `t, f, f`.
 select (select count(*) from private.checked_wine_profiles) as profiles,
        (select count(*) from private.checked_profile_claims) as claims,
        (select count(*) from public.bottle_images where label_reading is not null) as readings,
-       (select count(*) from public.vintage_insights where checked_wine is not null or checked_identity is not null) as links,
+       (select count(*) from public.vintage_insights where checked_wine is not null) as links,
        has_table_privilege('authenticated', 'private.checked_wine_profiles', 'select') as readable,
        has_column_privilege('authenticated', 'public.bottle_images', 'label_reading', 'update') as writable;
 ```
@@ -2688,8 +2680,7 @@ on conflict (identity_key) do update
        revision = c.revision + 1, updated_at = clock_timestamp();
 ```
 
-It gives as many rows as the array has, and may be run twice. Then let no household wait on a fingerprint of before:
-`update public.vintage_insights set checked_identity = null where checked_identity is not null;` If a note is missing, the server's switch for shared profiles
+It gives as many rows as the array has, and may be run twice. If a note is missing, the server's switch for shared profiles
 stays off until the owner has decided.
 
 **Rolling back.** Nothing calls it, so it can stay. Removing it is a later forward migration (the functions, the columns, then the two tables), and only when no deployment uses it; the columns and tables are empty until then.
