@@ -64,8 +64,14 @@ describe("a finger on the value over time", () => {
     expect(screen).toContain(
       'valueKnown(m) ? amount(m.cents) : t("mobile.mine.insights.valueUnknown")',
     );
+    expect(screen).toMatch(
+      /months\.every\(valueKnown\) \? null : \([\s\S]{0,80}mobile\.mine\.insights\.valueGap/,
+    );
     // on the screen and for VoiceOver from the same words
     const charts = readFileSync(join(__dirname, "charts.tsx"), "utf8");
+    // the line stops there, and nothing is drawn as an amount
+    expect(charts).toContain("points.map((p) => (p.known ? p.cents : null))");
+    expect(charts.match(/dot\.y === null \? null : \(/g)).toHaveLength(2);
     expect(charts).toContain('<Text variant="headline">{point.text}</Text>');
     expect(charts).toContain("accessibilityValue={{ text: `${point.month}: ${point.text}` }}");
   });

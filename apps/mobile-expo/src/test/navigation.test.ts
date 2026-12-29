@@ -137,6 +137,7 @@ describe("the app opened by a link to a page over the tabs", () => {
   // what each moment of the start allows (the guards of app/_layout.tsx, in the order the screens are declared)
   const SIGNED_IN = ["(tabs)", "scan", "add", "wine/[vintageId]", "places/[id]", "wishlist/index"];
 
+  // a link to a place waits for that, and is opened then (features/places/place-link.ts)
   it("starts on Home: who is signed in is not known yet when the link arrives, so nobody is stuck on a page", () => {
     for (const link of ["/places/rack-1", "/wine/wine-1", "/wishlist"])
       expect(coldStart(link, [["sign-in"], SIGNED_IN])).toEqual([["sign-in"], ["(tabs)"]]);
@@ -243,8 +244,8 @@ describe("no page puts a second set of tabs over itself", () => {
       }),
     );
     expect(second).toContain("/profile/household"); // it does find them
-    // Profile's own rows, Home's ways to the other tabs, and the PIN offer, which only comes over the tabs
-    const own = /^(account|home|security)\//;
+    // Profile's own rows, Home's ways to the other tabs, and the PIN offer and a link's place, which only come over the tabs
+    const own = /^(account|home|security)\/|^places\/open-place-link\.tsx$/;
     expect(opened.filter((o) => second.has(o.href) && !own.test(o.file))).toEqual([]);
   });
 });

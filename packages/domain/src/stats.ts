@@ -499,32 +499,65 @@ export function windowAxis(
   return { at: (year) => Math.min(100, Math.max(0, ((year - lo) / span) * 100)), ticks };
 }
 
-/** A line of amounts in a box of `width` by `height`: its points, the line and the area under it as SVG paths. */
-export function valueLineShape(
-  values: readonly number[],
-  { width = 320, height = 120, pad = 6 }: { width?: number; height?: number; pad?: number } = {},
-): {
-  points: Array<{ x: number; y: number }>;
+interface LineBox {
+  width?: number;
+  height?: number;
+  pad?: number;
+}
+export interface LineShape<Y> {
+  /** One for each value; `y` is null where the amount is not known. */
+  points: Array<{ x: number; y: Y }>;
   line: string;
   area: string;
+  /** Known amounts with an unknown one, or nothing, on both sides: no line reaches them, so each is a dot. */
+  alone: Array<{ x: number; y: number }>;
   min: number;
   max: number;
-} {
-  if (values.length === 0) return { points: [], line: "", area: "", min: 0, max: 0 };
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+}
+
+/**
+ * A line of amounts in a box of `width` by `height`: its points, the line and the area under it as SVG paths. An amount
+ * that is not known (null) keeps its place along the line and breaks it: never a zero, and never a line across it.
+ */
+export function valueLineShape(values: readonly number[], box?: LineBox): LineShape<number>;
+export function valueLineShape(
+  values: readonly (number | null)[],
+  box?: LineBox,
+): LineShape<number | null>;
+export function valueLineShape(
+  values: readonly (number | null)[],
+  { width = 320, height = 120, pad = 6 }: LineBox = {},
+): LineShape<number | null> {
+  const known = values.filter((v) => v !== null);
+  const min = known.length > 0 ? Math.min(...known) : 0;
+  const max = known.length > 0 ? Math.max(...known) : 0;
   // a flat line sits in the middle rather than at the floor
   const span = max - min || Math.max(1, max * 0.2);
   const lo = max === min ? min - span / 2 : min;
   const points = values.map((v, i) => ({
     x: values.length === 1 ? width / 2 : pad + (i / (values.length - 1)) * (width - 2 * pad),
-    y: height - pad - ((v - lo) / span) * (height - 2 * pad),
+    y: v === null ? null : height - pad - ((v - lo) / span) * (height - 2 * pad),
   }));
-  const line = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(" ");
-  const area = `${line} L${points.at(-1)!.x.toFixed(1)},${height} L${points[0]!.x.toFixed(1)},${height} Z`;
-  return { points, line, area, min, max };
+  // each stretch of known amounts is a line of its own
+  const stretches: Array<Array<{ x: number; y: number }>> = [[]];
+  for (const { x, y } of points)
+    if (y === null) stretches.push([]);
+    else stretches.at(-1)!.push({ x, y });
+  const drawn = stretches.filter((s) => s.length > 0);
+  const lines = drawn.map((s) =>
+    s.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
+  );
+  const areas = drawn.map(
+    (s, i) => `${lines[i]} L${s.at(-1)!.x.toFixed(1)},${height} L${s[0]!.x.toFixed(1)},${height} Z`,
+  );
+  return {
+    points,
+    line: lines.join(" "),
+    area: areas.join(" "),
+    alone: drawn.filter((s) => s.length === 1).map((s) => s[0]!),
+    min,
+    max,
+  };
 }
 
 /** Each count's part of a ring of circumference `around`, with a small gap between two parts (SVG dashes). */

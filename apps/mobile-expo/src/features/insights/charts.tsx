@@ -406,7 +406,7 @@ const LINE_PAD = 12;
 
 /**
  * The value month by month: a calm area under a line, with the first and last month and the lowest and highest
- * amount written out. Above it stands the month that is read, the latest at first: a finger that slides over the chart
+ * amount written out. Where no value is known the line stops and goes on after it: no zero, and no line across. Above it stands the month that is read, the latest at first: a finger that slides over the chart
  * (or taps it) reads the month under it, with a light tick for each one, and the amount rolls along. A touch that goes
  * up or down is the page's scroll. A month of which no value is known says so in words. For VoiceOver one adjustable element: swiping up or down walks through the months,
  * the dot going along.
@@ -433,7 +433,7 @@ export function ValueLine({
   const last = points.length - 1;
   const index = monthRead(points, chosen);
   const shape = valueLineShape(
-    points.map((p) => p.cents),
+    points.map((p) => (p.known ? p.cents : null)),
     { width: Math.max(1, width), height: LINE_HEIGHT, pad: LINE_PAD },
   );
   const dot = shape.points[index];
@@ -514,7 +514,10 @@ export function ValueLine({
                   strokeLinejoin="round"
                   strokeWidth={2.25}
                 />
-                {held ? (
+                {shape.alone.map(({ x, y }) => (
+                  <Circle cx={x} cy={y} fill={colors.accentFg} key={x} r={2.25} />
+                ))}
+                {held || dot.y === null ? (
                   <>
                     <Line
                       stroke={colors.ink}
@@ -524,16 +527,20 @@ export function ValueLine({
                       y1={0}
                       y2={LINE_HEIGHT}
                     />
-                    <Circle
-                      cx={dot.x}
-                      cy={dot.y}
-                      fill={colors.accentFg}
-                      fillOpacity={0.2}
-                      r={LINE_PAD}
-                    />
+                    {dot.y === null ? null : (
+                      <Circle
+                        cx={dot.x}
+                        cy={dot.y}
+                        fill={colors.accentFg}
+                        fillOpacity={0.2}
+                        r={LINE_PAD}
+                      />
+                    )}
                   </>
                 ) : null}
-                <Circle cx={dot.x} cy={dot.y} fill={colors.accentFg} r={held ? 6 : 3.5} />
+                {dot.y === null ? null : (
+                  <Circle cx={dot.x} cy={dot.y} fill={colors.accentFg} r={held ? 6 : 3.5} />
+                )}
               </Svg>
             ) : null}
           </View>

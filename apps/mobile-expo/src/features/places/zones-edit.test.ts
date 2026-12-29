@@ -26,6 +26,7 @@ import {
   refusedAsStale,
   savedAsSent,
   setShelves,
+  shelvesHeldBy,
   type FridgeDraft,
   type FridgeEdit,
 } from "./zones-edit";
@@ -103,6 +104,19 @@ describe("a wine fridge as it is opened", () => {
     expect(editOf(unread)).toBeNull();
     const [read] = readSmartPlaces([view()])!;
     expect(editOf(read)).not.toBeNull();
+  });
+  it("holds the number of shelves while there are zones, also ones it cannot read", () => {
+    const [unread, read, none] = readSmartPlaces([
+      { ...view(), zones: [{ shelves: [1, 2] }] },
+      view(),
+      { ...view(), zones: [] },
+    ])!;
+    expect([unread, read, none, undefined].map(shelvesHeldBy)).toEqual([
+      "unread",
+      "zones",
+      null,
+      null,
+    ]);
   });
 });
 
@@ -275,8 +289,10 @@ describe("the screen", () => {
   it("is reached from managing a wine fridge, where the shelves are left to it", () => {
     const manage = read("edit-screen.tsx");
     expect(manage).toContain('pathname: "/places/zones"');
-    expect(manage).toContain("disabled={busy || zoned}");
-    expect(manage).toContain("zoned ? withoutShelves(latest, unsure) : latest");
+    expect(manage).toContain("disabled={busy || heldBy !== null}");
+    expect(manage).toContain("heldBy ? withoutShelves(latest, unsure) : latest");
+    // each with its own line of why
+    expect(manage).toMatch(/heldBy === "unread"\s+\? t\("mobile\.places\.zones\.shelvesUnread"\)/);
   });
   it("starts the next number of shelves from a zone that was changed", () => {
     expect(read("zones-fields.tsx")).toContain("onChange({ draft: { typeChosen, design:");

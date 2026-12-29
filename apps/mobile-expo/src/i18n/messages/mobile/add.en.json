@@ -9,7 +9,7 @@
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
   "fillIn": "Fill in the wine myself",
   "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
-  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. The wine you fill in stays in the scanner until you close the app; how many, the price and the place do not.",
+  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. What you fill in is kept on this iPhone.",
   "fillInBody": "Fill in the wine yourself, with your photo as a guide. The photo is not kept with the bottle.",
   "wish": {
     "action": "To wishlist",
@@ -34,6 +34,23 @@
     "discardBody": "The bottle may already be saved: check the cellar. If you scan it again, {app} cannot tell that it is the same bottle.",
     "keep": "Keep it",
     "discardConfirm": "Discard"
+  },
+  "kept": {
+    "title": "You were adding a bottle",
+    "body": "The photo and what you filled in are still on this iPhone. Going on adds nothing by itself.",
+    "open": "Go on",
+    "delete": "Throw away",
+    "deleteTitle": "Throw this scan away?",
+    "deleteBody": "Its photo and what you filled in are deleted from this iPhone. If you had already tapped Add, check your cellar first.",
+    "keep": "Keep it",
+    "goneTitle": "Your unfinished scan",
+    "gone": {
+      "old": "The scan you did not finish was too old and has been deleted from this iPhone. If you had already tapped Add, check your cellar.",
+      "unreadable": "There was an unfinished scan on this iPhone that can't be opened any more, so it has been deleted. If you had already tapped Add, check your cellar.",
+      "replaced": "The scan you did not finish in this household made room for a new one in another household. You had already tapped Add for it, so the bottle may be in your cellar: look there before you add it again."
+    },
+    "interrupted": "{app} was closed before the label was read. Your photo is still here.",
+    "asking": "Checking whether the bottle was already added…"
   },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
