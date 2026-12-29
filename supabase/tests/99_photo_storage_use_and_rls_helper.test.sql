@@ -137,32 +137,61 @@ begin
        from pg_proc where oid = 'public.household_photo_use(uuid)'::regprocedure));
 end $$;
 
--- The folder's prefix is a range of an index on the object name: with sequential scans off, the NAME range must be in
--- an Index Cond (name ~>=~ … AND name ~<~ … on a text_pattern_ops index, or name >= … AND name < … on a
--- (bucket_id, name) index in collation "C"). A plan that only filters the name ("Filter:") would read the whole bucket
--- and fails. Storage has such an index (name_prefix_search, text_pattern_ops); the plain-Postgres shim may not, so one
--- is made here when neither kind exists (rolled back).
+-- The folder's prefix is a range of an index on the object name: the NAME range must be in an Index Cond
+-- (name ~>=~ … AND name ~<~ … on a text_pattern_ops index, or name >= … AND name < … on an index in collation "C").
+-- A plan with the name only under "Filter:" reads the whole bucket. Two checks, with sequential scans off:
+--   1. what the name index CAN do: the same count without the bucket condition must have the name in an Index Cond
+--      (no other index can serve it, so a missing or unusable name index shows here, whatever the table's size);
+--   2. what the planner CHOOSES with a real choice: 6 000 objects in 200 household folders (2 000 in another bucket),
+--      analysed, then the function's own query. On a near-empty table every index costs the same and the planner may
+--      take the (bucket_id, name) index with only bucket_id in its condition, which says nothing. Where this role may
+--      not analyse storage.objects (the statistics do not show the rows), check 2 is skipped with a notice.
+-- Storage has the prefix index (name_prefix_search, text_pattern_ops); the plain-Postgres shim does not, so one is made
+-- here when no index starts with the name in a form a prefix can use. All rolled back. On failure the plan is in the
+-- test's own text (CI shows only that).
 do $$
-declare plan text := ''; line text; name_in_cond boolean := false;
+declare
+  prefix text := gen_random_uuid()::text || '/%';
+  plan text; line text; ok boolean; analysed boolean;
 begin
   perform test.su();
   if not exists (select 1 from pg_indexes where schemaname = 'storage' and tablename = 'objects'
-                  and (indexdef like '%(name text_pattern_ops)%'
-                       or indexdef ~ '\(bucket_id, name COLLATE "C"\)')) then
+                  and indexdef ~ 'USING btree \(name (text_pattern_ops|COLLATE "C")') then
     create index t95_name_prefix on storage.objects (name text_pattern_ops);
   end if;
   set local enable_seqscan = off;
-  for line in execute format(
-    'explain select count(*) from storage.objects o where o.name like %L and o.bucket_id = ''bottle-images''',
-    gen_random_uuid()::text || '/%')
-  loop
-    plan := plan || line || chr(10);
-    if line ~ 'Index Cond:.*\m(o\.)?name (~>=~|>=) ' then name_in_cond := true; end if;
+
+  plan := ''; ok := false;
+  for line in execute format('explain select count(*) from storage.objects o where o.name like %L', prefix) loop
+    plan := plan || line || ' | ';
+    if line ~ 'Index Cond:.*\m(o\.)?name (~>=~|>=) ' then ok := true; end if;
   end loop;
+  ok := ok and plan !~* 'seq scan';
+  perform test.rec('an index on the object name can serve a folder prefix as a range (name in the Index Cond)'
+      || case when ok then '' else ' — plan: ' || plan end, ok);
+
+  insert into storage.objects (bucket_id, name, metadata)
+  select case when f % 3 = 0 then 'tasting-images' else 'bottle-images' end,
+         h.id::text || '/' || gen_random_uuid()::text || '/photo-' || f || '.jpg',
+         jsonb_build_object('size', 1000 + f)
+    from (select gen_random_uuid() as id from generate_series(1, 200)) h, generate_series(1, 30) f;
+  analyze storage.objects;
+  analysed := (select reltuples >= 6000 from pg_class where oid = 'storage.objects'::regclass);
+  if not analysed then
+    raise notice 'skipped the planner-choice check of the folder count: this role may not analyse storage.objects';
+  else
+    plan := ''; ok := false;
+    for line in execute format(
+      'explain select count(*) from storage.objects o where o.name like %L and o.bucket_id = ''bottle-images''', prefix)
+    loop
+      plan := plan || line || ' | ';
+      if line ~ 'Index Cond:.*\m(o\.)?name (~>=~|>=) ' then ok := true; end if;
+    end loop;
+    ok := ok and plan !~* 'seq scan';
+    perform test.rec('with 6 000 objects to choose from, the count of a folder is an index range of the object names, '
+        || 'not a read of the bucket' || case when ok then '' else ' — plan: ' || plan end, ok);
+  end if;
   reset enable_seqscan;
-  if not name_in_cond then raise notice 'plan of the folder count: %', plan; end if;
-  perform test.rec('the count of a folder is an index range of the object names (in the Index Cond), not a scan of the bucket',
-    name_in_cond and plan !~* 'seq scan');
 end $$;
 
 -- Row security never makes the count silently 0: an owner subject to it gets an error, which the server logs. Needs a

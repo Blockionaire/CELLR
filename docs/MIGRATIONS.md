@@ -2586,14 +2586,21 @@ select p.oid::regprocedure, pg_get_userbyid(p.proowner) as owner,
 select evtname, evtevent, evtenabled from pg_event_trigger where evtfoid = to_regprocedure('public.rls_auto_enable()');
 -- the role that will own household_photo_use passes row security (expected t; f: stop, it would raise on every count)
 select rolname, rolbypassrls from pg_roles where rolname = current_user;
--- Storage has an index a name prefix can use (expected: a row with "(name text_pattern_ops)", or one with
--- "(bucket_id, name COLLATE "C")"; neither: stop)
+-- Storage has an index a name prefix can use (expected: a row with "(name text_pattern_ops)", Storage's
+-- name_prefix_search, or one that starts with "(name COLLATE "C"" or "(bucket_id, name COLLATE "C""; none: stop)
 select indexname, indexdef from pg_indexes where schemaname = 'storage' and tablename = 'objects';
--- ...and a folder's count uses it. Read-only, in a transaction that is rolled back. Good: the NAME range is in the
--- "Index Cond" (name ~>=~ … AND name ~<~ … on the prefix index, or bucket_id = … AND name >= … AND name < … on a
--- (bucket_id, name) index). Stop when the name appears only under "Filter": then every count reads the whole bucket.
+-- ...and that index can serve a folder as a range. Read-only, in a transaction that is rolled back. The count WITHOUT
+-- the bucket condition, so that no other index can stand in: good = the NAME range is in the "Index Cond"
+-- (name ~>=~ … AND name ~<~ …, or name >= … AND name < …). Stop when the name appears only under "Filter".
+-- (Where only a (bucket_id, name COLLATE "C") index exists, this count cannot use it; judge that one by the index
+-- list above and the second plan below.)
 begin read only;
 set local enable_seqscan = off;
+explain select count(*) from storage.objects o
+ where o.name like '00000000-0000-0000-0000-000000000000/%';
+-- The function's own query, for the record. While the bucket is small the planner may pick another index here
+-- (the (bucket_id, name) one, with only bucket_id in its condition): every index costs about the same on few rows, so
+-- that is a fine choice and not a reason to stop. With many objects it takes the name range.
 explain select count(*) from storage.objects o
  where o.name like '00000000-0000-0000-0000-000000000000/%' and o.bucket_id = 'bottle-images';
 rollback;
