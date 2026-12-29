@@ -26,7 +26,7 @@ function world(
     paid?: Record<number, Outcome | Outcome[]>;
     /** What the free check answers per vintage, instead of looking in `known`. */
     free?: Record<number, Outcome | Outcome[]>;
-    autoMax?: number;
+    autoMax?: number | (() => number);
     kept?: PersistedEnrichment | null;
     exclusive?: EnrichmentDeps["exclusive"];
   } = {},
@@ -190,6 +190,17 @@ describe("the start policy", () => {
     const always = world({ autoMax: 20 });
     await always.queue.sync(wines(...Array.from({ length: 20 }, (_, i) => i + 1)));
     expect(always.paid()).toHaveLength(20);
+  });
+
+  it("while the server writes new wines' profiles itself (CELLR_AUTO_PROFILE) nothing is paid unasked", async () => {
+    let serverWrites = true;
+    const w = world({ autoMax: () => (serverWrites ? 0 : 5) });
+    await w.queue.sync(wines(1, 2));
+    expect(w.paid()).toEqual([]);
+    // asked at every run: a deployment without the switch is as before
+    serverWrites = false;
+    await w.queue.sync(wines(1, 2, 3));
+    expect(w.paid()).toEqual(["paid 1", "paid 2", "paid 3"]);
   });
 
   it("bounds the unasked calls of one batch, also when wines join later", async () => {
