@@ -79,7 +79,7 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
 
 describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
   it("is off unless the switch says exactly on, and `all` never turns it on", async () => {
-    for (const value of [undefined, "", "off", "true", "1", "ON", "yes"]) {
+    for (const value of [undefined, "", "off", "true", "1", "ON", "yes", " on", "on ", " on ", "on\n"]) {
       vi.stubEnv("CELLR_AUTO_PROFILE", value);
       const { getAutoProfile } = await load();
       expect(getAutoProfile(), String(value)).toBe(false);
@@ -87,7 +87,7 @@ describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
     vi.stubEnv("CELLR_AUTO_PROFILE", undefined);
     vi.stubEnv("CELLR_FEATURES", "all");
     expect((await load()).getAutoProfile()).toBe(false);
-    vi.stubEnv("CELLR_AUTO_PROFILE", " on ");
+    vi.stubEnv("CELLR_AUTO_PROFILE", "on");
     expect((await load()).getAutoProfile()).toBe(true);
   });
 });

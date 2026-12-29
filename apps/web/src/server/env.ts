@@ -276,11 +276,11 @@ export function getRatingWeights(): RatingWeights {
 
 /**
  * The automatic wine profile after a wine is added (A5, docs/AUTO-PROFILE.md): on only when CELLR_AUTO_PROFILE is
- * exactly `on`. Unset, empty or anything else: off, and a profile is written only when the person asks for it, as
+ * exactly `on`, without spaces around it. Unset, empty or anything else (" on ", "ON", "true"): off, and a profile is written only when the person asks for it, as
  * before. Not part of CELLR_FEATURES, so `all` there never turns it on. Server only.
  */
 export function getAutoProfile(): boolean {
-  return process.env.CELLR_AUTO_PROFILE?.trim() === "on";
+  return process.env.CELLR_AUTO_PROFILE === "on";
 }
 
 let reportedUnknownParts = "";
