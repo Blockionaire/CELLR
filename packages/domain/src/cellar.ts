@@ -833,6 +833,58 @@ export interface MergeWineResult {
   vintageId: string;
 }
 
+/** What a merge can take away for good, of the wine that goes, beyond what the screen always says. */
+export interface MergeLosses {
+  /** The wine that stays is one of the shared catalogue: no household's facts are ever added to it. */
+  shared: boolean;
+  /** This wine's grapes (or their shares) are not those of the wine that stays, and are not kept. */
+  grapes: boolean;
+  /** The same for the alcohol of at least one of its years. */
+  alcohol: boolean;
+  /** The person's own published reviews, which go when their tasting moves. Someone else's refuses the merge (0096). */
+  reviews: number;
+}
+
+/** A wine's facts as a merge compares them. */
+export interface MergeFacts {
+  shared: boolean;
+  grapes: readonly { id: number; pct: number | null }[];
+  years: readonly { year: number | null; abv: number | null }[];
+}
+
+/**
+ * What `merge_wines` (0096) does not keep of `source`: a wine of the household is only filled where it is empty, and a
+ * catalogue wine never. What both have alike is not lost.
+ */
+export function mergeFactsLost(
+  source: MergeFacts,
+  target: MergeFacts,
+): Pick<MergeLosses, "shared" | "grapes" | "alcohol"> {
+  const fills = !target.shared;
+  const kept = new Map(target.grapes.map((g) => [g.id, g.pct]));
+  const grapes =
+    !(fills && target.grapes.length === 0) &&
+    source.grapes.some((g) => !kept.has(g.id) || (g.pct !== null && g.pct !== kept.get(g.id)));
+  const alcohol = source.years.some(({ year, abv }) => {
+    if (abv === null) return false;
+    const there = target.years.find((y) => y.year === year)?.abv ?? null;
+    return there === null ? !fills : there !== abv;
+  });
+  return { shared: target.shared, grapes, alcohol };
+}
+
+/** Which of the two the screen names, or null when neither is lost. */
+export const mergeLostFacts = (
+  losses: Pick<MergeLosses, "grapes" | "alcohol">,
+): "both" | "grapes" | "alcohol" | null =>
+  losses.grapes && losses.alcohol
+    ? "both"
+    : losses.grapes
+      ? "grapes"
+      : losses.alcohol
+        ? "alcohol"
+        : null;
+
 export const SetFavoriteSchema = z.object({ favorite: z.boolean() });
 export type SetFavorite = z.infer<typeof SetFavoriteSchema>;
 

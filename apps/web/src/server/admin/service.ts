@@ -79,6 +79,7 @@ import {
 import { getPlatformMetrics } from "@/server/privileged/metrics";
 import {
   addBottleArt,
+  makeMissingSmallArt,
   publishBottleArt,
   purgeBottleArtFiles,
   readBottleArtFile,
@@ -603,12 +604,16 @@ export async function adminWineVisual(session: AdminSession, wineId: string) {
   return readWineVisual(session, wineId);
 }
 
-/** Checks an uploaded picture (a clean PNG or JPEG within the limits) and keeps it as a draft for the wine. */
+/**
+ * Checks an uploaded picture (a clean PNG or JPEG within the limits) and keeps it as a draft for the wine, with the
+ * small version `makeSmall` makes of it. That one is an extra: without it the upload is as good.
+ */
 export async function adminUploadBottleArt(
   session: AdminSession,
   wineId: string,
   bytes: Uint8Array,
   note: string,
+  makeSmall: (picture: Uint8Array) => Promise<Uint8Array | null>,
 ): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   assertAdmin(session);
   const clean = cleanBottleArt(bytes);
@@ -622,7 +627,13 @@ export async function adminUploadBottleArt(
             ? "Too small: at least 200 px on each side."
             : "Not a usable PNG or JPEG.",
     };
-  const id = await addBottleArt(session, wineId, clean, note.slice(0, 500));
+  const id = await addBottleArt(
+    session,
+    wineId,
+    clean,
+    note.slice(0, 500),
+    await makeSmall(clean.bytes),
+  );
   if (id === null) return { ok: false, message: "The service role is not configured." };
   if (id === "missing")
     return { ok: false, message: "Run 20261105000028_bottle_library.sql first." };
@@ -637,6 +648,7 @@ export const bottleLibrary = {
   remove: removeBottleArt,
   photoFile: readBottlePhotoFile,
   artFile: readBottleArtFile,
+  makeMissingSmall: makeMissingSmallArt,
 };
 
 // ---- The Wine Master Database (Sprint R) -------------------------------------------------------------------------

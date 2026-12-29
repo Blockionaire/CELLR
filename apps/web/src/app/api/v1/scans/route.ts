@@ -1,9 +1,11 @@
 import { DomainError, IMAGE_SIDES, LABEL_TEXT_LIMITS, type ImageSide } from "@cellr/domain";
 import { z } from "zod";
+import { labelTimeLeft } from "@/server/ai/label-deadline";
 import { authed, readForm } from "@/server/http";
 import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
 
+// The AI's time ends well before this (server/ai/label-deadline.ts; its test reads this literal).
 export const maxDuration = 60;
 
 const bytesOf = async (value: FormDataEntryValue | null): Promise<Uint8Array | null> =>
@@ -42,7 +44,8 @@ function uuidField(form: FormData, name: string): string | null {
  * took 30 different photos (20 on the screen, 10 retakes), 429 when this photo was already read 3 times. A refusal keeps no photo and costs
  * nothing. Without `sessionId` everything is as before.
  */
-export const POST = authed(async ({ request, ctx }) => {
+export const POST = authed(async ({ request, ctx, startedAt }) => {
+  const timeLeftMs = labelTimeLeft(startedAt);
   const form = await readForm(request);
   const photo = await bytesOf(form.get("photo"));
   if (!photo) throw new DomainError("VALIDATION");
@@ -61,6 +64,7 @@ export const POST = authed(async ({ request, ctx }) => {
       blurColor: typeof form.get("blurColor") === "string" ? String(form.get("blurColor")) : null,
       labelText: labelTextOf(form),
       onPath: mark,
+      timeLeftMs,
     });
   });
 });
