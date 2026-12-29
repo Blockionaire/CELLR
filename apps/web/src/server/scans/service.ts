@@ -26,6 +26,7 @@ import {
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
 import { sentNothing } from "@/server/ai/consent";
+import { labelTimeLeft, MIN_LABEL_MS } from "@/server/ai/label-deadline";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -35,6 +36,11 @@ import {
 import type { ImageService, UploadInput } from "@/server/images/service";
 import type { CacheResult, TextMeasure } from "@/server/images/types";
 import type { ScanRepository } from "./repository";
+
+/** One scan's reserved place in the hourly scan budget: `release()` gives it back when the reading failed. */
+export interface ScanTicket {
+  release: () => Promise<void>;
+}
 
 export interface ScanDeps {
   images: Pick<ImageService, "prepare" | "save">;
@@ -88,8 +94,12 @@ export interface ScanDeps {
   householdId: () => Promise<string>;
   /** Null = no AI configured: the photo is kept and the person fills the wine in by hand. */
   llm: LlmProvider | null;
-  /** Spends from the scan budget; throws RATE_LIMITED when it is gone. */
-  spendScan: () => Promise<void>;
+  /**
+   * The scan budget (B9): reserves this scan's place (RATE_LIMITED when it is spent). A failed reading (refused, timed
+   * out, nothing on the photo, our own error) gives it back with `release()`; a label read keeps it. What the AI
+   * charged is recorded either way (`recordUsage`).
+   */
+  scanRoom: () => Promise<ScanTicket>;
   recordUsage: (entry: {
     householdId: string | null;
     task: string;
@@ -267,7 +277,10 @@ export function createScanService(deps: ScanDeps) {
        * batch's bookkeeping (server/scan-sessions).
        */
       onPath?: (path: ScanAnswerPath | "refused") => void;
+      /** The milliseconds the AI may still take, from when the request came in (`labelTimeLeft`). Absent: from this call. */
+      timeLeftMs?: () => number;
     }): Promise<ScanResult> {
+      const timeLeftMs = input.timeLeftMs ?? labelTimeLeft();
       const upload: UploadInput = {
         side: input.side ?? "front",
         photo: input.photo,
@@ -386,8 +399,15 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("refused");
         return unread("consent");
       }
+      // Too late in the request for an answer (a very slow upload): nothing is asked, reserved or paid, and in a batch
+      // the reading is given back.
+      if (timeLeftMs() < MIN_LABEL_MS) {
+        input.onPath?.("refused");
+        return unread("ai-down");
+      }
+      let ticket: ScanTicket;
       try {
-        await deps.spendScan();
+        ticket = await deps.scanRoom();
       } catch (error) {
         if (error instanceof DomainError && error.code === "RATE_LIMITED") {
           // Nothing read and nothing charged: in a batch this reading is given back (it is not one of the photo's 3).
@@ -396,77 +416,89 @@ export function createScanService(deps: ScanDeps) {
         }
         throw error;
       }
+      // From here the place is kept only when a label was read and matched; every other way out gives it back.
+      let read = false;
+      try {
+        const sent = deps.llm.generateObject({
+          task: "label_extraction",
+          model: "vision",
+          system: LABEL_EXTRACTION_SYSTEM,
+          user: LABEL_EXTRACTION_USER,
+          images: [{ mime: "image/jpeg", bytes: photo }],
+          schemaName: "wine_label",
+          jsonSchema: LABEL_EXTRACTION_SCHEMA,
+          parse: parseLabelExtraction,
+          maxOutputTokens: 800,
+          timeoutMs: 40_000,
+          timeLeftMs,
+        });
+        const result = await sent.catch((error: unknown) => {
+          input.onPath?.("model"); // it was sent, whatever became of it
+          throw error;
+        });
+        // A call the platform budget, the consent check or the clock stopped was never sent: nothing was paid or read,
+        // so the reading is given back. Its usage is still recorded (at zero, which settles its hold), except for a
+        // consent refusal that holds nothing.
+        input.onPath?.(
+          result.ok || (result.kind !== "budget" && !result.usage.notSent) ? "model" : "refused",
+        );
+        if (!sentNothing(result))
+          await deps
+            .recordUsage({
+              householdId,
+              task: "label_extraction",
+              status: result.ok ? "ok" : STATUS[result.kind],
+              usage: result.usage,
+            })
+            .catch(() => {});
 
-      const sent = deps.llm.generateObject({
-        task: "label_extraction",
-        model: "vision",
-        system: LABEL_EXTRACTION_SYSTEM,
-        user: LABEL_EXTRACTION_USER,
-        images: [{ mime: "image/jpeg", bytes: photo }],
-        schemaName: "wine_label",
-        jsonSchema: LABEL_EXTRACTION_SCHEMA,
-        parse: parseLabelExtraction,
-        maxOutputTokens: 800,
-        timeoutMs: 40_000,
-      });
-      const result = await sent.catch((error: unknown) => {
-        input.onPath?.("model"); // it was sent, whatever became of it
-        throw error;
-      });
-      // A call the platform budget or the consent check stopped was never sent: nothing was paid or read, so the
-      // reading is given back; and a consent refusal that sent nothing has no usage to record.
-      input.onPath?.(
-        result.ok || (result.kind !== "budget" && !sentNothing(result)) ? "model" : "refused",
-      );
-      if (!sentNothing(result))
-        await deps
-          .recordUsage({
-            householdId,
-            task: "label_extraction",
-            status: result.ok ? "ok" : STATUS[result.kind],
-            usage: result.usage,
-          })
-          .catch(() => {});
+        if (!result.ok)
+          return {
+            ...unread(
+              result.kind === "budget"
+                ? "budget"
+                : result.kind === "consent"
+                  ? "consent"
+                  : "ai-down",
+            ),
+            ...(result.share ? { share: result.share } : {}),
+          };
+        const facts = normalizeExtraction(result.value, now());
+        if (!facts) return unread("not-a-label");
+        const { outcome, matches, resolution } = await matchReading(householdId, facts);
+        // a grape or a kind of wine read as the producer teaches the catalogue nothing: no wine is made by "Riesling"
+        const maker = notAMaker(facts.producer);
+        if (deps.noteRead && facts.producer && facts.name && (maker === null || maker === "place"))
+          await deps
+            .noteRead({
+              imageId: image.id,
+              householdId,
+              producer: facts.producer,
+              name: facts.name,
+              type: facts.type,
+              proposal: proposalOf(outcome, matches, facts),
+            })
+            .catch(() => {});
 
-      if (!result.ok)
+        // The model's idea of where the label is only counts if it is a believable label in this very photo.
+        const corners = quadFromNumbers(result.value.label_corners);
+        const labelCorners =
+          corners && image.width && image.height && isUsableQuad(corners, image.width, image.height)
+            ? corners
+            : null;
+        read = true;
         return {
-          ...unread(
-            result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
-          ),
-          ...(result.share ? { share: result.share } : {}),
+          image,
+          outcome,
+          facts,
+          matches,
+          reason: null,
+          labelCorners,
+          ...(resolution ? { resolution } : {}),
         };
-      const facts = normalizeExtraction(result.value, now());
-      if (!facts) return unread("not-a-label");
-      const { outcome, matches, resolution } = await matchReading(householdId, facts);
-      // a grape or a kind of wine read as the producer teaches the catalogue nothing: no wine is made by "Riesling"
-      const maker = notAMaker(facts.producer);
-      if (deps.noteRead && facts.producer && facts.name && (maker === null || maker === "place"))
-        await deps
-          .noteRead({
-            imageId: image.id,
-            householdId,
-            producer: facts.producer,
-            name: facts.name,
-            type: facts.type,
-            proposal: proposalOf(outcome, matches, facts),
-          })
-          .catch(() => {});
-
-      // The model's idea of where the label is only counts if it is a believable label in this very photo.
-      const corners = quadFromNumbers(result.value.label_corners);
-      const labelCorners =
-        corners && image.width && image.height && isUsableQuad(corners, image.width, image.height)
-          ? corners
-          : null;
-      return {
-        image,
-        outcome,
-        facts,
-        matches,
-        reason: null,
-        labelCorners,
-        ...(resolution ? { resolution } : {}),
-      };
+      } finally {
+        if (!read) await ticket.release();
+      }
     },
   };
 }

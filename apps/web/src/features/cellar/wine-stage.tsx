@@ -83,7 +83,7 @@ export function WineStage({
       {art ? (
         // eslint-disable-next-line @next/next/no-img-element -- a private, same-origin picture: the optimiser cannot fetch it
         <img
-          src={bottleArtUrl(art.id)}
+          src={bottleArtUrl(art.id, "small")}
           alt=""
           width={art.width}
           height={art.height}

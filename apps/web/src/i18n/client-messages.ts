@@ -13,7 +13,8 @@ import type { AbstractIntlMessages } from "next-intl";
  *  2. `SHARED_MESSAGES`, in the layout of the signed-in app: what Home and the page of a wine use. Every visit
  *     passes through those two, and the wine card, the sheets and the error sentences they use come back on most
  *     other pages. A layout is sent once and stays while the visitor moves about, so opening a wine costs no
- *     translations at all.
+ *     translations at all but those of the sheet that merges two wines, which few people ever open: its page names
+ *     them.
  *  3. what a page names itself, in `<ClientMessages namespaces={[…]}>` around its content: only what its own client
  *     components use beyond the two layers above. This travels with the page, every time it is fetched.
  *
@@ -126,7 +127,6 @@ export const SHARED_MESSAGES: readonly string[] = [
   "friends.someone",
   "home",
   "insights",
-  "merge",
   "moveBottle",
   "newPlace",
   "openBottle",

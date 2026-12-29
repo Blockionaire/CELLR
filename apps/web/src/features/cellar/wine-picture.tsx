@@ -95,6 +95,7 @@ export function WinePicture({
             )}
           />
           <BottleArtImage
+            size={size === "photo" ? "full" : "small"}
             art={art}
             alt={alt ?? ""}
             className={cn(

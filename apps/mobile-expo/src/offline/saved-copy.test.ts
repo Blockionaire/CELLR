@@ -2491,6 +2491,23 @@ describe("the pages of every wine", () => {
       expect([...cache.keys()]).toEqual(["photo-0", "photo-1", "bottle-0"]);
     });
 
+    it("a label that is missing is fetched above that limit too, a bottle picture is not", async () => {
+      const { on, cache, calls, pictures, items } = labelled(3);
+      for (const [i, item] of items.entries())
+        item.art = { id: `bottle-${i}`, width: 300, height: 900, shared: true };
+      for (const id of ["photo-0", "bottle-0"]) cache.set(id, Date.now());
+      const large: LabelPictures = {
+        ...pictures,
+        find: async (one) => {
+          const there = await pictures.find(one);
+          return there && { ...there, bytes: 40 * 1024 * 1024 };
+        },
+      };
+      launch(on, { wifi: true, pictures: large }).signIn();
+      await pass(DAY / 24);
+      expect(calls).toEqual(["get photo-1", "get photo-2"]);
+    });
+
     it("one being stored at sign-out goes too, and none is stored after it", async () => {
       const { on, cache, pictures } = labelled(4);
       let store!: () => void;

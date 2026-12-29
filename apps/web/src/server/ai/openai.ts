@@ -70,11 +70,11 @@ function reportedPages(output: readonly OutputItem[]): string[] {
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 /**
- * With a caller's deadline (`timeLeftMs`), the repair is only made when at least this much of it is left: less is
- * rarely enough for a model to answer again, and the caller's answer without the model is then the better use of
- * the time. Without a deadline it plays no part.
+ * With a caller's deadline (`timeLeftMs`), a request (the first or the repair) is only sent when at least this much of
+ * it is left: less is rarely enough for a model to answer, it would be paid all the same, and the caller's answer
+ * without the model is then the better use of the time. Without a deadline it plays no part.
  */
-export const MIN_REPAIR_MS = 5_000;
+export const MIN_ATTEMPT_MS = 5_000;
 
 /**
  * The provider's short reason for an error ("insufficient_quota", "rate_limit_exceeded", …), for our log: an
@@ -158,10 +158,6 @@ export function createOpenAiProvider(
         usage.reported = false;
         return fail(kind);
       };
-      /**
-       * How long the next attempt may wait: `timeoutMs`, or less when the caller's deadline leaves less (never under
-       * 1 ms: AbortSignal.timeout wants a positive whole number). Without a deadline, `timeoutMs` as before.
-       */
       /** The consent check before a request goes out; `sent` says whether an earlier one of this call did. */
       const refused = async (sent: boolean): Promise<AiResult<T> | null> => {
         if (await gate(request.task)) return null;
@@ -169,27 +165,32 @@ export function createOpenAiProvider(
         return fail("consent");
       };
       /**
-       * The caller's deadline has passed (less than 1 ms left): the next request is not sent at all, so nothing is
-       * paid for an answer nobody can wait for. Without a deadline: never.
+       * How long the request that is about to be sent may wait: `timeoutMs`, or less when the caller's deadline leaves
+       * less. Null when that is under `MIN_ATTEMPT_MS`: it is then not sent. Asked last, after the consent check, since
+       * that check and everything before it (an allowance, the budget's hold) took time too.
        */
-      const tooLate = (sent: boolean): AiResult<T> | null => {
+      const attemptTimeout = (): number | null => {
         const left = request.timeLeftMs?.();
-        if (left === undefined || left >= 1) return null;
-        if (!sent) usage.notSent = true;
-        return fail("timeout");
+        if (left === undefined) return request.timeoutMs;
+        return left < MIN_ATTEMPT_MS ? null : Math.floor(Math.min(request.timeoutMs, left));
       };
-      const attemptTimeout = (): number => {
-        const left = request.timeLeftMs?.();
-        return left === undefined
-          ? request.timeoutMs
-          : Math.max(1, Math.floor(Math.min(request.timeoutMs, left)));
+      /**
+       * Too late for the first request: nothing was sent, so it cost nothing and its hold is settled at zero. To the
+       * caller it is the timeout it would have become.
+       */
+      const tooLate = (): AiResult<T> => {
+        usage.notSent = true;
+        logWarn("ai_not_sent", { task: request.task, model, reason: "no-time" });
+        return fail("timeout");
       };
 
       // A question that needs today's facts goes through the Responses API with web search: one attempt (a
       // repair would search again and cost as much), the answer held to the same strict schema.
       if (request.webSearch) {
-        const no = (await refused(false)) ?? tooLate(false);
+        const no = await refused(false);
         if (no) return no;
+        const wait = attemptTimeout();
+        if (wait === null) return tooLate();
         let response: Response;
         try {
           response = await fetcher(`${env.baseUrl}/responses`, {
@@ -217,7 +218,7 @@ export function createOpenAiProvider(
                 },
               },
             }),
-            signal: AbortSignal.timeout(attemptTimeout()),
+            signal: AbortSignal.timeout(wait),
           });
         } catch (error) {
           const timedOut =
@@ -298,14 +299,16 @@ export function createOpenAiProvider(
       ];
 
       for (let attempt = 1; attempt <= 2; attempt++) {
-        // The caller's deadline leaves too little for a repair: the answer stays the invalid one.
-        if (attempt === 2 && request.timeLeftMs && request.timeLeftMs() < MIN_REPAIR_MS) {
+        // asked again right before each request: a withdrawal during the first stops the repair
+        const no = await refused(attempt > 1);
+        if (no) return no;
+        const wait = attemptTimeout();
+        if (wait === null) {
+          if (attempt === 1) return tooLate();
+          // Too late for the repair: the answer stays the invalid one, with what the first attempt really used.
           logWarn("ai_invalid_output", { task: request.task, model, repair: "no-time" });
           return fail("invalid");
         }
-        // asked again right before each request: a withdrawal during the first stops the repair
-        const no = (await refused(attempt > 1)) ?? tooLate(attempt > 1);
-        if (no) return no;
         let response: Response;
         try {
           response = await fetcher(`${env.baseUrl}/chat/completions`, {
@@ -322,7 +325,7 @@ export function createOpenAiProvider(
                 json_schema: { name: request.schemaName, strict: true, schema: request.jsonSchema },
               },
             }),
-            signal: AbortSignal.timeout(attemptTimeout()),
+            signal: AbortSignal.timeout(wait),
           });
         } catch (error) {
           const timedOut =
