@@ -29,23 +29,25 @@ const DEADLINE = T0 + AUTO_PROFILE.routeMs - AUTO_PROFILE.settleMs;
 
 describe("start times: calm, one after another, the same for whoever computes them", () => {
   it("one wine starts at once; wines that came in together are one slot apart", () => {
-    expect(startTimes([{ vintageId: "a", at: at(0) }])).toEqual(new Map([["a", T0]]));
+    expect(startTimes([{ householdId: "h1", vintageId: "a", at: at(0) }])).toEqual(
+      new Map([["h1/a", T0]]),
+    );
     const burst = startTimes([
-      { vintageId: "c", at: at(2) },
-      { vintageId: "a", at: at(0) },
-      { vintageId: "b", at: at(1) },
+      { householdId: "h1", vintageId: "c", at: at(2) },
+      { householdId: "h1", vintageId: "a", at: at(0) },
+      { householdId: "h1", vintageId: "b", at: at(1) },
     ]);
     expect([...burst]).toEqual([
-      ["a", T0],
-      ["b", T0 + AUTO_PROFILE.slotMs],
-      ["c", T0 + 2 * AUTO_PROFILE.slotMs],
+      ["h1/a", T0],
+      ["h1/b", T0 + AUTO_PROFILE.slotMs],
+      ["h1/c", T0 + 2 * AUTO_PROFILE.slotMs],
     ]);
   });
   it("the same rows in another order give the same times", () => {
     const rows = [
-      { vintageId: "x", at: at(5) },
-      { vintageId: "y", at: at(5) },
-      { vintageId: "z", at: at(1) },
+      { householdId: "h1", vintageId: "x", at: at(5) },
+      { householdId: "h1", vintageId: "y", at: at(5) },
+      { householdId: "h1", vintageId: "z", at: at(1) },
     ];
     expect([...startTimes(rows)]).toEqual([...startTimes([...rows].reverse())]);
   });
@@ -62,7 +64,7 @@ function fakes(over: Partial<AutoProfileDeps> = {}) {
     householdOf: async () => "h1",
     isActive: async (id) => id === "h1",
     bottlesOf: async () => 1,
-    firstsSince: async () => [{ vintageId: "v1", at: at(0) }],
+    firstsSince: async () => [{ householdId: "h1", vintageId: "v1", at: at(0) }],
     reuse: async (vintageId, householdId) => (state.reused.push({ vintageId, householdId }), false),
     generate: async (vintageId, householdId, deadline) =>
       void state.generated.push({ vintageId, householdId, deadline }),
@@ -135,8 +137,8 @@ describe("after a wine is added", () => {
       let active = "h1";
       const { deps, state } = fakes({
         firstsSince: async () => [
-          { vintageId: "v0", at: at(0) },
-          { vintageId: "v1", at: at(1) },
+          { householdId: "h1", vintageId: "v0", at: at(0) },
+          { householdId: "h1", vintageId: "v1", at: at(1) },
         ],
         now: () => at(1),
         isActive: async (id) => id === active,
@@ -151,7 +153,7 @@ describe("after a wine is added", () => {
 
   describe("five is a real ceiling per person and window", () => {
     it("a Bulk Scan: the first five start one slot apart, the rest keep the button", async () => {
-      const burst = Array.from({ length: 8 }, (_, i) => ({ vintageId: `v${i}`, at: at(i) }));
+      const burst = Array.from({ length: 8 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
       const outcomes: string[] = [];
       const waits: number[] = [];
       for (let i = 0; i < burst.length; i++) {
@@ -163,9 +165,43 @@ describe("after a wine is added", () => {
       for (let i = 1; i < 5; i++) expect(waits[i]).toBe(i * AUTO_PROFILE.slotMs - i * 1_000);
     });
 
+    it("five in one household, a switch, five in another: still five for the person", async () => {
+      const inA = Array.from({ length: 5 }, (_, i) => ({
+        householdId: "hA",
+        vintageId: `a${i}`,
+        at: at(i),
+      }));
+      const inB = Array.from({ length: 5 }, (_, i) => ({
+        householdId: "hB",
+        vintageId: `b${i}`,
+        at: at(60 + i),
+      }));
+      for (let i = 0; i < 5; i++) {
+        const { deps, state } = fakes({
+          householdOf: async () => "hB",
+          isActive: async (id) => id === "hB",
+          firstsSince: async () => [...inA, ...inB],
+          now: () => at(60 + i),
+        });
+        expect(await profileAfterAdd(deps, added({ vintageId: `b${i}` }), T0 + (60 + i) * 1_000)).toBe(
+          "too-many",
+        );
+        expect(state.generated).toEqual([]);
+      }
+      // the same wine in two households is two arrivals, each in its own household's turn
+      const same = [
+        { householdId: "hA", vintageId: "v1", at: at(0) },
+        { householdId: "hB", vintageId: "v1", at: at(1) },
+      ];
+      expect([...startTimes(same)]).toEqual([
+        ["hA/v1", T0],
+        ["hB/v1", T0 + AUTO_PROFILE.slotMs],
+      ]);
+    });
+
     it("a sixth wine later in the same window gets none either", async () => {
-      const five = Array.from({ length: 5 }, (_, i) => ({ vintageId: `v${i}`, at: at(i) }));
-      const late = { vintageId: "v5", at: at(400) };
+      const five = Array.from({ length: 5 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
+      const late = { householdId: "h1", vintageId: "v5", at: at(400) };
       const { deps, state } = fakes({
         firstsSince: async () => [...five, late],
         now: () => at(400),
@@ -178,7 +214,7 @@ describe("after a wine is added", () => {
 
     it("an arrival that cannot be found, or a window too full to read: nothing on a guess", async () => {
       for (const firstsSince of [
-        async () => [{ vintageId: "other", at: at(0) }],
+        async () => [{ householdId: "h1", vintageId: "other", at: at(0) }],
         async () => null,
       ]) {
         const { deps, state } = fakes({ firstsSince });
@@ -190,7 +226,7 @@ describe("after a wine is added", () => {
 
   describe("one absolute deadline for the route", () => {
     it("every wait plus a whole profile ends before the deadline, with time kept to settle", async () => {
-      const burst = Array.from({ length: 5 }, (_, i) => ({ vintageId: `v${i}`, at: at(0) }));
+      const burst = Array.from({ length: 5 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(0) }));
       for (let i = 0; i < 5; i++) {
         const { deps, state } = fakes({ firstsSince: async () => burst });
         expect(await profileAfterAdd(deps, added({ vintageId: `v${i}` }), T0)).toBe("asked");
@@ -204,8 +240,8 @@ describe("after a wine is added", () => {
     it("a request that already took long: a turn that would not fit is not started", async () => {
       const { deps, state } = fakes({
         firstsSince: async () => [
-          { vintageId: "v0", at: at(0) },
-          { vintageId: "v1", at: at(0) },
+          { householdId: "h1", vintageId: "v0", at: at(0) },
+          { householdId: "h1", vintageId: "v1", at: at(0) },
         ],
       });
       // the request came in 150 s ago: 35 s wait + a whole profile no longer fits before the deadline

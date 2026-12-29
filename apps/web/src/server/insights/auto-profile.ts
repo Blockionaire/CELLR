@@ -1,6 +1,6 @@
 import "server-only";
 import { DomainError, type AddBottles, type AddBottlesResult } from "@cellr/domain";
-import type { FirstArrival } from "@/server/cellar/arrivals";
+import { arrivalKey, type FirstArrival } from "@/server/cellar/arrivals";
 import { logInfo } from "@/server/log";
 
 /**
@@ -20,8 +20,8 @@ import { logInfo } from "@/server/log";
  * for the person's share and the platform (never fail-open). Whatever stops it stops quietly: no profile, the
  * existing button, a log line with a code only.
  *
- * Calm and bounded per person: of the wines this person brought in for the first time in the last `windowMs`, only
- * the first `max` get one, and they start `slotMs` apart in the order they came in. A wine whose arrival cannot be
+ * Calm and bounded per person: of the wines this person brought in for the first time in the last `windowMs`, in any
+ * of their households (five in one, a switch, five in another is still five), only the first `max` get one, and they start `slotMs` apart in the order they came in. A wine whose arrival cannot be
  * found, or whose turn does not fit before the route's deadline, gets none.
  */
 export const AUTO_PROFILE = {
@@ -67,8 +67,11 @@ export interface AutoProfileDeps {
   isActive: (householdId: string) => Promise<boolean>;
   /** Every bottle of the vintage the household ever had, in any state. */
   bottlesOf: (householdId: string, vintageId: string) => Promise<number>;
-  /** The wines this person brought in for the first time since then, oldest first; null when it cannot be told. */
-  firstsSince: (householdId: string, since: Date) => Promise<FirstArrival[] | null>;
+  /**
+   * The wines this person brought in for the first time since then, in every household of theirs, oldest first;
+   * null when it cannot be told.
+   */
+  firstsSince: (since: Date) => Promise<FirstArrival[] | null>;
   /** What already exists, for free (never a model call), for that household: true when the wine has a profile now. */
   reuse: (vintageId: string, householdId: string) => Promise<boolean>;
   /** The paid path, automatic mode, bound to the household, with no paid call running past `deadline`. */
@@ -78,22 +81,24 @@ export interface AutoProfileDeps {
 }
 
 /**
- * When each of these wines may start its profile: in the order they came in, never before it came in, and at least
- * `slotMs` after the one before. The same rows give the same times, whoever computes them.
+ * When each of these wines may start its profile, by `arrivalKey` (household and wine): in the order they came in,
+ * never before it came in, and at least `slotMs` after the one before, across all the person's households. The
+ * same rows give the same times, whoever computes them.
  */
 export function startTimes(
   arrivals: readonly FirstArrival[],
   slotMs: number = AUTO_PROFILE.slotMs,
 ): Map<string, number> {
+  const key = (a: FirstArrival) => arrivalKey(a.householdId, a.vintageId);
   const ordered = [...arrivals].sort(
-    (a, b) => a.at.getTime() - b.at.getTime() || a.vintageId.localeCompare(b.vintageId),
+    (a, b) => a.at.getTime() - b.at.getTime() || key(a).localeCompare(key(b)),
   );
   const starts = new Map<string, number>();
   let next = Number.NEGATIVE_INFINITY;
-  for (const { vintageId, at } of ordered) {
-    if (starts.has(vintageId)) continue;
-    const start = Math.max(at.getTime(), next);
-    starts.set(vintageId, start);
+  for (const arrival of ordered) {
+    if (starts.has(key(arrival))) continue;
+    const start = Math.max(arrival.at.getTime(), next);
+    starts.set(key(arrival), start);
     next = start + slotMs;
   }
   return starts;
@@ -126,13 +131,15 @@ export async function profileAfterAdd(
     if (await deps.reuse(added.vintageId, householdId)) return "reused";
 
     const from = now().getTime();
-    const arrivals = await deps.firstsSince(householdId, new Date(from - AUTO_PROFILE.windowMs));
+    // The person's arrivals in all their households: one ceiling and one set of start times per person.
+    const arrivals = await deps.firstsSince(new Date(from - AUTO_PROFILE.windowMs));
     if (arrivals === null) return "unknown";
     const starts = startTimes(arrivals);
-    const place = [...starts.keys()].indexOf(added.vintageId);
+    const mine = arrivalKey(householdId, added.vintageId);
+    const place = [...starts.keys()].indexOf(mine);
     if (place < 0) return "unknown";
     if (place >= AUTO_PROFILE.max) return "too-many";
-    const wait = Math.max(0, starts.get(added.vintageId)! - from);
+    const wait = Math.max(0, starts.get(mine)! - from);
     if (from + wait + AUTO_PROFILE.profileMs > deadline) return "too-many";
     if (wait > 0) await sleep(wait);
     if (!(await deps.isActive(householdId))) return "moved";
