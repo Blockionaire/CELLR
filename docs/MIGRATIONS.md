@@ -2586,7 +2586,9 @@ server must be sure that an outside record really names this wine; the database 
 and the release, that the place is the whole one ("Rioja" for a "Rioja Alavesa" passes), and that the profile passed
 `checkSharedProfile`. The database refuses more than it has to in two cases, and such a wine stays private: a name or
 producer that it normalises differently from the domain (a few letters outside Latin), and a place that the domain keeps
-under another spelling than the household has ("Californië", "Lower Austria", "IGP Oc").
+under another spelling than the household has ("Californië", "Westkaap", "Lower Austria", "IGP Oc"). A wine without a country
+is a third. None of these is an error: the lookup answers `none` and the claim `private`, without a claim. The same answers
+come for a bottle that really is another wine; the database cannot tell the two apart.
 
 **Conditions for the first server that calls it.**
 
@@ -2595,8 +2597,15 @@ under another spelling than the household has ("Californië", "Lower Austria", "
 - The identity it sends holds the domain's own match strings (`CheckedWineIdentity.match`), never the shown ones or a
   normalisation of its own. `apps/web/src/server/insights/checked-identity-sql.test.ts` and the database's test share one
   list of wines that says which.
-- A wine that `publish_…` refused is not asked for again by itself: the claim is free at once.
+- On `private` it may have a profile researched for this household only, and it never publishes that one.
+- A wine that `publish_…` refused is not asked for again by itself: the claim is free at once. An error is something else (a
+  deadlock, a timeout): nothing changed and the claim stands, so it may publish once more with the same token.
+- Its research has a time limit well under the 300 seconds of a claim, with room left for the check and the publication. After
+  that the claim is somebody else's, and the wine is paid for twice.
 - And those of `RECOGNITION-ROADMAP.md` (B), such as a measured label reader or a second scan.
+
+**Known limit.** A household with a bottle and a magnum of one vintage gets no shared profile for it: a profile belongs to one
+size, and the household has one place for both. Its own profile counts.
 
 **Version order.** `db push` refuses a version older than the newest applied one, and 0094 to 0097 are numbers of open work.
 So 0098 goes after them. A number that is given up is taken out of the check below in the same pull request.

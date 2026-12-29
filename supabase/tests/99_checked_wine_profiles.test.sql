@@ -9,6 +9,9 @@ begin
 exception when insufficient_privilege then return true;
 end $$;
 create function test.cp_count() returns bigint language sql security definer as $$ select count(*) from private.checked_wine_profiles $$;
+create function test.cp_claimed(idn jsonb) returns boolean language sql security definer as $$
+  select exists (select 1 from private.checked_profile_claims where identity_key = (private.read_checked_identity(idn)).identity_key)
+$$;
 create function test.cp_claims() returns bigint language sql security definer as $$ select count(*) from private.checked_profile_claims $$;
 create function test.cp_all() returns text language sql security definer as $$
   select coalesce(string_agg(to_jsonb(c)::text, ' '), '') from private.checked_wine_profiles c
@@ -23,6 +26,18 @@ $$;
 create function test.cp_allow(p uuid) returns void language sql security definer as $$
   delete from private.checked_wine_profiles where id = p and withdrawn_at is not null
 $$;
+create function test.cp_forget() returns void language sql security definer as $$ delete from private.checked_wine_profiles $$;
+-- a trigger that fails as it is told to, and the code a statement fails with (also a cancelled one, which "others" is not)
+create function test.cp_fails() returns trigger language plpgsql as $$
+begin
+  raise exception using errcode = current_setting('test.cp_code'), message = current_setting('test.cp_words');
+end $$;
+create function test.cp_sqlstate(q text) returns text language plpgsql as $$
+begin
+  execute q;
+  return '';
+exception when query_canceled or others then return sqlstate;
+end $$;
 create function test.cp_ids() returns setof uuid language sql security definer as $$ select id from private.checked_wine_profiles $$;
 -- the runbook's step after a restore, word for word
 create function test.cp_replay(noted jsonb) returns void language sql security definer as $$
@@ -189,13 +204,15 @@ begin
     test.error_of(format(q, test.uid(2), a.h, a.b, '{}', 'share-1')) = '42501:not_a_member'
     and test.error_of(format(q, null, a.h, a.b, '{}', 'share-1')) = '42501:not_a_member');
   perform test.rec('checked profiles: another household''s bottle is not found',
-    test.error_of(format(q, test.uid(2), b.h, a.b, '{}', 'share-1')) = 'P0001:not_this_wine');
+    test.val(format(q, test.uid(2), b.h, a.b, '{}', 'share-1')) = '{"state": "private"}'
+    and public.use_checked_wine_profile(test.uid(2), b.h, a.b, test.cp_identity(), 'en', 1) = '{"state": "none"}');
   for bad in select * from (values ('year', '{"vintage": 2018}'), ('non-vintage', '{"vintage": "nv"}'), ('size', '{"volumeMl": 1500}'),
     ('type', '{"type": "white", "colour": "white"}'), ('country', '{"country": "PT"}'), ('producer', '{"producer": "bodegas montesol"}'),
     ('name', '{"name": "reserva"}'), ('place', '{"place": "rioja alavesa"}')) as x(what, over)
   loop
     perform test.rec('checked profiles: a bottle of another ' || bad.what || ' is not this wine',
-      test.error_of(format(q, test.uid(1), a.h, a.b, bad.over, 'share-1')) = 'P0001:not_this_wine');
+      test.val(format(q, test.uid(1), a.h, a.b, bad.over, 'share-1')) = '{"state": "private"}'
+      and public.use_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(bad.over::jsonb), 'en', 1) = '{"state": "none"}');
   end loop;
   for bad in select * from (values ('no place', '{"place": null}'), ('a key too many', '{"household": "x"}'), ('a year that was not read', '{"vintage": null}'),
     ('capitals', '{"name": "Gran Reserva"}'), ('a type nobody knows', '{"type": "beer"}'), ('a red wine that is white', '{"colour": "white"}'),
@@ -208,7 +225,8 @@ begin
   update public.wines set country_code = null where id = a.w;
   perform test.as_service();
   perform test.rec('checked profiles: a wine without a country is not any country''s',
-    test.error_of(format(q, test.uid(1), a.h, a.b, '{}', 'share-1')) = 'P0001:not_this_wine');
+    test.val(format(q, test.uid(1), a.h, a.b, '{}', 'share-1')) = '{"state": "private"}'
+    and public.use_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1) = '{"state": "none"}');
   perform test.su();
   update public.wines set country_code = 'ES' where id = a.w;
   perform test.as_service();
@@ -286,6 +304,11 @@ begin
     ('a boiling wine', test.cp_profile('en', '{"serving": {"minC": 16, "maxC": 60}}')),
     ('a temperature in words', test.cp_profile('en', '{"serving": {"minC": "cool", "maxC": 18}}')),
     ('a week in the decanter', test.cp_profile('en', '{"decantMinutes": 10080}')),
+    ('half a minute in the decanter', test.cp_profile('en', '{"decantMinutes": 30.5}')),
+    ('a producer that is a list', jsonb_set(test.cp_profile(), '{wine,producer}', '["Bodegas Peñasol"]')),
+    ('a name that is a list', jsonb_set(test.cp_profile(), '{wine,name}', '["Gran Reserva"]')),
+    ('no name', jsonb_set(test.cp_profile(), '{wine,name}', 'null')),
+    ('a release that is an empty list', jsonb_set(test.cp_profile(), '{wine,release}', '[]')),
     ('a region that goes on', jsonb_set(test.cp_profile(), '{wine,region}', to_jsonb(repeat('a', 121)))),
     ('an appellation that is an object', jsonb_set(test.cp_profile(), '{wine,appellation}', '{"at": "x"}')),
     ('a reason about something else', jsonb_set(test.cp_profile(), '{basis,household}', '{"status": "confirmed", "reason": "read_from_label"}'))) as x(what, p)
@@ -309,6 +332,43 @@ begin
     test.val(format(q, test.uid(2), b.h, b.b, gen_random_uuid(), '{}')) = '{"state": "refused", "reason": "invalid_profile"}'
     and test.cp_claims() = 2 and public.release_checked_wine_profile(test.cp_identity(), 'en', t));
   perform test.cp_expire();
+  -- a bottle that changed after the claim was given
+  t := (public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1') ->> 'token')::uuid;
+  perform test.su();
+  update public.bottles set format_ml = 1500 where id = a.b;
+  perform test.as_service();
+  perform test.rec('checked profiles: a bottle that is no longer this wine is refused, and the claim given back',
+    test.val(format(q, test.uid(1), a.h, a.b, t, test.cp_profile())) = '{"state": "refused", "reason": "not_this_wine"}'
+    and not public.release_checked_wine_profile(test.cp_identity(), 'en', t));
+  perform test.su();
+  update public.bottles set format_ml = 750 where id = a.b;
+
+  -- a failure that may pass is no refusal: the server sees it, and tries again with the same claim
+  create trigger cp_fails before update on public.vintage_insights for each row execute function test.cp_fails();
+  perform test.as_service();
+  t := (public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1') ->> 'token')::uuid;
+  for bad in select * from (values ('a deadlock', '40P01', 'x'), ('a serialization failure', '40001', 'x'), ('a lock timeout', '55P03', 'x'),
+    ('a cancelled query or statement timeout', '57014', 'x'), ('a right that is missing', '42501', 'permission denied for table x'),
+    ('an error nobody foresaw', 'P0001', 'x')) as x(what, code, words)
+  loop
+    perform set_config('test.cp_code', bad.code, true), set_config('test.cp_words', bad.words, true);
+    perform test.rec('checked profiles: ' || bad.what || ' while publishing is raised, and changes nothing',
+      test.cp_sqlstate(format(q, test.uid(1), a.h, a.b, t, test.cp_profile())) = bad.code
+      and test.cp_count() = 0 and test.cp_reading(a.i) is not null);
+  end loop;
+  perform test.rec('checked profiles: the claim is still there, and still its own',
+    public.claim_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'en', 1, 'share-1') = '{"state": "busy"}');
+  perform test.su();
+  drop trigger cp_fails on public.vintage_insights;
+  perform test.as_service();
+  perform test.rec('checked profiles: so that the next try succeeds',
+    test.val(format(q, test.uid(1), a.h, a.b, t, test.cp_profile())) = '{"state": "published"}');
+  -- as it was, for what follows
+  perform test.su();
+  perform test.cp_forget();
+  update public.bottle_images set label_reading = '{"facts": {}, "text": "Peñasol"}' where id = a.i;
+  update public.vintage_insights set checked_wine = null where household_id = a.h;
+  perform test.as_service();
 
   -- ---- a publication ----------------------------------------------------------------------------------------------------
   perform test.rec('checked profiles: one clearly read bottle is enough', test.cp_publish(3, c.h, c.b) = 'published');
@@ -531,6 +591,61 @@ begin
     perform test.rec('checked profiles: the domain''s own identity and wine are accepted: ' || (x #>> '{facts,name}'),
       test.cp_publish(n, a.h, a.b, 'en', x -> 'identity', prof) = 'published'
       and test.cp_read(n, a.h, a.v, 'en', 1) -> 'profile' -> 'wine' = x -> 'wine');
+  end loop;
+end $$;
+
+-- A value of a wrong kind, anywhere in a profile, is a refusal of ours and never an error of the database: that one would be
+-- raised, and the server would try again in vain.
+do $$
+declare
+  found text;
+begin
+  perform test.su();
+  with fields as (
+    select array[k] as path from jsonb_object_keys(test.cp_profile()) k
+    union all
+    select array[o, k] from unnest(array['wine', 'structure', 'serving', 'drinkWindow', 'basis']) o, jsonb_object_keys(test.cp_profile() -> o) k
+    union all
+    select array[l, '0'] from unnest(array['grapes', 'flavors', 'pairings', 'pairingKinds', 'sources']) l
+    union all
+    select array['flavors', '0', 'notes'] union all select array['sources', '0', 'url'] union all select array[]::text[]
+  ), tried as (
+    select f.path, v.value, test.error_of(format(
+             'select private.assert_checked_profile(%L, ''en'', private.read_checked_identity(test.cp_identity()))',
+             case when f.path = '{}' then v.value else jsonb_set(test.cp_profile(), f.path, v.value) end)) as said
+      from fields f, jsonb_array_elements('[null, true, 1.5, -1, 1e30, "", "x", [], [null], [[]], {}, {"x": {}}]') v(value)
+  )
+  select string_agg(path::text || ' = ' || value || ': ' || said, ', ') into found
+    from tried where coalesce(said, '') not in ('', '22023:invalid_profile', '22023:profile_of_another_wine');
+  perform test.rec('checked profiles: a wrong kind of value is always a refusal, never an error of the database' || coalesce(' ' || found, ''),
+    found is null);
+end $$;
+
+-- Ordinary wines that the household spells in a way the database cannot compare: no error, no claim, and no sharing.
+do $$
+declare
+  x record; a record; idn jsonb;
+begin
+  for x in select * from (values
+    (1, 'Californië', '{"producer": "Hillside", "name": "Zinfandel", "countryCode": "US", "appellation": "Californië"}'::jsonb,
+        '{"producer": "hillside", "name": "zinfandel", "country": "US", "place": "california"}'::jsonb),
+    (2, 'Westkaap', '{"producer": "Hillside", "name": "Shiraz", "countryCode": "ZA", "appellation": "Westkaap"}',
+        '{"producer": "hillside", "name": "shiraz", "country": "ZA", "place": "western cape"}'),
+    (3, 'Lower Austria', '{"producer": "Hillside", "name": "Zweigelt", "countryCode": "AT", "appellation": "Lower Austria"}',
+        '{"producer": "hillside", "name": "zweigelt", "country": "AT", "place": "niederosterreich"}'),
+    (4, 'IGP Oc', '{"producer": "Hillside", "name": "Merlot", "countryCode": "FR", "appellation": "IGP Oc"}',
+        '{"producer": "hillside", "name": "merlot", "country": "FR", "place": "pays d oc"}'),
+    (10, 'a Cyrillic й', '{"producer": "Чайка", "name": "Мельник", "countryCode": "BG", "appellation": "Struma Valley"}',
+        '{"producer": "чаика", "name": "мельник", "country": "BG", "place": "struma valley"}')) as v(n, what, facts, idn)
+  loop
+    perform test.su();
+    a := test.cp_home(x.n, x.facts);
+    idn := test.cp_identity(x.idn);
+    perform test.as_service();
+    perform test.rec('checked profiles: ' || x.what || ' is no error: nothing is found, and a profile is for this household only',
+      public.use_checked_wine_profile(test.uid(x.n), a.h, a.b, idn, 'en', 1) = '{"state": "none"}'
+      and public.claim_checked_wine_profile(test.uid(x.n), a.h, a.b, idn, 'en', 1, 'share-1') = '{"state": "private"}'
+      and not test.cp_claimed(idn));
   end loop;
 end $$;
 

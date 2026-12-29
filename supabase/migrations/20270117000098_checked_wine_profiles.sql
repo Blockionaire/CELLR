@@ -192,6 +192,7 @@ $$;
 -- the database knows of it: a wine without a country is none, and each word of the place stands in its region or appellation
 -- (which of them, and what is a legal word, only the domain knows). p_share: they also want to share it, which takes a bottle
 -- they added and a photo they took themselves, and their permission in the wording the server names.
+-- No vintage_id: the bottle is not this wine, or not in words the database can compare ("Californië" for "California").
 create function private.assert_checked_bottle(
   p_actor uuid, p_household_id uuid, p_bottle_id uuid, r private.checked_wine_profiles, p_share boolean, p_text_version text,
   out image_id uuid, out vintage_id uuid
@@ -217,8 +218,7 @@ begin
      and private.checked_place_in(r.place, w.region, w.appellation)
      and private.normalize_text(pr.name) = private.normalize_text(r.producer)
      and private.checked_words(w.name, r.vintage) = private.checked_words(r.name, r.vintage);
-  if not found then raise exception 'not_this_wine' using errcode = 'P0001'; end if;
-  if not p_share then return; end if;
+  if not found or not p_share then return; end if;
   if not own then raise exception 'not_own_scan' using errcode = '42501'; end if;
   if not exists (select 1 from public.ai_consents c
                   where c.user_id = p_actor and c.purpose = 'wine' and c.withdrawn_at is null
@@ -273,12 +273,15 @@ begin
         and case jsonb_typeof(p -> 'abvPercent') when 'null' then true
                  when 'number' then (p ->> 'abvPercent')::numeric between 0.5 and 25 else false end
         and case jsonb_typeof(p -> 'decantMinutes') when 'null' then true
-                 when 'number' then (p ->> 'decantMinutes')::numeric between 0 and 240 else false end
+                 when 'number' then (p ->> 'decantMinutes')::numeric between 0 and 240
+                                    and (p ->> 'decantMinutes')::numeric % 1 = 0 else false end
         and case when p -> 'serving' = 'null' then true
                  when jsonb_typeof(p #> '{serving,minC}') = 'number' and jsonb_typeof(p #> '{serving,maxC}') = 'number'
                  then 4 <= (p #>> '{serving,minC}')::numeric and (p #>> '{serving,maxC}')::numeric <= 20
                       and (p #>> '{serving,minC}')::numeric <= (p #>> '{serving,maxC}')::numeric
                  else false end
+        and jsonb_typeof(p #> '{wine,producer}') = 'string' and jsonb_typeof(p #> '{wine,name}') = 'string'
+        and jsonb_typeof(p #> '{wine,release}') in ('string', 'null')
         and jsonb_typeof(p #> '{wine,region}') in ('string', 'null')
         and coalesce(char_length(p #>> '{wine,region}'), 1) between 1 and 120
         and jsonb_typeof(p #> '{wine,appellation}') in ('string', 'null')
@@ -408,7 +411,8 @@ begin
 end $$;
 
 -- The exact lookup, for a bottle this household has: when there is a profile, the household uses it from now on. The answer
--- is that of household_checked_wine_profile, or {"state": "withdrawn"}: then none is to be made either.
+-- is that of household_checked_wine_profile, also "none" when the bottle does not agree with this identity, or
+-- {"state": "withdrawn"}: then none is to be made either.
 create function public.use_checked_wine_profile(p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb,
                                                 p_language text, p_rules int)
   returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -419,6 +423,7 @@ declare
 begin
   perform private.assert_checked_language(p_language);
   select a.vintage_id into vid from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, false, null) a;
+  if vid is null then return '{"state": "none"}'::jsonb; end if;
   if private.checked_withdrawn(r) then return '{"state": "withdrawn"}'::jsonb; end if;
   select c.id into pid from private.checked_wine_profiles c
    where c.identity_key = r.identity_key and private.checked_profile_in(c, p_language, p_rules) is not null;
@@ -434,6 +439,7 @@ end $$;
 -- Before paying for a profile that is to be shared. Of any number of requests at once exactly one gets a token.
 -- {"state": "granted", "token": …, "seconds": 300} pay, and publish or release with this token
 -- {"state": "busy"} someone is making it now · {"state": "ready"} it is there: use it · {"state": "withdrawn"} never share it
+-- {"state": "private"} the bottle does not agree with this identity: a profile may be made for this household only
 create function public.claim_checked_wine_profile(p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb,
                                                   p_language text, p_rules int, p_text_version text)
   returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -444,7 +450,10 @@ declare
 begin
   perform private.assert_checked_language(p_language);
   perform private.refuse_while_deleting(p_actor);
-  perform private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version);
+  if (select a.vintage_id
+        from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) a) is null then
+    return '{"state": "private"}'::jsonb;
+  end if;
   if private.checked_withdrawn(r) then return '{"state": "withdrawn"}'::jsonb; end if;
   insert into private.checked_profile_claims as c (identity_key, language, expires_at, token)
   values (r.identity_key, p_language, clock_timestamp() + make_interval(secs => c_seconds), gen_random_uuid())
@@ -485,6 +494,7 @@ end $$;
 -- "waiting": not known from outside this household yet, so nothing of it is stored but the household's own fingerprint
 -- "withdrawn": it may not be shared. These four empty the reading of the label.
 -- "refused", with a reason: something here does not hold. Only the claim is given back, nothing else changed.
+-- Any other failure (a deadlock, a timeout) is raised: nothing changed, the claim neither, and the server may try again.
 -- "claim_lost": it took too long, or this was never the holder: nothing changed.
 -- p_known_outside: the server found this same wine in an outside record it may use.
 create function public.publish_checked_wine_profile(
@@ -505,6 +515,7 @@ begin
     perform 1 from public.households h where h.id = p_household_id for key share;
     select a.image_id, a.vintage_id into image, vid
       from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) a;
+    if vid is null then raise exception 'not_this_wine' using errcode = 'P0001'; end if;
     perform private.assert_checked_profile(p_profile, p_language, r);
     -- one at a time per wine: two households at once, one in each language, see each other
     perform pg_advisory_xact_lock(hashtextextended('cellr.checked_profile:' || private.checked_waiting_key(r), 0));
@@ -557,13 +568,16 @@ begin
       if not found then raise exception 'no_own_profile' using errcode = 'P0001'; end if;
     end if;
     return jsonb_build_object('state', answer);
-  exception when others then
+  exception when sqlstate '22023' or sqlstate '42501' or sqlstate 'P0001' then
+    -- only what this function and its checks refuse themselves
+    if sqlerrm <> all (array['account_deleting', 'not_a_member', 'not_this_wine', 'not_own_scan', 'no_permission', 'invalid_profile',
+                             'profile_of_another_wine', 'no_reading', 'no_own_profile']) then
+      raise;
+    end if;
     -- all of the above is undone; the next one does not wait five minutes for a claim that leads nowhere
     delete from private.checked_profile_claims c
      where c.identity_key = r.identity_key and c.language = p_language and c.token = p_token;
-    return jsonb_build_object('state', 'refused',
-      -- our own words, or a code: a message of the database may repeat what was in the row
-      'reason', case when sqlstate in ('22023', '42501', 'P0001') then sqlerrm else sqlstate end);
+    return jsonb_build_object('state', 'refused', 'reason', sqlerrm);
   end;
 end $$;
 
