@@ -214,6 +214,10 @@ export function servicesFor(ctx: RequestContext) {
     vintage: (vintageId) => cellar.vintage(vintageId),
     fillWine: (wineId, patch) => cellar.updateWine(wineId, patch),
     locale: async () => (await households.me()).locale,
+    alone: async () => {
+      const me = await households.me();
+      return me.households.find((h) => h.id === me.activeHouseholdId)?.memberCount === 1;
+    },
     llm,
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),

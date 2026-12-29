@@ -284,6 +284,19 @@ describe("asking the AI about a wine", () => {
     },
   );
 
+  it("a profile in another language is asked for in the person's; every other ask names no language", async () => {
+    const s = await stack("profile");
+    await s.ask.ask();
+    expect(s.posts().at(-1)!.body).toEqual({});
+
+    s.queryClient.setQueryData<VintageInsightView>(s.key, (view) => ({
+      ...view!,
+      insight: { ...PROFILE.insight!, language: "nl", rewriteIn: "en" },
+    }));
+    await s.ask.ask();
+    expect(s.posts().at(-1)!.body).toEqual({ rewriteIn: "en" });
+  });
+
   it("without consent nothing is sent, and the page asks the person; after they allowed it, it goes", async () => {
     const s = await stack("profile", { consent: "none" });
     expect(await s.ask.ask()).toEqual({ step: "consent" });

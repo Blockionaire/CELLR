@@ -932,7 +932,18 @@ export const midCents = (v: Pick<Valuation, "lowCents" | "highCents">) =>
 export interface VintageInsightView {
   /** False until the database step for this has been taken. */
   ready: boolean;
-  insight: { output: InsightOutput; model: string; generatedAt: string } | null;
+  insight: {
+    output: InsightOutput;
+    model: string;
+    generatedAt: string;
+    /** The language its text is in, when that is clear (./profile-language). Absent from an older server. */
+    language?: Locale | null;
+    /**
+     * It is in another language than the person's, and can be written again in this one: only when they ask, as any
+     * profile (`WriteProfileSchema`). Null or absent: it cannot, or need not be.
+     */
+    rewriteIn?: Locale | null;
+  } | null;
   /** The household's own value per bottle, which counts for more than any estimate. */
   myValueCents: number | null;
   currency: string;
@@ -956,6 +967,24 @@ export interface VintageInsightView {
  */
 export const LookUpValueSchema = z.object({ automatic: z.boolean().default(false) });
 export type LookUpValue = z.input<typeof LookUpValueSchema>;
+
+/**
+ * Asking for a profile. `rewriteIn`: the person tapped "write it in this language" at a profile that is in another one.
+ * Without it (every other ask, and every older client) a profile that is there is never replaced for its language.
+ */
+export const WriteProfileSchema = z.object({ rewriteIn: z.enum(LOCALES).optional() });
+export type WriteProfile = z.infer<typeof WriteProfileSchema>;
+
+/**
+ * The language to name at a profile ("Written in Dutch"), when it is another one than the person reads in; else null.
+ */
+export const foreignProfile = (
+  view: Pick<VintageInsightView, "insight">,
+  locale: string,
+): Locale | null => {
+  const written = view.insight?.language ?? null;
+  return written !== null && written !== pickLocale([locale]) ? written : null;
+};
 
 export const SaveMyValueSchema = z.object({
   myValueCents: z.number().int().min(0).max(MAX_PRICE_CENTS).nullable(),

@@ -1,7 +1,6 @@
 import "server-only";
 import { createTranslator } from "next-intl";
-import en from "../../../messages/en.json";
-import nl from "../../../messages/nl.json";
+import { messagesFor } from "@/i18n/server-messages";
 import { getPushEnv } from "@/server/env";
 import { logError } from "@/server/log";
 import type { FriendNotice } from "@/server/friends/service";
@@ -60,12 +59,7 @@ export async function sendFriendNotice(notice: FriendNotice): Promise<void> {
     if (phones.error || !phones.data.length) return;
     const sender = people.data?.find((p) => p.id === notice.from);
     const receiver = people.data?.find((p) => p.id === notice.to);
-    const locale = receiver?.locale === "nl" ? "nl" : "en";
-    const t = createTranslator({
-      locale,
-      messages: locale === "nl" ? nl : en,
-      namespace: "pushMessage",
-    });
+    const t = createTranslator({ ...messagesFor(receiver?.locale), namespace: "pushMessage" });
     const name = sender?.display_name || (sender?.handle ? `@${sender.handle}` : t("someone"));
     const message: PushMessage =
       notice.kind === "recommendation" && wine

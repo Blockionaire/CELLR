@@ -1,6 +1,11 @@
 import type { VintageInsightView } from "@cellr/domain";
 import { fetchInsight } from "../../api/cellar";
-import { ApiError, householdChanged, type ApiClient } from "../../api/client";
+import {
+  ApiError,
+  householdChanged,
+  type ApiClient,
+  type RequestOptions,
+} from "../../api/client";
 import { askProfile, askValue } from "../../api/insight";
 import { createWrite, mayHaveHappened, sessionGone } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";
@@ -138,7 +143,12 @@ export function createInsightAsk(options: {
       const timer = setTimeout(work, ms);
       return () => clearTimeout(timer);
     });
-  const send = kind === "profile" ? askProfile : askValue;
+  /** What the button on the page says: a profile in another language is asked for in the person's. */
+  const send = (options: RequestOptions) => {
+    if (kind === "value") return askValue(api, vintageId, options);
+    const rewriteIn = shown()?.insight?.rewriteIn;
+    return askProfile(api, vintageId, options, rewriteIn ? { rewriteIn } : {});
+  };
   let state: AskState = IDLE;
   /** The ask of before that may have worked, until an answer is there. */
   let unclear: Failed | null = null;
@@ -236,7 +246,7 @@ export function createInsightAsk(options: {
       if (mine() && state.step === "asking") set({ step: "waiting" });
     }, ASK_SLOW_MS);
     const outcome = await write.run(() =>
-      send(api, vintageId, {
+      send({
         generation,
         beforeSend: () => {
           if (!stillHere()) throw new SignedOutError();

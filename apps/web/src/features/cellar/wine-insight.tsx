@@ -7,6 +7,7 @@ import {
   currentValueCents,
   currentValueCurrency,
   ERROR_MESSAGES,
+  foreignProfile,
   formatRoughMoney,
   knownMessage,
   missingForPrice,
@@ -72,6 +73,7 @@ export function AboutSection({
 }) {
   const t = useTranslations("insights");
   const te = useTranslations();
+  const locale = useLocale();
   const day = useDay();
   const { data } = useInsight(vintageId);
   const generate = useGenerateInsight(vintageId);
@@ -83,7 +85,10 @@ export function AboutSection({
 
   const view: VintageInsightView | undefined = data;
   const out = view?.insight?.output ?? null;
-  const action = view ? profileAction(view) : null;
+  // in another language than the person's: said, and only that can then be asked for (the rest would stay in it)
+  const foreign = view ? foreignProfile(view, locale) : null;
+  const rewriteIn = foreign ? (view?.insight?.rewriteIn ?? null) : null;
+  const action = view && !foreign ? profileAction(view) : null;
   // the server writes it itself (CELLR_AUTO_PROFILE): said calmly, and read again until it lands or the wait is over
   const serverWriting = useServerWriting(vintageId, out !== null);
 
@@ -92,7 +97,7 @@ export function AboutSection({
   async function ask() {
     setFailure(null);
     try {
-      await generate.mutateAsync();
+      await generate.mutateAsync(rewriteIn ? { rewriteIn } : undefined);
       setNeedsConsent(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") setNeedsConsent(true);
@@ -108,7 +113,21 @@ export function AboutSection({
             <p className="text-body text-ink-2">{t("notReady")}</p>
           ) : out ? (
             <>
-              <Profile out={out} />
+              <div lang={foreign ?? undefined} className="flex flex-col gap-5">
+                <Profile out={out} />
+              </div>
+              {foreign && (
+                <div className="flex flex-col items-start gap-2 rounded-[16px] bg-raised p-3">
+                  <p className="text-small text-ink-2" data-testid="insight-foreign">
+                    {t("writtenIn", { language: t(`languages.${foreign}`) })}
+                  </p>
+                  {rewriteIn && (
+                    <Button size="sm" variant="secondary" loading={busy} onClick={ask}>
+                      {t("rewriteIn", { language: t(`languages.${rewriteIn}`) })}
+                    </Button>
+                  )}
+                </div>
+              )}
               {action && (
                 <div className="flex flex-col items-start gap-2 rounded-[16px] bg-raised p-3">
                   <p className="text-small text-ink-2">{t(`${action}Hint`)}</p>

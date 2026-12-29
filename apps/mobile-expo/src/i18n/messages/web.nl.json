@@ -1151,6 +1151,12 @@
     "aging": "Hoe hij zich kan ontwikkelen",
     "estimateNote": "Geschreven door een AI op basis van wat die van deze wijn weet: een schatting, geen feit. Zekerheid: {level}.",
     "writtenOn": "geschreven op {day}",
+    "writtenIn": "Geschreven in het {language}.",
+    "rewriteIn": "Schrijf het in het {language}",
+    "languages": {
+      "en": "Engels",
+      "nl": "Nederlands"
+    },
     "confidence": {
       "low": "laag",
       "medium": "gemiddeld",

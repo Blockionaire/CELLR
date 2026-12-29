@@ -1,7 +1,6 @@
 import "server-only";
 import { wineLabel, type PairingVerdict, type SommelierBottle } from "@cellr/domain";
-import en from "../../../../messages/en.json";
-import nl from "../../../../messages/nl.json";
+import { messagesFor } from "@/i18n/server-messages";
 
 /**
  * SOMMELIER V1+ PART `check` (P3): the words an answer carries when the check took the model's own away. One plain
@@ -18,7 +17,7 @@ export function cardOnlyWords(
   bottles: readonly SommelierBottle[],
   verdict: PairingVerdict | null,
 ): string {
-  const words = (locale === "nl" ? nl : en).sommelier.check;
+  const words = messagesFor(locale).messages.sommelier.check;
   const first = bottles[0];
   if (!first) return verdict === "none" ? words.noneFits : words.nothing;
   const kind = verdict === "match" || verdict === "partial" ? verdict : "other";
