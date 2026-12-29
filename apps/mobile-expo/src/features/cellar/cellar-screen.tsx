@@ -69,6 +69,7 @@ import { Arrive, Glide, Ground } from "./glide";
 import {
   COLUMN_GAP,
   gridLayout,
+  ONE_COLUMN_SCALE,
   noteAt,
   pageParts,
   renderCounts,
@@ -389,7 +390,9 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
       style={[styles.header, plus ? styles.besidePlus : null]}
     >
       <View style={styles.headerText}>
-        {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
+        {householdName ? (
+          <Eyebrow numberOfLines={fontScale >= ONE_COLUMN_SCALE ? 0 : 1}>{householdName}</Eyebrow>
+        ) : null}
         <Text variant="display">{t("title")}</Text>
       </View>
       <Pressable

@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { Glow } from "../../ui/glow";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { Text } from "../../ui/text";
@@ -57,6 +58,7 @@ export function Tonight({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const [turn, setTurn] = useState(0);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const current = turn % picks.length;
@@ -100,7 +102,12 @@ export function Tonight({
           ]}
         />
         {/* The place is as tall as the longest suggestion: the others are laid out too, unseen and unread. */}
-        <View style={[styles.words, { minHeight: wordsHeight(heights, ids, LEAST_WORDS) }]}>
+        <View
+          style={[
+            large ? styles.wordsUnder : styles.words,
+            { minHeight: wordsHeight(heights, ids, large ? 0 : LEAST_WORDS) },
+          ]}
+        >
           <Animated.View
             style={{
               opacity: words,
@@ -359,6 +366,7 @@ function PickWords({
   t: Translate;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { colors } = useTheme();
   const phase = phaseWord(t, pick.drink);
   return (
@@ -370,13 +378,13 @@ function PickWords({
       <Text style={[styles.heroEyebrow, { color: hero.gold }]} variant="caption" weight="medium">
         {t("home.heroEyebrow")}
       </Text>
-      <Text numberOfLines={1} style={styles.heroProducer} variant="caption">
+      <Text numberOfLines={large ? 0 : 1} style={styles.heroProducer} variant="caption">
         {pick.producer}
       </Text>
       {/* Live: "Something else" brings another bottle, and VoiceOver hears which. */}
       <Text
         accessibilityLiveRegion={spacer ? "none" : "polite"}
-        numberOfLines={3}
+        numberOfLines={large ? 0 : 3}
         style={[styles.heroName, { color: hero.ink }]}
         variant="display"
       >
@@ -410,6 +418,8 @@ const useStyles = makeStyles(() => ({
     gap: space.lg,
   },
   words: { marginRight: BOTTLE_BOX.width },
+  // large text: under the bottle's foot, over the whole width of the card
+  wordsUnder: { marginTop: LEAST_WORDS + space.lg + space.sm },
   unseen: { opacity: 0 },
   unseenWords: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0 },
   pick: { gap: space.xxs },

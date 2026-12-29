@@ -29,6 +29,7 @@ import {
   holdsBottles,
   MAX_POSITIONS,
   MAX_SHELVES,
+  withoutShelves,
   type PlaceEdit,
   type PlaceField,
   type PlaceForm,
@@ -125,7 +126,8 @@ function Form({
   const [unsure, setUnsure] = useState<ReadonlySet<PlaceField>>(new Set());
   // The place was fetched again and differs: what the person did not change shows it. Adjusted while rendering
   // (React's pattern for state that follows a change); the second time there is nothing left to follow.
-  const followed = followPlace(edit, unit, unsure);
+  const latest = followPlace(edit, unit, unsure);
+  const followed = zoned ? withoutShelves(latest, unsure) : latest;
   if (followed !== edit) setEdit(followed);
   const { form } = followed;
   const [problem, setProblem] = useState<string | null>(null);

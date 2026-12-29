@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useStarsNumber } from "../../i18n/stars";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { PRESSED_STILL } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { Eyebrow, Text } from "../../ui/text";
@@ -151,6 +152,7 @@ export const WineCard = memo(function WineCard({
   pictureHeight,
 }: WineProps & { width: number; pictureHeight: number }) {
   const styles = useStyles();
+  const large = useLargeText();
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
   const label = useWineLabel(item, from, lies, worth);
@@ -202,8 +204,8 @@ export const WineCard = memo(function WineCard({
           </View>
         </View>
         <View style={styles.words}>
-          <Eyebrow numberOfLines={2}>{item.producer}</Eyebrow>
-          <Text numberOfLines={3} serif variant="title">
+          <Eyebrow numberOfLines={large ? 0 : 2}>{item.producer}</Eyebrow>
+          <Text numberOfLines={large ? 0 : 3} serif variant="title">
             {item.wineName}
           </Text>
           <Text style={styles.year} tone="ink2" variant="small">
@@ -213,7 +215,7 @@ export const WineCard = memo(function WineCard({
             <PhaseLabel phase={item.drink.phase} />
           </View>
           <WorthLine worth={worth} />
-          <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
+          <Text numberOfLines={large ? 0 : 1} style={styles.year} tone="ink3" variant="caption">
             {lies}
           </Text>
         </View>
@@ -246,6 +248,7 @@ export const WineRow = memo(function WineRow({
   worth,
 }: WineProps) {
   const styles = useStyles();
+  const large = useLargeText();
   const lies = usePlaces(item);
   const from = placeLine(item.region, item.countryCode, locale);
   const label = useWineLabel(item, from, lies, worth);
@@ -263,6 +266,13 @@ export const WineRow = memo(function WineRow({
       wine={item}
     />
   );
+  const count = (
+    <View style={styles.badge}>
+      <Text variant="caption" weight="semibold">
+        ×{item.count}
+      </Text>
+    </View>
+  );
   return (
     <View style={styles.rowLine}>
       <Pressable
@@ -278,13 +288,13 @@ export const WineRow = memo(function WineRow({
           {picture}
         </View>
         <View style={styles.rowText}>
-          <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
-          <Text numberOfLines={2} serif variant="title">
+          <Eyebrow numberOfLines={large ? 0 : 1}>{item.producer}</Eyebrow>
+          <Text numberOfLines={large ? 0 : 2} serif variant="title">
             {item.wineName}
           </Text>
           {/* A long origin is cut short; the rating after it never is. */}
-          <View style={styles.originLine}>
-            <Text numberOfLines={1} style={styles.origin} tone="ink2" variant="small">
+          <View style={[styles.originLine, large ? styles.wraps : null]}>
+            <Text numberOfLines={large ? 0 : 1} style={styles.origin} tone="ink2" variant="small">
               {from ? `${year} · ${from}` : year}
             </Text>
             {item.rating ? (
@@ -294,20 +304,15 @@ export const WineRow = memo(function WineRow({
             ) : null}
           </View>
           <View style={styles.rowMeta}>
-            <Text numberOfLines={1} tone="ink3" variant="caption">
+            <Text numberOfLines={large ? 0 : 1} tone="ink3" variant="caption">
               {lies}
             </Text>
             <PhaseLabel phase={item.drink.phase} />
+            {large ? count : null}
           </View>
           <WorthLine worth={worth} />
         </View>
-        <View style={styles.rowEnd}>
-          <View style={styles.badge}>
-            <Text variant="caption" weight="semibold">
-              ×{item.count}
-            </Text>
-          </View>
-        </View>
+        {large ? null : <View style={styles.rowEnd}>{count}</View>}
       </Pressable>
       <FavoriteHeart
         busy={favoriteBusy}
@@ -383,6 +388,7 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   },
   rowPressed: { opacity: 0.7 },
   originLine: { flexDirection: "row", alignItems: "baseline", gap: space.sm },
+  wraps: { flexWrap: "wrap" },
   origin: { flexShrink: 1 },
   rowRating: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   thumb: {

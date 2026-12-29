@@ -436,5 +436,5 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   group: { gap: space.sm },
   worth: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.sm },
-  point: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
+  point: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: space.md },
 }));

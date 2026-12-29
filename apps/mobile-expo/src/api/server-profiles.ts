@@ -17,7 +17,8 @@ export function noteServerProfile<
 }
 
 /** When the server began writing this wine's profile itself, as far as this run knows; null when it did not. */
-export const serverProfileSince = (vintageId: string): number | null => since.get(vintageId) ?? null;
+export const serverProfileSince = (vintageId: string): number | null =>
+  since.get(vintageId) ?? null;
 
 /** The profile landed, or the wait is over: nothing is read again for it. */
 export const forgetServerProfile = (vintageId: string): void => void since.delete(vintageId);

@@ -304,7 +304,12 @@ describe("POST /bottles (addThenProfile)", () => {
     bottleIds: ["b1"],
     year: 2015,
   } as unknown as AddBottlesResult;
-  const started: AutoProfilePlan = { start: true, householdId: "h1", startAt: T0, deadline: DEADLINE };
+  const started: AutoProfilePlan = {
+    start: true,
+    householdId: "h1",
+    startAt: T0,
+    deadline: DEADLINE,
+  };
   /** The add's answer for a programmed world, and whether a run was handed to `after`. */
   const answerFor = async (over: Partial<AutoProfileDeps>, add = result) => {
     const { deps, state } = fakes(over);
@@ -356,7 +361,11 @@ describe("POST /bottles (addThenProfile)", () => {
   });
 
   it("not the wine's first bottles, a replay, or past the ceiling: the client does not pay unasked, and nothing is said to be written", async () => {
-    const burst = Array.from({ length: 6 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
+    const burst = Array.from({ length: 6 }, (_, i) => ({
+      householdId: "h1",
+      vintageId: `v${i}`,
+      at: at(i),
+    }));
     for (const [over, add] of [
       [{ bottlesOf: async () => 2 }, result],
       [{}, { ...result, replayed: true }],
@@ -377,7 +386,8 @@ describe("POST /bottles (addThenProfile)", () => {
       const pending = addThenProfile(
         {
           addBottles: async () => result,
-          planAutoProfile: () => new Promise((resolve) => setTimeout(() => resolve(started), 10_000)),
+          planAutoProfile: () =>
+            new Promise((resolve) => setTimeout(() => resolve(started), 10_000)),
           runAutoProfile: run,
         },
         input,

@@ -115,7 +115,8 @@ export async function profileInBackground(
       // looked up for a wine that has its profile; the wine page offers both). The cards say it is being written
       // and read it again for a while (useServerWriting), instead of offering the button at once.
       if (serverWrites) {
-        if (serverWrites === "writing") queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
+        if (serverWrites === "writing")
+          queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
         return;
       }
       view = await calls.post<VintageInsightView>(`/cellar/${vintageId}/insight`);

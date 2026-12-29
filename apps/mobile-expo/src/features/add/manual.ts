@@ -1,6 +1,6 @@
 import type { AddBottlesResult } from "@cellr/domain";
-import { addBottles, createWine } from "../../api/bottles";
-import { ApiError, type ApiClient } from "../../api/client";
+import { addBottles, createWine, placeRefused } from "../../api/bottles";
+import type { ApiClient } from "../../api/client";
 import type { WineChoice } from "../../scan/store";
 import { mayHaveHappened, sessionGone } from "../places/writes";
 import type { Details } from "./details";
@@ -76,9 +76,8 @@ class AddGoneError extends Error {
 /** Whether a failed save may have gone through: the next attempt must carry the same key. */
 export const saveMayHaveHappened = mayHaveHappened;
 
-/** Whether the spot asked for was taken meanwhile (409): certain, nothing added; pick another one. */
-export const spotTaken = (error: unknown): boolean =>
-  error instanceof ApiError && error.code === "CONFLICT";
+/** Whether the spot asked for was taken, or its place deleted, meanwhile: this try added nothing; pick another one. */
+export const spotTaken = placeRefused;
 
 export function createManualAdd(deps: {
   api: ApiClient;

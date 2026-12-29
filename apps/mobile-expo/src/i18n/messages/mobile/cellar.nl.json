@@ -164,6 +164,12 @@
     "back": "{count, plural, one {De fles ligt} other {# flessen liggen}} weer waar {count, plural, one {hij lag} other {ze lagen}}.",
     "backSome": "{back, plural, one {# van {count} ligt weer waar hij lag} other {# van {count} liggen weer waar ze lagen}}.",
     "since": "{count, plural, one {# fles is} other {# flessen zijn}} intussen opnieuw verplaatst of weg, dus daar is niets aan veranderd.",
-    "goBack": "{count, plural, one {# fles ligt} other {# flessen liggen}} nog niet terug."
+    "goBack": "{count, plural, one {# fles ligt} other {# flessen liggen}} nog niet terug.",
+    "leave": "Laat hem in je kelder",
+    "stays": "De fles staat nog in je kelder.",
+    "leftAfterAll": "De fles waarvan het antwoord wegviel, was toch al uit je kelder.",
+    "moveOpen": "We hoorden niets terug over {count, plural, one {één fles} other {# flessen}}: misschien {count, plural, one {ligt hij} other {liggen ze}} al op de nieuwe plek.",
+    "lookAgain": "Kijk opnieuw",
+    "notMoved": "{count, plural, one {De fles is} other {# flessen zijn}} niet verplaatst."
   }
 }

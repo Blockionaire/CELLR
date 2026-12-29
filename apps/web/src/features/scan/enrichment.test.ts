@@ -214,7 +214,9 @@ describe("the start policy", () => {
 
   it("a wine whose run was really started waits; once the wait is over, it can be asked for", async () => {
     const w = world();
-    await w.queue.sync(wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })));
+    await w.queue.sync(
+      wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })),
+    );
     expect(w.queue.getView()).toMatchObject({ missing: 0, serverWriting: 2 });
     await w.queue.start();
     expect(w.paid()).toEqual([]);
@@ -270,7 +272,9 @@ describe("the start policy", () => {
 
   it("a profile the server wrote is found by the free re-check, on the shared schedule, and it ends", async () => {
     const w = world({ free: { 1: [{ kind: "missing" }, { kind: "available" }] } });
-    await w.queue.sync(wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })));
+    await w.queue.sync(
+      wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })),
+    );
     // every few seconds in the first minute, calmer after it
     expect(w.queue.nextRecheckMs()).toBe(3_000);
     w.later(60_000);
