@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
+import { ADMIN_ID, ensureAdmin } from "./admin-session";
 import { apiClient, arrive, makeJpeg, sessionToken, signIn, sql, stamp } from "./helpers";
 
 /**
@@ -9,8 +10,6 @@ import { apiClient, arrive, makeJpeg, sessionToken, signIn, sql, stamp } from ".
  * bottle-added screen offers it only when nothing was sent for that wine.
  */
 test.skip(({ isMobile }) => !isMobile, "the phone");
-
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
 
 /** A catalogue wine with the given vintages. */
 async function catalogueWine(name: string, years: number[]) {
@@ -154,10 +153,7 @@ test("eligible → photos received, kept across reloads, vintages and devices; o
 
   // ---- rejected: new photos welcome, no second reward promised or paid -------------------------------------------
   const [first] = await submissions(userId);
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    "feedback-admin@cellr.invalid",
-  ]);
+  await ensureAdmin();
   await sql("select public.admin_review_bottle_photo($1, 'rejected', null, 'blurry', $2)", [
     first!.id,
     ADMIN_ID,

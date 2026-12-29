@@ -52,9 +52,8 @@ S=$(svc "select public.scan_session_start('$H', '$U', 'open', 0)->>'id'")
 note() { svc "select public.scan_session_note('$S', '$H', '$U', '$1')"; }
 record() { svc "select public.scan_session_record('$S', '$H', '$U', '$1', '$2')"; }
 # One request of the scanner: note, (the scan), settle.
-request() {   # $1 photo · $2 model|void
-  local n r
-  n=$(note "$1")
+settle() {   # $1 photo · $2 model|void · $3 answer from note
+  local n=$3 r
   if [ "$n" = "ok" ]; then
     r=$(record "$1" "$2")
     # A settle that did not take (false, or an error such as a broken check) fails the run.
@@ -62,6 +61,7 @@ request() {   # $1 photo · $2 model|void
   fi
   echo "$n"
 }
+request() { settle "$1" "$2" "$(note "$1")"; }
 # Every answer of a step is "ok" or "too_many", and at least `$2` of them are "ok".
 answers_ok() {   # $1 glob of answer files · $2 minimum ok
   local bad n
@@ -98,25 +98,38 @@ answers_ok "$OUT/2-*" 1
 ok "2. a photo read twice keeps 2 readings after 20 refusals at once ($answers); its 3rd real one is allowed, not a 4th"
 
 # ---- 3 ----------------------------------------------------------------------------------------------------------
-total=0
+concurrent_models=0
 for round in $(seq 1 10); do
   P3=$(su "select gen_random_uuid()")
   before=$(su "select model_calls from private.scan_sessions where id = '$S'")
-  for i in $(seq 1 20); do
-    if [ $((i % 2)) = 0 ]; then request "$P3" model >"$OUT/3-$i" & else request "$P3" void >"$OUT/3-$i" & fi
+  # Put one of each kind in flight first. Otherwise refusals can take all three slots and
+  # every model request can legitimately get too_many before the first refusal settles.
+  for kind in model void; do
+    [ "$(note "$P3")" = ok ] || fail "3: round $round: could not start $kind"
   done
+  for i in $(seq 1 9); do
+    request "$P3" model >"$OUT/3-model-$i" &
+    request "$P3" void >"$OUT/3-void-$i" &
+  done
+  settle "$P3" model ok >"$OUT/3-model-0" &
+  settle "$P3" void ok >"$OUT/3-void-0" &
   wait
-  answers_ok "$OUT/3-*" 1
+  answers_ok "$OUT/3-model-*" 1
+  answers_ok "$OUT/3-void-*" 1
+  accepted=$(cat "$OUT"/3-model-* | grep -cx ok)
+  # Exclude the model already in flight (3-model-0). A refusal can hold the last slot
+  # while every concurrent model gets too_many, even in all ten rounds.
+  concurrent_models=$((concurrent_models + accepted - 1))
+  [ "$(cat "$OUT"/3-* | wc -l)" -eq 20 ] || fail "3: round $round: missing answers"
   n=$(readings "$P3")
   made=$(( $(su "select model_calls from private.scan_sessions where id = '$S'") - before ))
   [ "$n" -le 3 ] || fail "3: round $round: $n readings counted"
+  [ "$made" = "$accepted" ] || fail "3: round $round: $accepted model requests succeeded but $made calls recorded"
   [ "$n" = "$made" ] || fail "3: round $round: $n readings counted but $made model calls made"
   [ "$(su "select pending from private.scan_sessions where id = '$S'")" = 0 ] || fail "3: round $round: readings left pending"
-  total=$((total + made))
   rm -f "$OUT"/3-*
 done
-[ "$total" -ge 10 ] || fail "3: only $total real readings over 10 rounds: the test proved nothing"
-ok "3. 10 rounds of 20 mixed readings at once: never more than 3 counted, each counted one a model call, nothing pending"
+ok "3. 10 rounds of 20 mixed readings at once: $concurrent_models of 90 concurrent model requests accepted, never more than 3 counted per round, each counted one a model call, nothing pending"
 
 # ---- 2b: a photo with a stored answer keeps it ----------------------------------------------------------------
 # A photo read once, its answer kept with the reading, then 20 refused readings at once: the answer and its photo stay.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Animated, Pressable, TextInput, View } from "react-native";
+import { Animated, Pressable, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { useTranslations } from "use-intl";
 import { GlassFill } from "../../ui/glass";
 import { Icon } from "../../ui/icon";
@@ -40,7 +40,6 @@ export function SearchBar({
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const { colors } = useTheme();
   const t = useTranslations("cellar");
   const tFilters = useTranslations("cellarFilters");
   const tCellar = useTranslations("mobile.cellar");
@@ -84,39 +83,76 @@ export function SearchBar({
           />
         </>
       )}
-      <View style={[styles.field, beside ? styles.beside : null]}>
-        <Icon color="ink3" name="magnifyingglass" size={16} />
-        <TextInput
-          accessibilityLabel={t("searchLabel")}
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-          enterKeyHint="search"
-          onChangeText={onQuery}
-          placeholder={t("searchPlaceholder")}
-          placeholderTextColor={colors.ink3}
-          returnKeyType="search"
-          style={styles.input}
-          value={query}
-        />
-        <Pressable
-          accessibilityLabel={
-            active > 0 ? tFilters("buttonActive", { count: active }) : tCellar("filters")
-          }
-          accessibilityRole="button"
-          onPress={onFilters}
-          style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
-        >
-          <Icon color={active > 0 ? "accentFg" : "ink"} name="slider.horizontal.3" size={20} />
-          {active > 0 ? (
-            <View style={styles.badge}>
-              <Text tone="onAccent" variant="micro" weight="semibold">
-                {active}
-              </Text>
-            </View>
-          ) : null}
-        </Pressable>
-      </View>
+      <SearchField
+        active={active}
+        filterLabel={active > 0 ? tFilters("buttonActive", { count: active }) : tCellar("filters")}
+        label={t("searchLabel")}
+        onFilters={onFilters}
+        onQuery={onQuery}
+        placeholder={t("searchPlaceholder")}
+        query={query}
+        style={beside ? styles.beside : null}
+      />
       {children}
+    </View>
+  );
+}
+
+/** The search field itself, with the filter button in it: the cellar's above, and the wishlist's. */
+export function SearchField({
+  query,
+  onQuery,
+  label,
+  placeholder,
+  active,
+  filterLabel,
+  onFilters,
+  style,
+}: {
+  query: string;
+  onQuery: (text: string) => void;
+  /** What is searched, for VoiceOver. */
+  label: string;
+  placeholder: string;
+  /** How many filters and orders are on. */
+  active: number;
+  /** The button's name for VoiceOver, with how many are on. */
+  filterLabel: string;
+  onFilters: () => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.field, style]}>
+      <Icon color="ink3" name="magnifyingglass" size={16} />
+      <TextInput
+        accessibilityLabel={label}
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+        enterKeyHint="search"
+        onChangeText={onQuery}
+        placeholder={placeholder}
+        placeholderTextColor={colors.ink3}
+        returnKeyType="search"
+        style={styles.input}
+        value={query}
+      />
+      <Pressable
+        accessibilityLabel={filterLabel}
+        accessibilityRole="button"
+        onPress={onFilters}
+        style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
+      >
+        <Icon color={active > 0 ? "accentFg" : "ink"} name="slider.horizontal.3" size={20} />
+        {active > 0 ? (
+          <View style={styles.badge}>
+            <Text tone="onAccent" variant="micro" weight="semibold">
+              {active}
+            </Text>
+          </View>
+        ) : null}
+      </Pressable>
     </View>
   );
 }

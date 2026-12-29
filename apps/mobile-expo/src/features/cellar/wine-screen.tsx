@@ -7,7 +7,6 @@ import {
   placeLine,
   type BottleActionResult,
   type BottleView,
-  type TastingView,
   type VintageDetail,
   type VintageInsightView,
   todayLocal,
@@ -83,6 +82,7 @@ import { TiltStage } from "./tilt-stage";
 import { useWineScroll } from "./use-wine-scroll";
 import { mayTurn } from "./turn-hint";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
+import { nameSize, useFaceStyles } from "./wine-face";
 import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
 import { worthSource } from "./value-trust";
 import { WineTitle } from "./wine-title";
@@ -93,6 +93,7 @@ import { SourcesSection } from "./sources-section";
 import { sameAgain, sameAgainSaid, type SameAgain } from "./same-again";
 import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
+import { TastingItem } from "./tasting-item";
 import { TastingSheet } from "./tasting-sheet";
 import { undoing, undoOf } from "./undo";
 import { VintageSheet } from "./vintage-sheet";
@@ -112,17 +113,6 @@ const MANAGE_AFTER_MS = 450;
 type GlanceTo = "bottles" | "where" | "drink" | "worth";
 /** The parts of the page that are gone to: from a tile, and from the value sheet's "change or look up". */
 type Part = "bottles" | "worth";
-
-/**
- * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
- * (apps/web/src/features/cellar/bottle-portrait.tsx): a short name has presence, a long one still reads in two or three
- * lines. Never cut off.
- */
-function nameSize(name: string): { fontSize: number; lineHeight: number } {
-  if (name.length <= 16) return { fontSize: 48, lineHeight: 49 };
-  if (name.length <= 30) return { fontSize: 40, lineHeight: 42 };
-  return { fontSize: 34, lineHeight: 36 };
-}
 
 /**
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
@@ -377,7 +367,7 @@ function Loaded({
   /** Before the back button goes back: the bottle flies home to its card, from where it was laid out. */
   flyBack: (still: boolean) => void;
 }) {
-  const styles = useStyles();
+  const styles = { ...useFaceStyles(), ...useStyles() };
   const large = useLargeText();
   // the page's wine-coloured light from the top, on dark (ui/page-light.tsx): the stage stands in it, as on the web
   const light = usePageLight();
@@ -1692,117 +1682,13 @@ function DrinkSection({
   );
 }
 
-/** One person's verdict: who, the stars, the words, the note. Someone else's can be reported. */
-function TastingItem({
-  context,
-  tasting,
-  onEdit,
-}: {
-  context: CellarContext;
-  tasting: TastingView;
-  onEdit?: (() => void) | undefined;
-}) {
-  const styles = useStyles();
-  const locale = useLocale();
-  const t = useTranslations("tasting");
-  const number = useStarsNumber();
-  const who = tasting.mine ? t("you") : (tasting.userName ?? t("someone"));
-  const words = tasting.descriptors.map((d) => t(`descriptors.${d}`));
-  return (
-    <View style={styles.tasting}>
-      <View
-        accessibilityLabel={[
-          who,
-          tasting.score === null ? null : t("rated", { stars: number.score(tasting.score) }),
-          formatDay(tasting.tastedAt, locale),
-          words.join(", "),
-          tasting.note,
-        ]
-          .filter(Boolean)
-          .join(". ")}
-        accessible
-        style={styles.group}
-      >
-        <View style={styles.between}>
-          <View style={styles.inline}>
-            <Text variant="small" weight="medium">
-              {who}
-            </Text>
-            {tasting.score !== null ? <Stars score={tasting.score} size={14} withNumber /> : null}
-          </View>
-          <Text tone="ink2" variant="caption">
-            {formatDay(tasting.tastedAt, locale)}
-          </Text>
-        </View>
-        {words.length > 0 ? (
-          <Text tone="ink2" variant="small">
-            {words.join(" · ")}
-          </Text>
-        ) : null}
-        {tasting.note ? <Text>{tasting.note}</Text> : null}
-      </View>
-      {onEdit ? (
-        <Button needsConnection kind="quiet" label={t("edit")} onPress={onEdit} />
-      ) : (
-        <ReportButton
-          api={context.runtime.api}
-          target={{
-            kind: "tasting",
-            id: tasting.id,
-            written: Boolean(tasting.note?.trim()),
-            authorId: tasting.mine ? context.userId : tasting.userId,
-            householdId: context.householdId,
-            refs: { vintage: tasting.vintageId, bottle: tasting.bottleId },
-          }}
-          userId={context.userId}
-        />
-      )}
-    </View>
-  );
-}
-
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   place: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
-  content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
-  // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
-  stage: {
-    height: STAGE_HEIGHT,
-    marginHorizontal: -spacing.gutter,
-    marginTop: -space.lg,
-    alignItems: "center",
-    justifyContent: "flex-end",
-    overflow: "hidden",
-  },
-  bigYear: {
-    position: "absolute",
-    top: 32,
-    left: 0,
-    right: 0,
-    textAlign: "center",
-    fontSize: 136,
-    lineHeight: 136,
-    color: colors.ink,
-    opacity: 0.06,
-  },
-  hero: { alignItems: "center", gap: space.sm },
-  producer: { letterSpacing: 1.9 },
-  vintage: { lineHeight: 34 },
-  center: { textAlign: "center" },
   middle: { alignItems: "center" },
   reportRow: { alignItems: "center" },
   caps: { textTransform: "uppercase", letterSpacing: 1.2 },
-  badges: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: space.md,
-    marginTop: space.xs,
-  },
-  inline: { flexDirection: "row", alignItems: "center", gap: space.xs + 2 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
   glance: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1864,10 +1750,4 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   // the serif's own italic: iOS does not slant a loaded font by fontStyle
   italic: { fontFamily: fonts.displayItalic },
-  tasting: {
-    gap: space.xs,
-    padding: space.lg,
-    borderRadius: radii.tile,
-    backgroundColor: colors.raised,
-  },
 }));

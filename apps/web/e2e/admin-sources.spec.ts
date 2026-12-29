@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions } from "@playwright/test";
+import { ADMIN_ID, ADMIN_EMAIL, ensureAdmin } from "./admin-session";
 import { APP_URL, arrive, audit, FEATURES_URL, signIn, sql, stamp } from "./helpers";
 
 /**
@@ -7,14 +8,8 @@ import { APP_URL, arrive, audit, FEATURES_URL, signIn, sql, stamp } from "./help
  */
 test.skip(({ isMobile }) => isMobile, "the admin dashboard is desktop-first: the desktop project");
 
-const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
-const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
-
 async function asAdmin(browser: Browser) {
-  await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
-    ADMIN_ID,
-    ADMIN_EMAIL,
-  ]);
+  await ensureAdmin();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const admin = await context.newPage();
   await signIn(admin, ADMIN_EMAIL);

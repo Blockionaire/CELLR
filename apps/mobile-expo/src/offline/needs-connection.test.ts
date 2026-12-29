@@ -79,7 +79,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("profile.yourHouseholds")',
     't("wishlist.title")',
     't("ratings.title")',
-    't("taste.title")',
+    't("mobile.cellar.tiles.taste")',
     't("insightsPage.title")',
     't("profile.languageLabel")',
     't("mobile.profile.security")',
@@ -263,6 +263,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("wishlist.addAnother")',
     't("wishlist.seeWishlist")',
   ],
+  "wishlist/arrange-sheet.tsx": [
+    't("cellarFilters.reset")',
+    't("cellarFilters.show", { count: found })',
+  ],
+  "wishlist/wish-screen.tsx": ['t("wishlist.seeWishlist")', "formatVintage(v.year)"],
+  "wishlist/wishlist-screen.tsx": ['t("mobile.mine.wishlist.clearSearch")'],
 };
 
 describe("the buttons", () => {

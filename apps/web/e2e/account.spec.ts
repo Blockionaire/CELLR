@@ -61,7 +61,8 @@ test.describe("household settings", () => {
     // An empty name is explained, not saved.
     await section.getByLabel("Household name").fill("  ");
     await section.getByRole("button", { name: "Save household" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: /.+/ }).first()).toBeVisible();
+    await expect(section.getByRole("alert")).toBeVisible();
+    await expect(section.getByRole("alert")).toHaveText(/\S/);
     const [again] = await sql<{ name: string }>(
       "select name from public.households where id = $1",
       [householdId],

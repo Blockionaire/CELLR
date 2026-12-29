@@ -11,6 +11,7 @@ import {
   chooseFile,
 } from "./helpers";
 import { uniqueSize } from "./photo-size";
+import { addFromReview } from "./scan-helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -168,7 +169,7 @@ test.describe("scanning a label", () => {
     );
     expect(posted).toBe(0);
     await page.getByRole("button", { name: "Sparkling" }).click();
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await addFromReview(page.getByRole("button", { name: "Add 1 bottle" }));
     await expect(page.getByText(/1 bottle of Bollinger Special Cuvée NV/)).toBeVisible();
 
     const [wine] = await sql<{

@@ -37,7 +37,8 @@ export function BottlePortrait({
   style,
   turn,
 }: {
-  wine: PictureWine & { producer: string; wineName: string };
+  /** `anyYear`: no one vintage is meant (a wish for any), so the drawn label carries no year. */
+  wine: PictureWine & { producer: string; wineName: string; anyYear?: boolean };
   /** The bottle's height in points. */
   height: number;
   /** The box's width; by default as wide as the bottle. */
@@ -109,7 +110,7 @@ export function BottlePortrait({
             height={height}
             mark={labelMark(wine.producer, wine.wineName)}
             type={wine.type}
-            year={formatVintage(wine.year)}
+            year={wine.anyYear ? undefined : formatVintage(wine.year)}
           />
           {turn ? <Sheen glass={drawnGlass(wine.type, height)} turn={turn} /> : null}
         </View>
