@@ -202,10 +202,10 @@ describe("the admin boundary", () => {
 
   it("every admin route (photos and pictures) checks the admin session and is not found without it", () => {
     const routes = files(path.join(SRC, "app/admin")).filter((f) => f.endsWith("route.ts"));
-    expect(routes.length).toBe(6);
+    expect(routes.length).toBe(7);
     for (const r of routes)
       expect(readFileSync(r, "utf8"), r).toMatch(
-        /const session = await getAdminSession\(\);[\s\S]*?if \(!session \|\| [^)]*\) return new Response\(null, \{ status: 404 \}\);/,
+        /const session = await getAdminSession\(\);[\s\S]*?if \(!session(?: \|\| [^)]*)?\) return new Response\(null, \{ status: 404 \}\);/,
       );
   });
 });

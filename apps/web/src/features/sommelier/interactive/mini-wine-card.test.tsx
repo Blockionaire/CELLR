@@ -206,7 +206,9 @@ describe("open", () => {
 describe("what is missing is left out, never made up", () => {
   it("the picture: the library's 2D picture, else the label photo, else the drawn bottle on its stage", () => {
     const art = render(<MiniWineCard {...full} first />);
-    expect(art).toContain('src="/api/v1/bottle-art/0a1b2c3d-0000-4000-8000-00000000a471"');
+    expect(art).toContain(
+      'src="/api/v1/bottle-art/0a1b2c3d-0000-4000-8000-00000000a471?size=small"',
+    );
     expect(art.match(/data-art="true"/g)).toHaveLength(1);
 
     const photo = render(

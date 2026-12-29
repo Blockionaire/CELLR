@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BOTTLE_ART_LIMITS, DomainError } from "@cellr/domain";
 import { adminUploadBottleArt, getAdminSession } from "@/server/admin/service";
+import { makeSmallBottleArt } from "@/server/bottle-library/small";
 import { checkOrigin, readForm } from "@/server/http";
 
 /**
@@ -44,6 +45,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     wine.data,
     new Uint8Array(await picture.arrayBuffer()),
     String(form.get("note") ?? ""),
+    makeSmallBottleArt,
   );
   return back(
     result.ok

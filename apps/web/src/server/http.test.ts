@@ -354,6 +354,13 @@ describe("route wrappers", () => {
     });
 
     it("a picture that is never kept (an avatar, a household's own) is private, no-store", () => {
+      // one that stands in for a better one is kept for a day; what may not be kept at all still is not
+      expect(imageResponse(bytes, { forNow: true }).headers.get("Cache-Control")).toBe(
+        "private, max-age=86400",
+      );
+      expect(
+        imageResponse(bytes, { forNow: true, noStore: true }).headers.get("Cache-Control"),
+      ).toBe("private, no-store");
       expect(imageResponse(bytes, { noStore: true }).headers.get("Cache-Control")).toBe(
         "private, no-store",
       );

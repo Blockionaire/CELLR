@@ -180,7 +180,13 @@ export async function readForm(request: Request, maxBytes = MAX_UPLOAD_BYTES): P
  */
 export function imageResponse(
   bytes: Uint8Array,
-  options: { changes?: boolean; noStore?: boolean; type?: "image/jpeg" | "image/png" } = {},
+  options: {
+    changes?: boolean;
+    noStore?: boolean;
+    /** It stands in for a better one that may come: kept for a day, not for a year. */
+    forNow?: boolean;
+    type?: "image/jpeg" | "image/png" | "image/webp";
+  } = {},
 ): Response {
   const headers = new Headers({
     "Content-Type": options.type ?? "image/jpeg",
@@ -191,7 +197,9 @@ export function imageResponse(
       ? "private, no-store"
       : options.changes
         ? "private, no-cache"
-        : "private, max-age=31536000, immutable",
+        : options.forNow
+          ? "private, max-age=86400"
+          : "private, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'",
     "Content-Length": String(bytes.byteLength),

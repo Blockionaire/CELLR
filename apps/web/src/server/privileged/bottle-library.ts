@@ -277,6 +277,8 @@ export async function addBottleArt(
   wineId: string,
   picture: { bytes: Uint8Array; type: BottleArtType; width: number; height: number },
   note: string,
+  /** Its small version; without one the picture itself is served everywhere. */
+  small: Uint8Array | null = null,
 ): Promise<string | "gone" | "missing" | null> {
   assertAdmin(session);
   const db = createServiceClient();
@@ -300,7 +302,10 @@ export async function addBottleArt(
       },
       (d) => (typeof d === "string" ? d : null),
     );
-    if (typeof id === "string" && id !== "missing") return id;
+    if (typeof id === "string" && id !== "missing") {
+      if (small) await keepSmallArt(db, { id, wineId }, small);
+      return id;
+    }
     await db.storage.from(ART).remove([path]);
     return id === "missing" ? "missing" : "gone";
   } catch (e) {
@@ -310,6 +315,85 @@ export async function addBottleArt(
       .catch(() => {});
     throw e;
   }
+}
+
+/**
+ * Stores a picture's small version and records it, once: false when it could not be, or when there is one already (the
+ * file is then removed again). It never throws, and leaves the picture itself as it is.
+ */
+async function keepSmallArt(
+  db: NonNullable<ReturnType<typeof createServiceClient>>,
+  art: { id: string; wineId: string },
+  bytes: Uint8Array,
+): Promise<boolean> {
+  const path = `${art.wineId}/${randomUUID()}-small.webp`;
+  try {
+    const { error } = await db.storage
+      .from(ART)
+      .upload(path, bytes, { contentType: "image/webp", upsert: false });
+    if (error) throw new Error(`small bottle art upload failed: ${error.message}`);
+    const { data, error: refused } = await db
+      .from("wine_bottle_art")
+      .update({ small_path: path })
+      .eq("id", art.id)
+      .is("small_path", null)
+      .select("id");
+    if (!refused && data.length > 0) return true;
+    await db.storage.from(ART).remove([path]);
+    if (refused) throw refused;
+  } catch (error) {
+    logError("bottle_art_small_not_kept", error);
+  }
+  return false;
+}
+
+export interface SmallArtRun {
+  made: number;
+  failed: number;
+  /** How many still have none after the last one looked at. */
+  left: number;
+  /** Where the next run goes on; null when it was the end of the list. */
+  next: string | null;
+}
+
+/**
+ * Makes the small version of pictures that have none, a few at a time and one after another, until `deadline`. It only
+ * adds files. One that cannot be made is counted and passed by: `next` goes on after it.
+ */
+export async function makeMissingSmallArt(
+  session: AdminSession,
+  make: (picture: Uint8Array) => Promise<Uint8Array | null>,
+  { after, limit = 20, deadline }: { after: string | null; limit?: number; deadline: number },
+): Promise<SmallArtRun | "missing" | null> {
+  assertAdmin(session);
+  const db = createServiceClient();
+  if (!db) return null;
+  let query = db
+    .from("wine_bottle_art")
+    .select("id, wine_id, path", { count: "exact" })
+    .is("small_path", null)
+    .order("id")
+    .limit(limit);
+  if (after) query = query.gt("id", after);
+  const { data, count, error } = await query;
+  // 42703: the column is not there yet (20270118000099)
+  if (error?.code === "42703" || (error && isMissingStep(error))) return "missing";
+  if (error) throw error;
+  const run: SmallArtRun = { made: 0, failed: 0, left: count ?? data.length, next: null };
+  for (const art of data) {
+    if (Date.now() >= deadline) break;
+    const file = await db.storage.from(ART).download(art.path);
+    const small = file.data ? await make(new Uint8Array(await file.data.arrayBuffer())) : null;
+    const kept =
+      small !== null && (await keepSmallArt(db, { id: art.id, wineId: art.wine_id }, small));
+    if (kept) run.made += 1;
+    else run.failed += 1;
+    run.left -= 1;
+    run.next = art.id;
+  }
+  if (run.left <= 0) run.next = null;
+  else run.next ??= after;
+  return run;
 }
 
 /**
