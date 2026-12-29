@@ -227,6 +227,10 @@ same one. A bottle picture that is only the household's own is not fetched for t
 be stored. Without a connection a wine whose bottle picture is not on the phone shows its label photo. A picture the list
 no longer names is not put in the cache again, so iOS drops it within a week. How large they are together in a real cellar was not measured.
 
+**Before launch:** the originals of the shared library are fetched now, up to 4 MB each. Accepted while the library and the
+number of people are small; the small version of each picture has to be there, and be what the copy fetches, before the app
+is launched.
+
 Comparing two lists and writing the copy are done in stretches of about 8 ms with a pause in between, so that a tap is
 not held up. Tests do it for 2,000 wines, for the list
 (9 ms at a stretch) and for the pages (9 ms, also when every file has to be made again; reading the index is 20 ms in one
