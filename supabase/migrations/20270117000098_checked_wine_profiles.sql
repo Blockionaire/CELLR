@@ -450,21 +450,29 @@ end $$;
 -- {"state": "granted", "token": …, "seconds": 300} pay, and publish or release with this token
 -- {"state": "busy"} someone is making it now · {"state": "ready"} it is there: use it · {"state": "withdrawn"} never share it
 -- {"state": "private"} the bottle does not agree with this identity, or it is not this person's to share (not their bottle and
--- photo, or no permission in this wording): a profile may be made for this household only
+-- photo, or no permission in this wording), or there is no reading of its front photo, without which publish_… refuses (a
+-- publication empties it, so a second language takes a new scan): a profile may be made for this household only
 create function public.claim_checked_wine_profile(p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb,
                                                   p_language text, p_rules int, p_text_version text)
   returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   c_seconds constant int := 300;
   r private.checked_wine_profiles := private.read_checked_identity(p_identity);
+  bottle record;
   v_got uuid;
 begin
   perform private.assert_checked_language(p_language);
   perform private.refuse_while_deleting(p_actor);
-  if (select b.refusal from private.checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) b) is not null then
-    return '{"state": "private"}'::jsonb;
-  end if;
+  select * into bottle from private.checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version);
+  if bottle.refusal is not null then return '{"state": "private"}'::jsonb; end if;
   if private.checked_withdrawn(r.wine_key) then return '{"state": "withdrawn"}'::jsonb; end if;
+  -- Without a reading nothing can be published: no claim, so that nobody waits for it. What is there already may be used.
+  if not exists (select 1 from public.bottle_images i where i.id = bottle.image_id and i.label_reading is not null) then
+    return jsonb_build_object('state', case when exists (
+      select 1 from private.checked_wine_profiles c
+       where c.identity_key = r.identity_key and private.checked_profile_in(c, p_language, p_rules) is not null
+    ) then 'ready' else 'private' end);
+  end if;
   insert into private.checked_profile_claims as c (identity_key, language, expires_at, token)
   values (r.identity_key, p_language, clock_timestamp() + make_interval(secs => c_seconds), gen_random_uuid())
   on conflict (identity_key, language) do update

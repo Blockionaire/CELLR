@@ -393,8 +393,22 @@ begin
   j := test.cp_read(3, c.h, c.v, 'en', 1);
   pid := (j ->> 'id')::uuid;
   perform test.rec('checked profiles: who shared it uses it', j ->> 'state' = 'ready' and j -> 'profile' = test.cp_profile());
-  perform test.rec('checked profiles: publishing needs a reading',
-    test.cp_publish(3, c.h, c.b, 'nl') = 'refused:no_reading');
+  -- that publication emptied the reading, and the same person now asks for Dutch
+  perform test.cp_expire();
+  perform test.rec('checked profiles: a second language without a new scan is for this household only, and takes no claim',
+    test.cp_reading(c.i) is null
+    and public.claim_checked_wine_profile(test.uid(3), c.h, c.b, test.cp_identity(), 'nl', 1, 'share-1') = '{"state": "private"}');
+  perform test.rec('checked profiles: so nobody else is told to wait for it',
+    public.claim_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'nl', 1, 'share-1') ->> 'state' = 'granted');
+  perform test.rec('checked profiles: what is there already is ready without a reading too',
+    public.claim_checked_wine_profile(test.uid(3), c.h, c.b, test.cp_identity(), 'en', 1, 'share-1') = '{"state": "ready"}');
+  perform test.cp_expire();
+  perform public.record_label_reading(test.uid(3), c.h, c.i, '{"facts": {}, "text": ""}');
+  t := (public.claim_checked_wine_profile(test.uid(3), c.h, c.b, test.cp_identity(), 'nl', 1, 'share-1') ->> 'token')::uuid;
+  perform test.rec('checked profiles: with a new reading the claim is given', t is not null);
+  perform public.record_label_reading(test.uid(3), c.h, c.i, null);
+  perform test.rec('checked profiles: publishing needs the reading too, also when it went after the claim',
+    test.val(format(replace(q, '''en''', '''nl'''), test.uid(3), c.h, c.b, t, test.cp_profile('nl'))) = '{"state": "refused", "reason": "no_reading"}');
 
   -- ---- the exact lookup -------------------------------------------------------------------------------------------------
   perform test.rec('checked profiles: nobody pays for it again',
