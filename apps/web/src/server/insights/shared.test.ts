@@ -92,6 +92,7 @@ function world(
   ) {
     const repo = {
       getInsight: async (h: string, v: string) => ({ row: privateRows.get(`${h}:${v}`) ?? null }),
+      listTexts: async () => null,
       saveInsight: async (
         h: string,
         v: string,
@@ -350,6 +351,7 @@ describe("research a wine once, reuse it in every household", () => {
     const service = createInsightsService({
       repo: {
         getInsight: async () => ({ row: null }),
+        listTexts: async () => null,
         saveInsight: async () => true,
         getShared: async () => ({ eligible: true, profile: published }),
         listValuations: async () => [],

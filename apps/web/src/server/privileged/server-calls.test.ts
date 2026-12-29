@@ -38,10 +38,11 @@ const { calls, answers, service } = vi.hoisted(() => {
       }
       return Promise.resolve({ data: answers.updated, error: null });
     };
-    chain.insert = async (...args: unknown[]) => {
-      calls.push({ table, op: "insert", args });
-      return { error: answers.insertError };
-    };
+    for (const op of ["insert", "upsert"])
+      chain[op] = async (...args: unknown[]) => {
+        calls.push({ table, op, args });
+        return { error: answers.insertError };
+      };
     return chain;
   };
   const rpc = vi.fn(async (...args: unknown[]) => {
@@ -156,6 +157,39 @@ describe("wine profiles and valuations, written by the server (0079)", () => {
       ["vintage_id", vintage],
     ]);
     expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("a text in another language (0101): for a member only, one per language, and false before its table", async () => {
+    const text = { ...profile, language: "nl" };
+    answers.members = 0;
+    await expect(profileWrites(me).saveProfileText(home, vintage, text)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(calls.some((c) => c.op === "upsert")).toBe(false);
+
+    answers.members = 1;
+    await expect(profileWrites(me).saveProfileText(home, vintage, text)).resolves.toBe(true);
+    expect(calls.filter((c) => c.op === "upsert")).toEqual([
+      {
+        table: "vintage_profile_texts",
+        op: "upsert",
+        args: [
+          {
+            household_id: home,
+            vintage_id: vintage,
+            language: "nl",
+            output: profile.output,
+            model: "m",
+            generated_at: profile.generatedAt,
+          },
+          { onConflict: "household_id,vintage_id,language" },
+        ],
+      },
+    ]);
+    answers.insertError = { code: "PGRST205" };
+    await expect(profileWrites(me).saveProfileText(home, vintage, text)).resolves.toBe(false);
+    answers.insertError = { code: "57014" };
+    await expect(profileWrites(me).saveProfileText(home, vintage, text)).rejects.toBeTruthy();
   });
 
   it("inserts the profile when the household has none yet, without a cache result it did not measure", async () => {

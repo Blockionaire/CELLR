@@ -501,6 +501,7 @@ function profiles(
   });
   const repo = {
     getInsight: vi.fn(async () => ({ row: options.stored ?? null })),
+    listTexts: vi.fn(async () => null),
     saveInsight: vi.fn(async () => true),
     listValuations: vi.fn(async () => []),
     getPriceMiss: vi.fn(async () => null),

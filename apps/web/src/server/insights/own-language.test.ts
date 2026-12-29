@@ -10,6 +10,7 @@ import type { LlmProvider } from "@/server/ai";
 import type { GenerateObjectRequest } from "@/server/ai/types";
 import { createInsightsService } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
+import type { ProfileText } from "./texts";
 import type { InsightRow, InsightsRepository } from "./types";
 
 const WORDS: Record<Locale, { summary: string; tasting: string; notes: string }> = {
@@ -75,8 +76,14 @@ function cellar({
   stored,
   shared = {},
   alone = true,
+  texts: kept = null,
+  searches = 1,
 }: {
   stored: InsightOutput | null;
+  /** The household's texts in other languages (0101). Null: without that database step. */
+  texts?: ProfileText[] | "unreadable" | null;
+  /** How many searches an answer says it did. */
+  searches?: number;
   shared?: Partial<Record<Locale, InsightOutput>>;
   alone?: boolean | "unknown" | (() => boolean);
 }) {
@@ -87,8 +94,19 @@ function cellar({
   const calls: GenerateObjectRequest<unknown>[] = [];
   const saves: InsightOutput[] = [];
   let spent = 0;
+  const { claims } = memorySpendClaims(); // one for the household, whoever asks
+  const texts = Array.isArray(kept) ? [...kept] : [];
   const repo = {
     getInsight: async () => ({ row }),
+    listTexts: async () => {
+      if (kept === "unreadable") throw new Error("database unavailable");
+      return kept && [...texts];
+    },
+    saveText: async (_h: string, _v: string, text: ProfileText) => {
+      const i = texts.findIndex((t) => t.language === text.language);
+      texts.splice(i < 0 ? texts.length : i, 1, text);
+      return kept !== null;
+    },
     saveInsight: async (_h: string, _v: string, i: InsightRow) => {
       row = { ...i, myValueCents: null };
       saves.push(i.output!);
@@ -112,7 +130,7 @@ function cellar({
         ok: true as const,
         value: request.parse(answer(asked)),
         consulted: [],
-        usage: { model: "m2", tokensIn: 1, tokensOut: 1, latencyMs: 1, webSearchCalls: 1 },
+        usage: { model: "m2", tokensIn: 1, tokensOut: 1, latencyMs: 1, webSearchCalls: searches },
       };
     },
   } as unknown as LlmProvider;
@@ -134,12 +152,12 @@ function cellar({
         return typeof alone === "function" ? alone() : alone;
       },
       llm,
-      spendClaims: memorySpendClaims().claims,
+      spendClaims: claims,
       spend: async () => void (spent += 1),
       recordUsage: async () => {},
       sleep: async () => {},
     });
-  return { reads, calls, saves, spent: () => spent, stored: () => row?.output ?? null };
+  return { reads, calls, saves, texts, spent: () => spent, stored: () => row?.output ?? null };
 }
 
 describe("a stored profile in another language than the person's", () => {
@@ -253,5 +271,119 @@ describe("a stored profile in another language than the person's", () => {
     const { insight } = await w.reads("en").get("v1");
     expect(insight?.language).toBeNull();
     expect(insight?.rewriteIn).toBeUndefined();
+  });
+});
+
+describe("a household that keeps a text in more than one language (0101)", () => {
+  const text = (language: string, output: InsightOutput, day = "05"): ProfileText => ({
+    language,
+    output,
+    model: "m1",
+    generatedAt: `2026-12-${day}T10:00:00.000Z`,
+  });
+
+  it("each reads their own, for free, with what the household says the wine is worth", async () => {
+    const value = { lowCents: 1000, highCents: 2000, currency: "EUR", basis: "Shops" };
+    const w = cellar({
+      stored: profile("nl", { value }),
+      texts: [text("en", profile("en"))],
+      shared: { en: profile("en", { summary: "The shared one is for the wines of the world." }) },
+      alone: false,
+    });
+    expect((await w.reads("en").get("v1")).insight).toMatchObject({
+      language: "en",
+      model: "m1",
+      rewriteIn: null,
+      output: { summary: WORDS.en.summary, value },
+    });
+    expect((await w.reads("nl").get("v1")).insight).toMatchObject({
+      language: "nl",
+      output: { summary: WORDS.nl.summary },
+    });
+    expect(w.spent()).toBe(0);
+  });
+
+  it("with others in the household it can be written too: once, next to the text that is there", async () => {
+    const w = cellar({ stored: profile("nl"), texts: [], alone: false });
+    expect((await w.reads("en").get("v1")).insight?.rewriteIn).toBe("en");
+    // nothing but that button writes it
+    await w.reads("en").generate("v1");
+    await w.reads("en").reuse("v1");
+    await w.reads("en").generate("v1", { automatic: true, rewriteIn: "en" });
+    expect(w.calls).toHaveLength(0);
+
+    const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(insight).toMatchObject({ language: "en", output: { summary: WORDS.en.summary } });
+    expect(w.texts.map((t) => t.language)).toEqual(["en"]);
+    expect(w.saves).toEqual([]);
+    expect(w.stored()).toEqual(profile("nl"));
+    // the second member with that language, or a second tap, pays nothing
+    await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(w.calls).toHaveLength(1);
+    expect(w.spent()).toBe(1);
+  });
+
+  it("two at the same moment pay once", async () => {
+    const w = cellar({ stored: profile("nl"), texts: [], alone: false });
+    const both = await Promise.all([
+      w.reads("en").generate("v1", { rewriteIn: "en" }),
+      w.reads("en").generate("v1", { rewriteIn: "en" }),
+    ]);
+    expect(both.map((v) => v.insight?.language)).toEqual(["en", "en"]);
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it("also somebody alone keeps the first one: going back to that language is free", async () => {
+    const w = cellar({ stored: profile("nl"), texts: [] });
+    await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(w.stored()).toEqual(profile("nl"));
+    expect((await w.reads("nl").get("v1")).insight?.language).toBe("nl");
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it("a text a merge kept without its language is found by its words", async () => {
+    const w = cellar({
+      stored: profile("nl"),
+      texts: [text("und-1", profile("nl"), "06"), text("und-2", profile("en"))],
+    });
+    expect((await w.reads("en").get("v1")).insight).toMatchObject({
+      language: "en",
+      output: { summary: WORDS.en.summary },
+    });
+  });
+
+  it("the shared one goes first when asked, and is not stored", async () => {
+    const w = cellar({ stored: profile("nl"), texts: [], shared: { en: profile("en") } });
+    const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(insight?.language).toBe("en");
+    expect(w.calls).toHaveLength(0);
+    expect(w.texts).toEqual([]);
+  });
+
+  it("an older one is filled in in its own language, and the other stays as it was", async () => {
+    const older = profile("en", { version: 1, flavors: [] });
+    const w = cellar({ stored: profile("nl"), texts: [text("en", older)], alone: false });
+    await w.reads("en").generate("v1");
+    expect(w.calls[0]!.user).toContain("Language: English");
+    expect(w.texts).toHaveLength(1);
+    expect(w.texts[0]!.output.version).toBe(PROFILE_VERSION);
+    expect(w.stored()).toEqual(profile("nl"));
+  });
+
+  it("without a search nothing is written next to a text that is there, and no second call is paid", async () => {
+    const w = cellar({ stored: profile("nl"), texts: [], searches: 0 });
+    await expect(w.reads("en").generate("v1", { rewriteIn: "en" })).rejects.toBeTruthy();
+    expect(w.calls).toHaveLength(1);
+    expect(w.texts).toEqual([]);
+  });
+
+  it("when the texts cannot be read, the page is as stored, and nothing is offered or paid", async () => {
+    const w = cellar({ stored: profile("nl"), texts: "unreadable" });
+    expect((await w.reads("en").get("v1")).insight).toMatchObject({
+      language: "nl",
+      rewriteIn: null,
+    });
+    await expect(w.reads("en").generate("v1", { rewriteIn: "en" })).rejects.toBeTruthy();
+    expect(w.calls).toHaveLength(0);
   });
 });

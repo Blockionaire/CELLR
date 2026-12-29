@@ -241,6 +241,7 @@ function cellar(): Tables {
       extras(4, 1, { bottles: { status: "opened", vintage_id: id("v", 1) } }),
       extras(51, 1, { household_id: OTHER_HOUSE }),
     ],
+    vintage_profile_texts: [],
     favorites: [{ user_id: ME, wine_id: id("w", 3) }],
   };
 }
@@ -250,7 +251,7 @@ const never = (what: string) => () => {
 };
 
 /** The two ways to the same pages: the wine's own three routes, and the one for many. As in services.ts. */
-function services(tables: Tables, broken: Record<string, { code: string }> = {}) {
+function services(tables: Tables, broken: Record<string, { code: string }> = {}, language = "en") {
   const single = database(tables, broken);
   const batch = database(tables, broken);
   const now = () => NOW;
@@ -272,7 +273,7 @@ function services(tables: Tables, broken: Record<string, { code: string }> = {})
     vintage: (v: string) => cellarService.vintage(v),
     now,
     llm: null,
-    locale: never("the language"),
+    locale: async () => language,
     spend: never("a budget"),
     spendClaims: { claim: never("a claim"), running: never("a claim"), release: never("a claim") },
     recordUsage: never("usage"),
@@ -285,6 +286,7 @@ function services(tables: Tables, broken: Record<string, { code: string }> = {})
     favorites: () => createCellarRepository(batch.db).listFavoriteWineIds(ME),
     bottleArt,
     insightView: toInsightView,
+    locale: async () => language,
     windowOf,
     now,
   });
@@ -458,6 +460,39 @@ describe("the pages of many wines in one answer", () => {
     expect(answer.items[1]!.insight.valueHistory).toHaveLength(50);
   });
 
+  it("a profile the household also has in the person's language is in theirs, as on the wine's own page (0101)", async () => {
+    const dutch = profile({
+      summary: "Dit is een krachtige rode wijn met diepte en een lange afdronk.",
+    });
+    const tables = cellar();
+    tables.vintage_insights = [1, 2].map((n) =>
+      insight(n, {
+        output: profile({
+          summary: "This is the second wine of the estate, with depth and a long finish.",
+        }),
+      }),
+    );
+    const text = { language: "nl", output: dutch, model: "m2", generated_at: "2026-12-01" };
+    tables.vintage_profile_texts = [
+      { ...text, household_id: HOUSE, vintage_id: id("v", 1) },
+      { ...text, household_id: OTHER_HOUSE, vintage_id: id("v", 2) },
+    ];
+    const summaries = async (language: string, broken = {}) =>
+      (await services(tables, broken, language).pages.pages(ids(1, 2))).items.map(
+        (i) => i.insight.insight?.language,
+      );
+    expect(await summaries("nl")).toEqual(["nl", "en"]);
+    expect(await summaries("en")).toEqual(["en", "en"]);
+    // without the texts it is what the household keeps: never a cellar that cannot be saved
+    expect(await summaries("nl", { vintage_profile_texts: { code: "57014" } })).toEqual([
+      ...["en", "en"],
+    ]);
+    const { pages, one } = services(tables, {}, "nl");
+    const [first] = (await pages.pages(ids(1))).items;
+    expect(first!.insight.insight).toMatchObject({ language: "nl", rewriteIn: null });
+    expect(first!.insight.insight).toEqual((await one(id("v", 1))).insight.insight);
+  });
+
   it("a database step not taken yet says so as the single routes do; another failure is an error, never half a page", async () => {
     const missing = { code: "PGRST205" };
     const off = {
@@ -500,7 +535,7 @@ describe("the pages can only read", () => {
     const given = [...wiring![1]!.matchAll(/^      (\w+)/gm)].map((m) => m[1]);
     expect(given).toEqual([
       ...["userId", "household", "vintages", "insights", "favorites", "bottleArt"],
-      ...["insightView", "windowOf"],
+      ...["insightView", "locale", "windowOf"],
     ]);
     expect(wiring![1]).not.toMatch(/llm|spend|claim|limiter|calls|writ|insightsRepo/i);
     for (const file of ["./pages.ts", "../insights/pages.ts"]) {

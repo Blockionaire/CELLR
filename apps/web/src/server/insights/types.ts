@@ -8,6 +8,7 @@ import type {
   Reminder,
   Valuation,
 } from "@cellr/domain";
+import type { ProfileText } from "./texts";
 
 export interface InsightRow {
   output: InsightOutput | null;
@@ -33,6 +34,10 @@ export interface InsightsRepository {
       cacheResult?: "hit" | "miss";
     },
   ): Promise<boolean>;
+  /** The household's own texts of a vintage in other languages than the one `getInsight` gives (0101). */
+  listTexts(householdId: string, vintageId: string): Promise<ProfileText[] | null>;
+  /** Keeps one of those, in place of an earlier one in that language. False: the database step is not taken. */
+  saveText(householdId: string, vintageId: string, text: ProfileText): Promise<boolean>;
   /**
    * The shared profile of a vintage in a language. `eligible`: the vintage has a shared identity (a canonical
    * wine of a canonical producer). `profile` is as stored, still to be checked. Null = the shared cache is not

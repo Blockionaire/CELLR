@@ -260,11 +260,11 @@ otp_expiry = 900
 # content_path = "./supabase/templates/password_changed_notification.html"
 
 [auth.email.template.confirmation]
-subject = "Your CELLR code"
+subject = "Your CELLR code / Je CELLR-code"
 content_path = "./supabase/templates/otp.html"
 
 [auth.email.template.magic_link]
-subject = "Your CELLR code"
+subject = "Your CELLR code / Je CELLR-code"
 content_path = "./supabase/templates/otp.html"
 
 [auth.sms]

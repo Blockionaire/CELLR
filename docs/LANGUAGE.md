@@ -47,32 +47,37 @@ and a language other than English counts there as a sign that the account was us
 
 ## Wine profiles
 
-A household stores one profile per wine and vintage; the profiles shared by every household are kept per language. A
-stored one does not say which language it is in, so its own words tell: the small words every sentence has
+A household stores one main profile per wine and vintage (`vintage_insights`), and since migration 0101 a text in every
+other language next to it (`vintage_profile_texts`); the profiles shared by every household are kept per language too. The
+main one does not say which language it is in, so its own words tell: the small words every sentence has
 (`packages/domain/src/profile-language.ts`; no AI, and nothing is done when it is not clear). When it is in another
-language than the person's (`server/insights/service.ts`):
+language than the person's (`server/insights/service.ts`), they see, in this order:
 
-1. there is a shared profile in theirs: they see that one. It is free, it is not stored for the household, and another
-   member goes on reading the household's own;
-2. there is none: they see the stored one, with "Written in Dutch";
-3. nobody else is in the household: with a button to have it written in their language too. That is a normal, counted call,
-   and it replaces the text. It never happens by itself, for one wine or for many.
+1. the household's own text in their language;
+2. the shared profile in theirs. It is free, and it is not stored for the household;
+3. the main one, with "Written in Dutch" and a button to have it written in their language too. That is a normal, counted
+   call. The new text is kept next to the other, for every member who reads that language. It never happens by itself, for
+   one wine or for many.
 
-With more people in the household there is no button: it would take the text away from whoever reads the other language,
-and they would then pay to have it back. That is checked again right before the text is replaced: when somebody joined
-while it was being written, the stored text stays, and only the answer to that tap shows the new one. A place per language for a household's own profiles needs a database step.
+So nobody's text is taken away, and a wine is paid for at most once per language in a household. What a wine is worth, when it
+drinks well and its grapes in the lists come from the main profile, whoever looks. Merging two wines keeps every language;
+the texts go with the wine, the household, and a corrected producer (`MIGRATIONS.md` §2v). The export has them all.
+
+**A database without 0101** has one place per wine. The button is then only there for somebody who is alone in the household,
+and the new text replaces the old. That is checked again right before: when somebody joined while it was being written, the
+stored text stays, and only the answer to that tap shows the new one.
 
 An older profile that is only filled in stays in the language it is in, so one text is never in two.
 
-The saved copy for use without internet has the household's own text; the shared one in the person's language comes when
-the page is opened with a connection.
+The saved copy for use without internet has the household's own text in the person's language, or else the main one; the
+shared one comes when the page is opened with a connection.
 
 ## Not in the person's language yet
 
-- The e-mail with the sign-in code is in English (`supabase/templates/otp.html`). It is sent by Supabase, before CELLR
-  knows who is signing in.
+- The e-mail with the sign-in code is in every language at once (`supabase/templates/otp.html`): it is sent by Supabase,
+  before CELLR knows who is signing in. A project shows it so once that file is pasted into its settings (`SETUP.md` §3,
+  step 3).
 - The sentence that says what a price rests on is stored once per look-up, in the language of whoever looked it up.
-- A profile in another language, in a household of more people, when there is no shared one (above).
 
 ## Known limit
 
@@ -88,6 +93,6 @@ or on the website) settles it for good.
 3. The app's store settings (`supportedLocales` and `locales` in the app's config) and the generated names of countries
    (`apps/mobile-expo/scripts/region-names.mjs`).
 4. The database: shared wine profiles accept only the languages in their check (migrations 0022 and 0039), so a new one
-   needs a migration.
+   needs a migration. The household's own texts (0101) take any language. The sign-in e-mail gets a few lines more.
 5. The guards that read what the AI wrote (`sommelier-check.ts`, `sommelier-serving-claims.ts`, `public-text.ts`) know
    English and Dutch words. In another language they would let through what they stop in these two.

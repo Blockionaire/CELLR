@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { defaultAppearance, exportFileName, type SmartStorageUnitView } from "@cellr/domain";
+import {
+  defaultAppearance,
+  exportFileName,
+  InsightOutputSchema,
+  type SmartStorageUnitView,
+} from "@cellr/domain";
 import { bottleV2, createExportService } from "./service";
 import type { ExportBottleRow } from "./types";
 
@@ -59,6 +64,27 @@ const deps = (over: Partial<Parameters<typeof createExportService>[0]> = {}) => 
         note: "Corked?",
         tastedAt: "2026-03-02T12:00:00Z",
         by: null,
+      },
+    ],
+    profiles: async () => [
+      {
+        producer: "Château Margaux",
+        wine: "Pavillon Rouge",
+        year: 2015,
+        language: "en",
+        output: InsightOutputSchema.parse({
+          summary: "The second wine.",
+          style: "Full",
+          grapes: ["Merlot"],
+          tasting: "Cassis",
+          serving: null,
+          decantMinutes: null,
+          drinkWindow: { from: 2025, until: 2040 },
+          pairings: ["Lamb"],
+          aging: "Keeps",
+          confidence: "high",
+        }),
+        writtenAt: "2026-03-01T12:00:00Z",
       },
     ],
   },
@@ -137,6 +163,22 @@ describe("taking your data with you", () => {
         addedAt: "2026-02-01T00:00:00Z",
       },
     ]);
+    expect(data.profiles).toEqual([
+      {
+        producer: "Château Margaux",
+        wine: "Pavillon Rouge",
+        vintage: 2015,
+        language: "en",
+        summary: "The second wine.",
+        style: "Full",
+        tasting: "Cassis",
+        aging: "Keeps",
+        pairings: ["Lamb"],
+        drinkFrom: 2025,
+        drinkUntil: 2040,
+        writtenAt: "2026-03-01T12:00:00Z",
+      },
+    ]);
   });
 
   it("says nothing it does not know: no ids, no internal columns", async () => {
@@ -147,7 +189,7 @@ describe("taking your data with you", () => {
   it("an empty cellar is still a valid file", async () => {
     const data = await createExportService(
       deps({
-        repo: { bottles: async () => [], tastings: async () => [] },
+        repo: { bottles: async () => [], tastings: async () => [], profiles: async () => [] },
         places: async () => [],
         favorites: async () => [],
         wishlist: async () => ({ items: [], currency: "EUR", ready: false }),
@@ -159,6 +201,7 @@ describe("taking your data with you", () => {
       places: [],
       favorites: [],
       wishlist: [],
+      profiles: [],
     });
   });
 
@@ -203,9 +246,10 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
             return v1;
           }),
     tastings: async () => [],
+    profiles: async () => [],
   });
 
-  it("version 1 is written exactly as before: same keys in the same order, no index, no new place fields", async () => {
+  it("version 1 keeps its keys in their order, with only the wine profiles added at the end: no index, no new place fields", async () => {
     const service = createExportService(
       deps({
         repo: repoWith([bottle({ index: 2 })]),
@@ -223,6 +267,7 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
       "tastings",
       "favorites",
       "wishlist",
+      "profiles",
     ]);
     expect(v1.version).toBe(1);
     expect(Object.keys(v1.places[0]!)).toEqual(["name", "kind", "shelves", "positionsPerShelf"]);
@@ -287,6 +332,7 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
     expect(data.tastings).toEqual(v1.tastings);
     expect(data.favorites).toEqual(v1.favorites);
     expect(data.wishlist).toEqual(v1.wishlist);
+    expect(data.profiles).toEqual(v1.profiles);
     expect(data.household).toEqual(v1.household);
   });
 
@@ -410,6 +456,7 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
         repo: {
           bottles: async () => ((read = true), []),
           tastings: async () => [],
+          profiles: async () => [],
         },
         smartPlaces: null,
       }),

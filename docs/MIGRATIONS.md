@@ -2720,6 +2720,129 @@ client roles again has no use). Deleted rate events are not needed by any limit 
 moment. A warning that pg_cron is not available leaves the function without its job: schedule it by hand
 (`select cron.schedule('rate-events-purge', '27 3 * * *', 'select public.rate_events_purge()');`).
 
+## 2v. Release 0101 (a household's wine profile in more than one language): after 0100, in any order with the server
+
+One file, `20270120000101_vintage_profile_texts.sql`, applied with the owner's go after a review. It adds one table,
+`public.vintage_profile_texts`, one private function, `private.move_profile_texts`, and one line in `merge_wines`. No other
+table, column, policy or right changes, and applying it changes no row.
+
+**Why.** A household keeps one profile per wine and vintage. When its members read CELLR in different languages, one of them
+gets a text in the other's language, and writing it again would take it away from the other (`LANGUAGE.md`). With this table
+the second language stands next to the first.
+
+| What                                                                         | After 0101                                                                                                                         |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| The profile in `vintage_insights`                                            | stays the household's profile. Drinking windows, values and lists come from it, as before                                          |
+| A text in another language                                                   | a row of its own, at most one per language. Written only when a member taps the button for it, by the server only                  |
+| Who may read it                                                              | the members of the household                                                                                                       |
+| Two wines merged                                                             | every language is kept. Where both had one, that of the wine that stays; a second main text is kept as "language not said" (`und`) |
+| The wine, the vintage or the household deleted, also with somebody's account | goes with it                                                                                                                       |
+| The producer corrected (0100)                                                | goes with the profile, which is about the maker that was wrong                                                                     |
+| The export ("your data")                                                     | has every text, by the wine's name, with its language                                                                              |
+| Another language in the app, later                                           | no migration for this table: it checks the form of a language code, not a list                                                     |
+
+**Beside 0096 to 0100.** It uses nothing of them, but it comes after them:
+
+- **0096 replaces the whole text of `merge_wines`.** This file does not write that function out. It takes the one in the
+  database and adds one line, so 0096's text stays exactly what it is. It knows 0089's text and 0096's; with any other it
+  stops and nothing is applied. **The other way round is wrong:** 0096 applied after this one would drop the line again.
+  The same holds for every later migration that replaces `merge_wines`: it must have the line. The database test
+  `99_vintage_profile_texts` fails when it is gone.
+- **0098** keeps the profiles shared by everyone. Those are another table and stay as they are: a member still sees a shared
+  one in their language for free, and it is not copied to here.
+- **0100** deletes the household's row of `vintage_insights` and makes a new one with only the own value. The texts hang
+  under that row, so they go too, without 0100 knowing them.
+
+**The order with the server.** Free. The server of before does not know the table and reads and writes the one profile as it
+did. The new server without the table does what the one before did: only somebody who is alone in the household can have a
+text written again, and it replaces the other. It sees by itself when the table is there.
+
+**Before you start.** A review and the owner's yes; the checks are green on the head, the database tests among them; a recent
+production backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows **0100 as the last
+version applied remotely**, with `20270120000101` the only one that is local and not remote. The dry run below must name
+**exactly one file**. Anything else: **stop**. The file is the one that was reviewed:
+
+```bash
+git fetch origin
+git hash-object supabase/migrations/20270120000101_vintage_profile_texts.sql                # this is what is sent
+git rev-parse <PR head>:supabase/migrations/20270120000101_vintage_profile_texts.sql        # the reviewed commit: the same
+```
+
+Then, read-only, on each target:
+
+```sql
+-- merge_wines is exactly 0096's: true. False: stop
+select md5(replace(prosrc, E'\r', '')) = 'e15617ce304eb43208b0aed083f38ce0' as is_0096
+from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+
+-- nothing of this is there yet: both null
+select to_regclass('public.vintage_profile_texts'), to_regprocedure('private.move_profile_texts(uuid, uuid, uuid)');
+
+-- write these down: the numbers, and who may run merge_wines
+select (select count(*) from public.vintage_insights) as profiles, (select count(*) from public.vintage_valuations) as prices,
+       (select count(*) from public.wines) as wines, (select count(*) from public.bottles) as bottles;
+select proacl, prosecdef, proconfig from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
+`20270120000101_vintage_profile_texts.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+-- 0096's text and the one line: true
+select md5(replace(prosrc, E'\r', '')) = 'e4a8e4e8a46106ba3d1f59ce80622b7a' as is_0096_with_0101
+from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+
+-- its rights and settings: exactly what was written down
+select proacl, prosecdef, proconfig from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+
+-- rls t; member reads t, writes f; visitor f; server t; moves_client f; moves_server f; rows 0
+select c.relrowsecurity                                                                  as rls,
+       has_table_privilege('authenticated', c.oid, 'select')                             as member_reads,
+       has_table_privilege('authenticated', c.oid, 'insert,update,delete')               as member_writes,
+       has_table_privilege('anon', c.oid, 'select,insert,update,delete')                 as visitor,
+       has_table_privilege('service_role', c.oid, 'insert')                              as server,
+       has_function_privilege('authenticated', 'private.move_profile_texts(uuid, uuid, uuid)', 'execute') as moves_client,
+       has_function_privilege('service_role', 'private.move_profile_texts(uuid, uuid, uuid)', 'execute')  as moves_server,
+       (select count(*) from public.vintage_profile_texts)                               as rows
+from pg_class c where c.oid = 'public.vintage_profile_texts'::regclass;
+
+-- one policy, for reading
+select polname, polcmd from pg_policy where polrelid = 'public.vintage_profile_texts'::regclass;   -- vintage_profile_texts_select, r
+```
+
+and the numbers again: the same as before, apart from what people did in between. (Rows can be more than 0 when the new
+server already runs and somebody tapped the button.)
+
+**Stop rules.** Stop, and apply nothing further, when a check above gives another answer; when staging's test below differs
+from what it says; or when, after production, merging two wines fails or somebody misses a text. The second language is
+switched off with `revoke select on public.vintage_profile_texts from authenticated;` (undo it with the matching `grant`):
+everybody then sees the main profile without the button, a request that still comes in is refused before anything is paid,
+and nothing is lost. The export fails for as long as that lasts, rather than leaving texts out unsaid. It is a change to a
+database, so it needs the owner's go like any other.
+
+**On staging, with two test accounts** in one household, before production: one reads CELLR in English, the other in Dutch. The
+first adds a wine that has no shared profile and has its profile written. The second sees it with "Written in English" and the
+button, taps it, and reads it in Dutch; the first still reads English. Tapping again, as either, costs nothing: `ai_usage`
+has one more row for the first text and one for the second. Merge that wine into another one without a profile: both still
+read their own language. Delete the wine: no row is left for it in `vintage_profile_texts`.
+
+**Rolling back.** Put back the server of before first: it does not use the table. The table can stay. Taking it away is a new
+migration, which writes 0096's `merge_wines` back before it drops the function and the table, and it deletes texts that were
+paid for: export them first.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0101 is applied. "merge_wines
+is not a text this was written for" means that somebody changed that function: find out who and why before anything else. A
+lock timeout: rerun it.
+
+**Known and accepted.**
+
+- The language of the main profile is still told from its words, as before. When it is not clear, nothing is offered.
+- A text kept by a merge as `und-1`, `und-2` is found by its words too. One that no member can read as their language stays
+  in the table and in the export, and is shown to nobody.
+- While one member's profile of a wine is being written, another member who asks for that wine in another language waits, and
+  may be told to try again. Nothing is paid twice.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

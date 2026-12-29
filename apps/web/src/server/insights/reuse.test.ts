@@ -53,6 +53,7 @@ function world(options: { sharedDown?: boolean; notSetUp?: boolean; saveFails?: 
     const repo = {
       getInsight: async (h: string, v: string) =>
         options.notSetUp ? null : { row: rows.get(`${h}:${v}`) ?? null },
+      listTexts: async () => null,
       saveInsight: async (
         h: string,
         v: string,

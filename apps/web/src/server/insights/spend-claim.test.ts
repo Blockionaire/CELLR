@@ -104,6 +104,7 @@ function world(options: { seconds?: number; answer?: "fails" | "no price" | "no 
     const at = (v: string) => `${householdId}:${v}`;
     const repo = {
       getInsight: async (_h: string, v: string) => ({ row: profiles.get(at(v)) ?? null }),
+      listTexts: async () => null,
       saveInsight: async (
         _h: string,
         v: string,

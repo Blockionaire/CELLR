@@ -188,6 +188,33 @@ export function profileWrites(userId: string) {
       throw new Error("could not save the insight");
     },
 
+    /**
+     * The household's own text of a profile in another language than the one it keeps (0101), in place of an earlier one in
+     * that language. False: the database step is not taken.
+     */
+    async saveProfileText(
+      householdId: string,
+      vintageId: string,
+      text: { language: string; output: NonNullable<Json>; model: string; generatedAt: string },
+    ): Promise<boolean> {
+      const db = writer();
+      await assertMember(db, userId, householdId);
+      const { error } = await db.from("vintage_profile_texts").upsert(
+        {
+          household_id: householdId,
+          vintage_id: vintageId,
+          language: text.language,
+          output: text.output,
+          model: text.model,
+          generated_at: text.generatedAt,
+        },
+        { onConflict: "household_id,vintage_id,language" },
+      );
+      if (error && isMissingTable(error)) return false;
+      if (error) throw mapDbError(error);
+      return true;
+    },
+
     /** One more entry in a vintage's value history (it is never rewritten). */
     async addValuation(
       householdId: string,
