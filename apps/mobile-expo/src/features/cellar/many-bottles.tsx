@@ -243,19 +243,20 @@ export function useManyBottles({
     if (open < before) void writes.refresh().catch(() => undefined);
     return open;
   };
-  const follow = useEffectEvent(async (stop: AbortSignal) => {
-    await lookAgain(
+  const follow = useEffectEvent((stop: AbortSignal) =>
+    lookAgain(
       () =>
         stop.aborted ? Promise.resolve(true) : seeOpen().then((open) => open === 0, sessionGone),
       stop,
-    );
-    if (!stop.aborted) setLookedFor(openIds);
-  });
+    ),
+  );
   const following = focused && !movingBack && openIds !== "";
   useEffect(() => {
     if (!following) return;
     const stop = new AbortController();
-    void follow(stop.signal);
+    void follow(stop.signal).then(() => {
+      if (!stop.signal.aborted) setLookedFor(openIds);
+    });
     return () => stop.abort();
   }, [following, openIds]);
   /** Asked for, after the looks by themselves: one that is still where it was then has not moved. */
