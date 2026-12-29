@@ -1,6 +1,6 @@
 import {
   countryName,
-  placeIssue,
+  readGrapes,
   shareWord,
   type RackUnit,
   type RackView,
@@ -39,6 +39,7 @@ import {
   stateOf,
   summaryOf,
   workedOutOf,
+  checksOf,
   type AddResult,
   type Batch,
   type BatchItem,
@@ -85,7 +86,8 @@ import {
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
-import { placeIssueText, SourceTag } from "./fields";
+import { fieldCheckText } from "./check-list";
+import { SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
 import { NotKept } from "./kept-batch";
 import { ScanConsent } from "./scan-consent";
@@ -567,11 +569,18 @@ function Row({
   const changeable = editable(item);
   const derived = workedOutOf(item);
   const workedOut = [
+    derived.type && t(`wineTypes.${derived.type}`),
+    derived.grapes,
     derived.region,
     derived.countryCode && (countryName(derived.countryCode, locale) ?? derived.countryCode),
   ]
     .filter(Boolean)
     .join(" · ");
+  // a grape we do not know is not saved with the wine: said on the card, as nothing else shows it before one tap adds it
+  const unknownGrapes =
+    quick.wine?.choice.kind === "new" && !item.saved && !item.mergedInto
+      ? readGrapes(item.fields.grapes ?? "").unknown
+      : [];
   return (
     <Card>
       <View style={styles.row}>
@@ -611,6 +620,14 @@ function Row({
               <Text variant="small">{workedOut}</Text>
               <SourceTag source="suggested" t={t} />
             </>
+          ) : null}
+          {unknownGrapes.length > 0 ? (
+            <Text variant="small">
+              {t("addBottle.grapesUnknown", {
+                names: unknownGrapes.join(", "),
+                count: unknownGrapes.length,
+              })}
+            </Text>
           ) : null}
           {item.saved && replayText(t, item.saved) ? (
             <Text variant="small">{replayText(t, item.saved)}</Text>
@@ -943,7 +960,9 @@ function QuickConfirm({
       .join(" · ");
   const facts = item.result?.facts ?? null;
   const hardToRead = facts !== null && Object.values(facts.confidence).includes("low");
-  const place = wine?.choice.kind === "new" ? placeIssue(wine.choice.wine) : null;
+  const checks = wine
+    ? checksOf(item, wine.choice).filter((c) => c.kind !== "place" || c.issue.kind === "differs")
+    : [];
   // what the label itself reads, always: a match is never shown without what it was matched from
   const reads = facts
     ? [facts.producer, facts.name, facts.appellation ?? facts.region, facts.year]
@@ -982,9 +1001,11 @@ function QuickConfirm({
           </Text>
         ) : null}
         {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
-        {place?.kind === "differs" ? (
-          <Text variant="small">{placeIssueText(place, locale, t)}</Text>
-        ) : null}
+        {checks.map((check) => (
+          <Text key={"written" in check ? check.written : check.kind} variant="small">
+            {fieldCheckText(check, item.fields, locale, t)}
+          </Text>
+        ))}
         {near > 0 ? <Text>{t("scan.chooseBody")}</Text> : null}
         {quick.vintageMissing ? <Text>{t("mobile.batch.quick.noYear")}</Text> : null}
       </View>

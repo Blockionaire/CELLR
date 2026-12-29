@@ -37,6 +37,14 @@ export function parseYear(text: string, nv: boolean): number | null | undefined 
   return year >= 1800 && year <= latestVintage() ? year : undefined;
 }
 
+/** The vintage as far as it can be checked: one still to come as typed, so that it is said, else as `parseYear`. */
+export function typedYear(text: string, nv: boolean): number | null | undefined {
+  const typed = text.trim();
+  return !nv && /^\d{4}$/.test(typed) && Number(typed) > latestVintage()
+    ? Number(typed)
+    : parseYear(text, nv);
+}
+
 /** A purchase date: a real calendar day, not after `today`. Blank is none (null); anything else is undefined. */
 export function parseDate(text: string, today: string = todayLocal()): string | null | undefined {
   const trimmed = text.trim();

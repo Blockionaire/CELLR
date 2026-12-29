@@ -122,7 +122,13 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
   // puts the country or region it names in the field, nothing more
-  "add/fields.tsx": ['t("addBottle.placeCheck.use", { value: names[i]! })'],
+  "add/fields.tsx": [
+    't("addBottle.fieldCheck.yearKeep", { year: String(year) })',
+    't("addBottle.placeCheck.use", { value: names[i]! })',
+    't("addBottle.fieldCheck.makerKeep")',
+  ],
+  // what one tap puts right in a field of the form
+  "add/check-list.tsx": ["fix"],
   "add/kept-batch.tsx": [
     't("mobile.batch.kept.notNow")',
     't("mobile.batch.kept.open")',

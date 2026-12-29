@@ -60,7 +60,8 @@ export interface CheckInput {
   year: number | null | undefined;
   /** The vintage was hard to read and nobody confirmed it yet. */
   yearUnsure?: boolean;
-  inCellar: InCellar;
+  /** Null when it cannot be said yet: a wine without a producer or a name. */
+  inCellar: InCellar | null;
 }
 
 const LABEL = { read: "labelRead", hard: "labelHard", unread: "labelUnread" } as const;
@@ -139,15 +140,16 @@ export function checkListOf(input: CheckInput, now: Date = new Date()): CheckLin
             ? line("year", "check", "yearHard", "year", { year: String(year) })
             : line("year", "ok", "yearOk", null, { year: String(year) }),
   );
-  lines.push(
-    inCellar.kind === "has"
-      ? line("cellar", "ok", "cellarHas", null, { count: inCellar.bottles })
-      : line(
-          "cellar",
-          inCellar.kind === "new" ? "ok" : inCellar.kind === "near" ? "check" : "unknown",
-          CELLAR[inCellar.kind],
-        ),
-  );
+  if (inCellar)
+    lines.push(
+      inCellar.kind === "has"
+        ? line("cellar", "ok", "cellarHas", null, { count: inCellar.bottles })
+        : line(
+            "cellar",
+            inCellar.kind === "new" ? "ok" : inCellar.kind === "near" ? "check" : "unknown",
+            CELLAR[inCellar.kind],
+          ),
+    );
   return lines;
 }
 

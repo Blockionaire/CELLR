@@ -26,6 +26,8 @@ export type FieldCheck = {
   | { field: "year"; kind: "future" | "old"; year: number }
 );
 
+export type GrapeSlip = Extract<FieldCheck, { kind: "slip" }>;
+
 /** Older than this is asked about: such bottles exist, but a slip of the pen is likelier. */
 const OLD = 1900;
 
@@ -51,7 +53,7 @@ export function checkFields(fields: CheckedFields, now: Date = new Date()): Fiel
     producerCheck(fields),
     typeCheck(fields),
     placeCheck(fields),
-    ...grapeSlips(fields),
+    ...grapeSlips(fields.grapes),
     vintageCheck(fields.year, now),
   ].filter((c): c is FieldCheck => c !== null);
 }
@@ -111,9 +113,10 @@ function placeCheck(fields: DraftFields): FieldCheck | null {
   );
 }
 
-function grapeSlips(fields: DraftFields): FieldCheck[] {
-  const written = splitGrapes(fields.grapes ?? "");
-  return written.flatMap((slip): FieldCheck[] => {
+/** The grapes that are probably a slip of the pen for one we know, each with the text put right. */
+export function grapeSlips(text: string | undefined): GrapeSlip[] {
+  const written = splitGrapes(text ?? "");
+  return written.flatMap((slip): GrapeSlip[] => {
     const use = grapeNamed(slip) === null ? likelyGrape(slip) : null;
     if (!use) return [];
     const grapes = written.map((g) => (g === slip ? use : g)).join(", ");
