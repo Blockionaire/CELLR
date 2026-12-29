@@ -1,6 +1,7 @@
 import {
   countryName,
   placeLine,
+  recordDifferences,
   type ResolveReason,
   type ScanResult,
   type WineSummary,
@@ -12,15 +13,21 @@ import { useLocale } from "use-intl";
 import type { ScanFlow } from "../../scan/flow";
 import {
   conflictsOf,
+  creditOf,
   existingOrigins,
   fieldsProblem,
   groupedSources,
   nearlyOwn,
   newWineOrigins,
   offeredBy,
+  recordOf,
+  recordsOf,
   reviewOf,
+  takeFromRecord,
   vintageSource,
   whyOf,
+  withoutRecord,
+  withRecord,
   type Review,
 } from "../../scan/review";
 import type { ScanDraft } from "../../scan/store";
@@ -38,6 +45,7 @@ import { NewWineFields, WineOption, YearField } from "./fields";
 import { useOwnCellar, type AddScope } from "./hooks";
 import { OwnWineSearch } from "./own-wine-search";
 import { fieldsAfterSearch, searchStart } from "./own-wines";
+import { RecordSuggestions, RecordUsed } from "./record-suggestions";
 
 /**
  * THE REVIEW AFTER A SCAN (the web's `ScanReview`, for one bottle): what the label says, and how sure each part is.
@@ -50,7 +58,10 @@ import { fieldsAfterSearch, searchStart } from "./own-wines";
  */
 
 /** What the review reads of a scan: the single scan's draft, or one photo of a batch. */
-export type ReviewDraft = Pick<ScanDraft, "choice" | "fields" | "editingNew" | "year" | "saved"> & {
+export type ReviewDraft = Pick<
+  ScanDraft,
+  "choice" | "fields" | "record" | "editingNew" | "year" | "saved"
+> & {
   /** Something of it is on its way (a reading, a save): nothing can be changed meanwhile. */
   busy: string | null;
 };
@@ -108,6 +119,10 @@ export function ScanReview({
   const wineLocked = locked || wineLockedNote !== null;
   const status = statusText(t, review, result);
   const chosen = draft.choice?.kind === "existing" ? draft.choice.wine : null;
+  // an external source's record used for the new wine: what it filled in, and where the label says something else
+  const used = draft.record;
+  const record = recordOf(result, used);
+  const origins = newWineOrigins(review, draft.fields, used);
   const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
   // what it is; whether it is in the cellar already; and why it is offered
   const detailOf = (w: WineSummary, why: ResolveReason[] = whyOf(result, w.id)) => {
@@ -209,7 +224,25 @@ export function ScanReview({
               {review.status !== "new" && review.status !== "unread" ? (
                 <Text variant="title">{t("scan.newTitle")}</Text>
               ) : null}
-              {review.typeNote ? (
+              {record && used ? (
+                <RecordUsed
+                  disabled={wineLocked}
+                  filled={creditOf(used) !== null}
+                  hit={record}
+                  onWithout={() => flow.editNew(withoutRecord(draft.fields, used), null)}
+                  t={t}
+                />
+              ) : !wineLocked ? (
+                <RecordSuggestions
+                  onUse={(hit) => {
+                    const next = withRecord(review, result, draft.fields, hit);
+                    flow.editNew(next.fields, next.record);
+                  }}
+                  records={recordsOf(result)}
+                  t={t}
+                />
+              ) : null}
+              {review.typeNote && origins.type.source !== "record" ? (
                 <Text variant="small">
                   {review.typeNote.kind === "suggested"
                     ? t(
@@ -226,7 +259,19 @@ export function ScanReview({
                 fields={draft.fields}
                 focus={focus === "producer" || focus === "name" ? focus : null}
                 onChange={(fields) => flow.editNew(fields)}
-                origins={newWineOrigins(review, draft.fields)}
+                origins={origins}
+                record={
+                  record && used
+                    ? {
+                        provider: record.provider!.name,
+                        differs: recordDifferences(draft.fields, record),
+                        onTake: (field) => {
+                          const next = takeFromRecord(draft.fields, used, field, record);
+                          flow.editNew(next.fields, next.record);
+                        },
+                      }
+                    : null
+                }
                 t={t}
               />
               <FieldsProblem draft={draft} t={t} />

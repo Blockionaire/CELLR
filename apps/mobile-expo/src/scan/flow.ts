@@ -12,7 +12,7 @@ import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../a
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
 import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
-import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
+import { EMPTY_FIELDS, newWineOf, recordAfter, reviewOf, type UsedRecord } from "./review";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
 /**
@@ -223,9 +223,10 @@ export interface ScanFlow {
   choose(choice: WineChoice): void;
   /**
    * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
-   * (none while one is missing). The key stays, as with `choose`.
+   * (none while one is missing). The key stays, as with `choose`. `record`: the external source's record used from now
+   * on, or null for none any more; left out, it stays, less the fields that changed.
    */
-  editNew(fields: DraftFields): void;
+  editNew(fields: DraftFields, record?: UsedRecord | null): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
   /**
@@ -374,6 +375,7 @@ export function createScanFlow(deps: {
             result,
             choice: defaultChoice(result),
             fields: review.start,
+            record: null,
             editingNew: review.startsNew,
             year: yearOf(result.facts),
             readUncertain: false,
@@ -430,6 +432,7 @@ export function createScanFlow(deps: {
         consentNeeded: false,
         choice: null,
         fields: EMPTY_FIELDS,
+        record: null,
         editingNew: false,
         year: null,
         key: newKey(),
@@ -453,6 +456,7 @@ export function createScanFlow(deps: {
       store.update(draft.id, {
         result: BY_HAND,
         fields: EMPTY_FIELDS,
+        record: null,
         editingNew: true,
         readUncertain: false,
         consentNeeded: false,
@@ -478,12 +482,14 @@ export function createScanFlow(deps: {
       });
     },
 
-    editNew(fields) {
+    editNew(fields, given) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved || !draft.result) return;
-      const wine = newWineOf(fields);
+      const record = recordAfter(draft.record, draft.fields, fields, given);
+      const wine = newWineOf(fields, record);
       store.update(draft.id, {
         fields,
+        record,
         editingNew: true,
         choice: wine ? { kind: "new", wine } : null,
         wineId: null,
