@@ -1,3 +1,4 @@
+import "server-only";
 import { checkFields, type WineType } from "@cellr/domain";
 import { logInfo } from "@/server/log";
 
