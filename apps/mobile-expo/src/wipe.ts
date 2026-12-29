@@ -14,6 +14,7 @@ import type { movedNotes } from "./features/places/moved";
 import type { lastTaken } from "./features/places/rack3d/last-taken";
 import type { BatchStore } from "./scan/batch";
 import type { BatchKeep } from "./scan/batch-keep";
+import type { Language } from "./i18n/language";
 import type { SavedCopies } from "./offline/saved-copy";
 import type { PhotoFileRegistry } from "./scan/photo-files";
 import type { OneScanKeep } from "./scan/kept-scan";
@@ -52,6 +53,7 @@ import type { ScanStore } from "./scan/store";
  * 17. what counts towards asking for a rating: how often something went well, since when, and when something went wrong
  *     (features/review). The date of the last ask stays, and is all that stays: Apple counts its prompts for the phone,
  *     and it says nothing of whom.
+ * 18. which language the app speaks for whom: in memory and its file (i18n/language.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -87,6 +89,7 @@ export interface WipeParts {
   keptScan: Pick<OneScanKeep, "wipe">;
   listWish: Pick<ListWish, "clear">;
   review: Pick<ReviewPrompt, "forget">;
+  language: Pick<Language, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -111,5 +114,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.keptScan.wipe(),
     () => parts.listWish.clear(),
     () => parts.review.forget(),
+    () => parts.language.clear(),
   ];
 }
