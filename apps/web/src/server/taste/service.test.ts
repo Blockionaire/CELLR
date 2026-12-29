@@ -60,6 +60,7 @@ describe("the taste profile service", () => {
     listMyTastings: vi.fn(async () => [row(), row({ wineId: "w2", vintageId: "v2" })]),
     listInsights: vi.fn(async () => new Map()),
     listAvailableVintages: vi.fn(async (_h: string, ids: string[]) => new Set(ids)),
+    listPaid: vi.fn(async () => new Map()),
     getPreferences: vi.fn(async () => ({ ...NO_PREFERENCES, body: 4 })),
     savePreferences: vi.fn(async () => true),
     ...over,
@@ -103,6 +104,39 @@ describe("the taste profile service", () => {
       ["v1", true],
       ["v2", true],
     ]);
+  });
+
+  it("the best value: asked in my household and its currency, only for wines I rated highly", async () => {
+    const rows = [
+      row({ wineId: "a", vintageId: "va", score: 9 }),
+      row({ wineId: "b", vintageId: "vb", score: 8 }),
+      row({ wineId: "c", vintageId: "vc", score: 10 }),
+      row({ wineId: "d", vintageId: "vd", score: 4 }),
+    ];
+    const listPaid = vi.fn(
+      async () =>
+        new Map([
+          ["va", 1500],
+          ["vb", 900],
+          ["vc", 3000],
+        ]),
+    );
+    const view = await service(
+      repo({ listMyTastings: vi.fn(async () => rows), listPaid }),
+    ).profile();
+    expect(listPaid).toHaveBeenCalledWith("h-active", ["va", "vb", "vc"], "EUR");
+    expect(view.currency).toBe("EUR");
+    expect(view.bestValue).toMatchObject([
+      { vintageId: "vb", paidCents: 900, available: true },
+      { vintageId: "va", paidCents: 1500 },
+      { vintageId: "vc", paidCents: 3000 },
+    ]);
+  });
+
+  it("too few wines rated highly: no prices are read", async () => {
+    const r = repo();
+    expect((await service(r).profile()).bestValue).toEqual([]);
+    expect(r.listPaid).not.toHaveBeenCalled();
   });
 
   it("no example wines: no availability lookup", async () => {
