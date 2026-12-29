@@ -334,6 +334,29 @@ export function grapeNotes(
   return { renamed, unknown: unknown.filter((g) => g !== last && !own.has(grapeKey(g))) };
 }
 
+/** One grape that the table keeps under more than one of its own names: the name follows the country it grows in. */
+const ONE_GRAPE: ReadonlyArray<readonly GrapeName[]> = [
+  ["Albariño", "Alvarinho"],
+  ["Blaufränkisch", "Kékfrankos", "Lemberger"],
+  ["Carignan", "Carignano", "Cariñena", "Mazuelo"],
+  ["Garnacha", "Grenache"],
+  ["Macabeo", "Viura"],
+  ["Monastrell", "Mourvèdre"],
+  ["Moscatel", "Moscato", "Muscat"],
+  ["Nielluccio", "Sangiovese"],
+  ["Pinot Bianco", "Pinot Blanc", "Weissburgunder"],
+  ["Pinot Grigio", "Pinot Gris", "Grauburgunder"],
+  ["Primitivo", "Zinfandel"],
+  ["Refosco", "Refošk"],
+  ["Schiava", "Trollinger"],
+  ["Silvaner", "Sylvaner"],
+  ["Aragonez", "Tempranillo", "Tinta Roriz"],
+];
+
+/** The same grape, also where one name is another country's ("Garnacha" and "Grenache"). */
+export const sameVariety = (a: GrapeName, b: GrapeName): boolean =>
+  a === b || ONE_GRAPE.some((names) => names.includes(a) && names.includes(b));
+
 export interface GrapesEdit {
   /** What goes in the patch; null when the person changed nothing. */
   patch: { grapes?: string[]; grapesRemoved?: string[] } | null;

@@ -383,6 +383,50 @@ Each is a signal to check, not a verdict.
 
 ### B. Shared wine knowledge base
 
+**Rules built, not used yet** (`packages/domain`, no table, no switch, nothing calls them):
+
+- `checked-identity.ts`: when two wines are exactly the same. Producer, full name, country, place, type, colour, vintage
+  or explicitly non-vintage, and millilitres must all be known and equal. The answer is same, different or unresolved,
+  and unresolved is never reused. A wine of which only a country or a whole region is known ("Bordeaux", unless the label
+  says "Bordeaux AOC") has no identity. A few broad names are the whole legal origin of their wines (California, Western
+  Cape, Burgenland, "Vin de France"): those count, and are shared only when the label itself says them. The keys are pinned in a test: a change in them needs a higher `IDENTITY_RULES`.
+- `shared-profile.ts`: what each field of a researched profile rests on, and whether the profile is shared, shared
+  without its doubtful fields, or kept private and why. A text that rests on a dropped fact goes as a whole; a harmless
+  sentence that no field supports (a share of the blend, a year of the house's history) goes alone. When nothing of the
+  summary is left, the profile stays private; only a summary that would be lost for the shares of its blend loses the
+  shares instead. Without the label's text nothing is shared. `publicWineProfile` builds what is shared from a fixed list of fields.
+- `public-text.ts`: text that may not be shown to strangers (markup, links, contact details, instructions to an AI) and
+  claims a wine profile should not make (health, awards, money).
+
+One clearly read scan that the person confirmed is enough, and a wine needs no outside record. What still has to come from
+the server: its own reading of the label with its text, a colour for sparkling, sweet and fortified wine, and whether the
+bottle size was read or chosen.
+
+**Conditions for the first caller.** The rules hold a name against the label's words, but cannot see that a word is
+missing from the name when it is not on a list. Before anything is shared, one of these must be in place: a label reader
+whose mistakes on these three were measured on real labels, or a second, separate scan that gives the same identity.
+
+- _A vineyard or cuvée that is on the label and not in the name_ ("Riesling" for "Riesling Alte Lay").
+- _Two estates with the same name_ in one place.
+- _A house's own numbering_ ("MV17", "Itération"), which tells two releases apart without a word such as "edition".
+
+A printed base year or disgorgement is no part of the identity, so a look-up by key finds one profile for all of them.
+`compareIdentities` tells them apart only when it is given the text of both labels.
+
+**Known limits.**
+
+- _Lists of words are never complete._ An instruction or a claim in other words passes `public-text.ts`. A shared text is
+  therefore always a stranger's text: shown as plain text, and given to any later prompt as data, never as instructions.
+- _A personalised label is not recognised._ "Voor Opa" beside a real house reads like any other cuvée, and the name on it
+  may be a person's. **Proposed safeguard, not decided:** a profile is only stored as shared when the wine is also known
+  from outside this one household: an outside record we may use names the same wine, or a second household has exactly the
+  same identity. Until then the first household keeps its profile, and beside it only a fingerprint of the identity (no
+  words), which goes when that household goes. The same household's second scan is no proof: it is the same label.
+  - Cost to sharing: none for a wine with a record. Any other wine is researched twice instead of once, by its first two
+    households, and is shared from the third on; a wine only one household ever has is never shared, which costs nothing.
+  - What is left: two households with the same personalised bottle. Only somebody with that same label finds the profile,
+    as long as shared profiles are looked up by exact identity and never listed, searched or suggested.
+
 Develop a curated, reusable catalogue of confirmed wine identities, with trustworthy provenance:
 
 - producers;
