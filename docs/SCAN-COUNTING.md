@@ -37,11 +37,20 @@ before anything was sent to the AI (the platform budget or the person's share sa
 the give-back does not know why the reading failed.
 
 **A very slow reading ends in time.** The platform stops the route at 60 seconds, and a function stopped there gives
-nothing back and records no usage. So the model's time ends 10 seconds earlier, counted from the route's start
-(`server/ai/label-deadline.ts`): an attempt waits at most what is left, the one repair is only started with at least 5
-seconds left, and with less than that before the first attempt nothing is reserved or asked. The last 10 seconds are for
-recording the usage and giving the place back. Only when those steps themselves take longer than that does the place stay
-counted, which is never more open.
+nothing back and records no usage. So the model's time ends 5 seconds earlier, counted from when the request came in, before the
+sign-in is checked and the upload read (`server/ai/label-deadline.ts`). A request to the model waits at most what is left,
+and with less than 5 seconds left it is not sent. That is looked at right before each one is sent, after the reservation,
+the consent and the budget, since those take time too:
+
+- **the first one not sent**: the budget's hold is settled at zero, the place is given back (it uses one of the 20) and in
+  a batch the reading is given back;
+- **the repair not sent**: the answer stays unusable, and what the first attempt really used is recorded.
+
+**Why 5 seconds.** Every second kept free is taken from slow readings that would still have worked, so it is what the
+worst way out needs: four small writes one after the other (the usage, once more if that failed, the place, the batch's
+reading) at a second each, many times what one normally takes, and one second for what our own clock cannot see (the
+platform starting the function, the answer going out). When it still takes longer, the place stays counted and the budget
+keeps the hold, which is never more open.
 
 **Without 0097** (the function is missing: `PGRST202`, or a `42883` that names it; or the server has no service role), the scan is
 counted up front with `consume_app_rate_limit`, as before this change. That is never more open than today. Every other

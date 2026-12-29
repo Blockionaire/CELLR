@@ -39,10 +39,11 @@ export interface GenerateObjectRequest<T> {
   maxOutputTokens: number;
   timeoutMs: number;
   /**
-   * For a caller with a deadline of its own (the sommelier, a wine profile, a label photo): the milliseconds this call may still
-   * take, asked before each attempt. An attempt then waits at most the smaller of this and `timeoutMs`, and the one
-   * repair is only made with at least `MIN_REPAIR_MS` (openai.ts) left; otherwise the call ends `invalid`, as after
-   * a repair that failed. Absent (any other task): each attempt gets `timeoutMs`, exactly as before.
+   * For a caller with a deadline of its own (the sommelier, a wine profile, a label photo): the milliseconds this call
+   * may still take, asked right before each request is sent. A request waits at most the smaller of this and
+   * `timeoutMs`, and with less than `MIN_ATTEMPT_MS` (openai.ts) left it is not sent: the first then ends `timeout`
+   * with `usage.notSent`, a repair `invalid`, as after one that failed. Absent (any other task): each attempt gets
+   * `timeoutMs`, exactly as before.
    */
   timeLeftMs?: () => number;
   /** Lower = the same question gets the same answer more often. Left to the model when absent. */
@@ -72,7 +73,7 @@ export interface AiUsage {
    * dropped connection or an error answer leaves it false: the cost is then unknown, not zero.
    */
   reported?: boolean;
-  /** No request was made at all (the platform budget said no): a confirmed cost of 0. */
+  /** No request was made at all (the platform budget said no, or it was too late for one): a confirmed cost of 0. */
   notSent?: boolean;
   /** The platform budget's hold for this call, released when the usage is recorded. */
   budgetHold?: { id: string; estimateUsdMicro: number };

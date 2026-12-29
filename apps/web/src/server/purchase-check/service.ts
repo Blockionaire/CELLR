@@ -158,7 +158,7 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       photo: Uint8Array;
       /** What the phone's own OCR read on the label; absent when it did not try. Never stored. */
       labelText?: string | null;
-      /** The milliseconds the AI may still take, from the route's start (`labelTimeLeft`). Absent: from this call. */
+      /** The milliseconds the AI may still take, from when the request came in (`labelTimeLeft`). Absent: from this call. */
       timeLeftMs?: () => number;
     }): Promise<PurchaseRecognition> {
       const timeLeftMs = input.timeLeftMs ?? labelTimeLeft();

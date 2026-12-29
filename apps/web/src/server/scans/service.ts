@@ -276,7 +276,7 @@ export function createScanService(deps: ScanDeps) {
        * batch's bookkeeping (server/scan-sessions).
        */
       onPath?: (path: ScanAnswerPath | "refused") => void;
-      /** The milliseconds the AI may still take, from the route's start (`labelTimeLeft`). Absent: from this call. */
+      /** The milliseconds the AI may still take, from when the request came in (`labelTimeLeft`). Absent: from this call. */
       timeLeftMs?: () => number;
     }): Promise<ScanResult> {
       const timeLeftMs = input.timeLeftMs ?? labelTimeLeft();
@@ -435,10 +435,11 @@ export function createScanService(deps: ScanDeps) {
           input.onPath?.("model"); // it was sent, whatever became of it
           throw error;
         });
-        // A call the platform budget or the consent check stopped was never sent: nothing was paid or read, so the
-        // reading is given back; and a consent refusal that sent nothing has no usage to record.
+        // A call the platform budget, the consent check or the clock stopped was never sent: nothing was paid or read,
+        // so the reading is given back. Its usage is still recorded (at zero, which settles its hold), except for a
+        // consent refusal that holds nothing.
         input.onPath?.(
-          result.ok || (result.kind !== "budget" && !sentNothing(result)) ? "model" : "refused",
+          result.ok || (result.kind !== "budget" && !result.usage.notSent) ? "model" : "refused",
         );
         if (!sentNothing(result))
           await deps

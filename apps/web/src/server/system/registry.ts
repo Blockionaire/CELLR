@@ -690,7 +690,7 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan. The model's time ends 10 s before the route's limit (server/ai/label-deadline.ts, shared with Koopcheck), so the usage is recorded and a failed scan given back before the platform stops the request; a repair that no longer fits is not started.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan. The model's time ends 5 s before the route's limit, counted from when the request came in (server/ai/label-deadline.ts, shared with Koopcheck), so the usage is recorded and a failed scan given back before the platform stops the request; a request to the model that no longer fits is not sent.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [
@@ -1253,6 +1253,8 @@ const components = [
       W + "server/ai/evaluation.ts",
       W + "server/ai/label-deadline.ts",
       W + "server/ai/openai.ts",
+      // tests only: the provider above on a clock the test holds
+      W + "server/ai/slow-provider.fixture.ts",
       W + "server/ai/budget.ts",
       W + "server/ai/models.ts",
       W + "server/ai/pricing.ts",
@@ -2450,11 +2452,11 @@ const edges: SystemEdge[] = [
     "api-v1",
     "ai-gateway",
     "control",
-    "the two label photo routes (POST /scans, Koopcheck's recognize) start the clock of the model's time before they read the upload; they call no model themselves",
-    web("app/api/v1/scans/route.ts", "const timeLeftMs = labelTimeLeft();"),
+    "the two label photo routes (POST /scans, Koopcheck's recognize) set the model's time from when the request came in; they call no model themselves",
+    web("app/api/v1/scans/route.ts", "const timeLeftMs = labelTimeLeft(receivedAt);"),
     web(
       "app/api/v1/sommelier/purchase-check/recognize/route.ts",
-      "const timeLeftMs = labelTimeLeft();",
+      "const timeLeftMs = labelTimeLeft(receivedAt);",
     ),
   ),
   edge(

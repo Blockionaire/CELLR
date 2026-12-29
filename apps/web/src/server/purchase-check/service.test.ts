@@ -13,7 +13,10 @@ import {
   type TasteTasting,
 } from "@cellr/domain";
 import { refusedForConsent } from "@/server/ai/consent";
-import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
+import { labelTimeLeft } from "@/server/ai/label-deadline";
+import { costOf } from "@/server/ai/pricing";
+import { slowProvider } from "@/server/ai/slow-provider.fixture";
+import type { AiUsage, GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
 import type { WineTraitsRow } from "./repository";
 import { createPurchaseCheckService, type PurchaseCheckDeps } from "./service";
 
@@ -71,6 +74,8 @@ function setup(
     answer?: RawExtraction | "unavailable" | "timeout" | "budget";
     share?: "day" | "month";
     noAi?: boolean;
+    /** Another provider than the one that answers at once (server/ai/slow-provider.fixture.ts). */
+    llm?: LlmProvider;
     limited?: boolean;
     rejectPhoto?: boolean;
     items?: CellarItem[];
@@ -89,6 +94,8 @@ function setup(
   const state = {
     requests: [] as GenerateObjectRequest<unknown>[],
     usage: [] as Array<{ task: string; status: string; householdId: string | null }>,
+    /** The recorded usage itself, with the budget's hold it settles. */
+    settled: [] as AiUsage[],
     /** Reserved a place in the hourly scan budget (B9, 0097). */
     spent: 0,
     /** Places still counted: only a read label keeps its place. */
@@ -160,7 +167,7 @@ function setup(
       if (options.tasteFails) throw new Error("taste gone");
       return { tastings: options.tastings ?? [], preferences: NO_PREFERENCES };
     },
-    llm: options.noAi ? null : llm,
+    llm: options.noAi ? null : (options.llm ?? llm),
     scanRoom: async () => {
       state.spent += 1;
       if (options.limited) throw new DomainError("RATE_LIMITED");
@@ -171,8 +178,9 @@ function setup(
         },
       };
     },
-    recordUsage: async ({ task, status, householdId }) => {
+    recordUsage: async ({ task, status, householdId, usage }) => {
       state.usage.push({ task, status, householdId });
+      state.settled.push(usage);
     },
     now: () => new Date("2026-11-07T12:00:00Z"),
   };
@@ -320,6 +328,39 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
     });
     expect(late.state.requests).toHaveLength(0);
     expect(late.state.spent).toBe(0);
+  });
+
+  it("the checks used up the time: a first request is not sent and costs nothing, a repair leaves the first one's usage", async () => {
+    const late = slowProvider({ hold: 6_100, answers: [raw()] });
+    const first = setup({ llm: late.llm });
+    expect(
+      await first.service.recognize({
+        photo,
+        timeLeftMs: labelTimeLeft(-44_000, () => late.clock.t),
+      }),
+    ).toMatchObject({ wine: null, reason: "ai-down" });
+    expect(late.sent()).toBe(0);
+    expect(first.state.spent).toBe(1);
+    expect(first.state.counted).toBe(0);
+    expect(first.state.settled[0]).toMatchObject({
+      notSent: true,
+      budgetHold: { id: "hold-1" },
+    });
+    expect(costOf(first.state.settled[0]!).usdMicro).toBe(0);
+
+    const slow = slowProvider({ answer: 48_000, consent: [0, 2_100], answers: ["no", raw()] });
+    const repair = setup({ llm: slow.llm });
+    expect(
+      await repair.service.recognize({ photo, timeLeftMs: labelTimeLeft(0, () => slow.clock.t) }),
+    ).toMatchObject({ wine: null, reason: "ai-down" });
+    expect(slow.sent()).toBe(1);
+    expect(repair.state.counted).toBe(0);
+    expect(repair.state.settled[0]).toMatchObject({
+      tokensIn: 900,
+      tokensOut: 60,
+      reported: true,
+    });
+    expect(repair.state.settled[0]!.notSent).toBeUndefined();
   });
 
   it("without consent for wine recognition: nothing is sent, spent or recorded; the manual path stays", async () => {
