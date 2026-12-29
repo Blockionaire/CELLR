@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { AddBottlesSchema } from "@cellr/domain";
-import { getAutoProfile } from "@/server/env";
+import { autoProfileCanRun } from "@/server/env";
 import { authed, created, readJson } from "@/server/http";
 import { addThenProfile } from "@/server/insights/auto-profile";
 import { servicesFor } from "@/server/services";
@@ -29,7 +29,8 @@ export const POST = authed(async ({ request, ctx, startedAt }) => {
         profileAfterAdd: services.profileAfterAdd,
       },
       input,
-      { enabled: getAutoProfile(), later: after, startedAt },
+      // on only when it can really run: the switch, the AI key and both budgets (otherwise nobody would write it)
+      { enabled: autoProfileCanRun(), later: after, startedAt },
     ),
   );
 });

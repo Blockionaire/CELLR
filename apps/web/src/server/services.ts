@@ -83,7 +83,7 @@ import { createInsightsService, toInsightView } from "@/server/insights/service"
 import { profileAfterAdd } from "@/server/insights/auto-profile";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
-  getAutoProfile,
+  autoProfileCanRun,
   getFeatures,
   getScanBeta,
   getRatingWeights,
@@ -321,7 +321,7 @@ export function servicesFor(ctx: RequestContext) {
     profileAfterAdd: (added: Parameters<typeof profileAfterAdd>[1], startedAt: number) =>
       profileAfterAdd(
         {
-          enabled: getAutoProfile(),
+          enabled: autoProfileCanRun(),
           householdOf: arrivals.householdOf,
           isActive: async (householdId) => (await household()).id === householdId,
           bottlesOf: arrivals.bottlesOf,

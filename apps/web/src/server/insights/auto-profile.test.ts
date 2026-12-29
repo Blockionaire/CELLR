@@ -559,6 +559,29 @@ describe("the automatic profile goes through what a tap goes through, and more s
     expect(same.calls.map((c) => c.webSearch)).toEqual([true, undefined]);
   });
 
+  it("the wine removed, or its last bottle gone, before the call: nothing is sent", async () => {
+    const gone = new DomainError("NOT_FOUND");
+    for (const second of [async () => ({ ...detail, bottles: [] }), async () => Promise.reject(gone)]) {
+      const looks = [async () => detail, second];
+      const { calls, repo, service } = profiles({
+        vintage: async () => (looks.length > 1 ? looks.shift()! : looks[0]!)(),
+      });
+      await expect(
+        service.generate("v1", { automatic: true, householdId: "h1", deadline: T0 + 200_000 }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(calls).toHaveLength(0);
+      expect(repo.saveInsight).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a tap is not held to it: it reads the wine once, as before", async () => {
+    const vintage = vi.fn(async () => detail);
+    const { calls, service } = profiles({ vintage });
+    await service.generate("v1");
+    expect(calls).toHaveLength(1);
+    expect(vintage).toHaveBeenCalledTimes(2); // the start, and once more for the answer, as before
+  });
+
   it("a deadline too near for a whole call: no paid call is started", async () => {
     const { calls, service } = profiles();
     await expect(

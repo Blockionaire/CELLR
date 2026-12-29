@@ -537,7 +537,8 @@ export function createInsightsService(deps: InsightsDeps) {
      * `householdId` (automatic only): the household that received the bottles. Everything is read, claimed and
      * written for that one; when it is no longer the person's active household (they switched, or left), it stops
      * (CONFLICT): at the start, before EVERY paid call (the one without search after a failed research too), and
-     * again before the profile is kept. `deadline`: no paid call may still run then.
+     * again before the profile is kept. Before every paid call the wine must also still be there with a bottle in the
+     * cellar (NOT_FOUND otherwise). `deadline`: no paid call may still run then.
      */
     async generate(
       vintageId: string,
@@ -547,9 +548,16 @@ export function createInsightsService(deps: InsightsDeps) {
         deadline,
       }: { automatic?: boolean; householdId?: string; deadline?: number } = {},
     ): Promise<VintageInsightView> {
-      const stillThere = async () => {
-        if (householdId !== undefined && (await deps.household()).id !== householdId)
+      /**
+       * The automatic profile only: still the household it is for. `beforePaying`: and the wine is still there with a
+       * bottle in the cellar (read again; a wine removed meanwhile is NOT_FOUND), right before every paid call.
+       */
+      const stillThere = async (beforePaying = false) => {
+        if (householdId === undefined) return;
+        if ((await deps.household()).id !== householdId)
           throw new DomainError("CONFLICT", "The household changed.");
+        if (beforePaying && (await deps.vintage(vintageId)).bottles.length === 0)
+          throw new DomainError("NOT_FOUND");
       };
       const { id, currency } = await deps.household();
       if (householdId !== undefined && id !== householdId)
@@ -658,8 +666,9 @@ export function createInsightsService(deps: InsightsDeps) {
           const timeoutMs = research ? PAID_CALL_MS.research : PAID_CALL_MS.plain;
           // never a paid call that could outlive the claim it is made under
           if (leftMs() < timeoutMs) throw aiAway();
-          // the automatic profile: still the household it is for, right before every paid call
-          await stillThere();
+          // the automatic profile: still the household it is for, and the wine still there with a bottle, right
+          // before every paid call
+          await stillThere(true);
           return deps.llm!.generateObject({
             task: "wine_insight",
             model: "chat",

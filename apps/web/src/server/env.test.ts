@@ -104,6 +104,53 @@ describe("getAutoProfile (CELLR_AUTO_PROFILE)", () => {
   });
 });
 
+describe("autoProfileCanRun: the switch, the AI key and both budgets", () => {
+  const all = {
+    CELLR_AUTO_PROFILE: "on",
+    OPENAI_API_KEY: "test-key",
+    AI_BUDGET_PERSON_DAILY_USD: "1",
+    AI_BUDGET_DAILY_USD: "10",
+  };
+  const set = (over: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries({ ...all, ...over })) vi.stubEnv(name, value);
+  };
+
+  it("runs only with all of them; monthly amounts count as well", async () => {
+    set({});
+    expect((await load()).autoProfileCanRun()).toBe(true);
+    set({
+      AI_BUDGET_PERSON_DAILY_USD: undefined,
+      AI_BUDGET_PERSON_MONTHLY_USD: "20",
+      AI_BUDGET_DAILY_USD: undefined,
+      AI_BUDGET_MONTHLY_USD: "100",
+    });
+    expect((await load()).autoProfileCanRun()).toBe(true);
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it("any one missing: it does not run, and says once which names (never a value)", async () => {
+    for (const over of [
+      { CELLR_AUTO_PROFILE: " on " },
+      { OPENAI_API_KEY: undefined },
+      { AI_BUDGET_PERSON_DAILY_USD: undefined },
+      { AI_BUDGET_DAILY_USD: undefined },
+    ]) {
+      logWarn.mockReset();
+      set(over);
+      const env = await load();
+      expect(env.autoProfileCanRun(), JSON.stringify(over)).toBe(false);
+      env.autoProfileCanRun();
+      const said = logWarn.mock.calls;
+      if (over.CELLR_AUTO_PROFILE !== undefined) expect(said).toEqual([]);
+      else {
+        expect(said).toHaveLength(1);
+        expect(said[0]![0]).toBe("auto_profile_cannot_run");
+        expect(JSON.stringify(said[0])).not.toContain("test-key");
+      }
+    }
+  });
+});
+
 describe("getPublicSite (the public website)", () => {
   it("nothing set: no address, nothing indexed, no App Store link", async () => {
     for (const name of ["CELLR_SITE_URL", "CELLR_PUBLIC_INDEXING", "CELLR_APP_STORE_URL"])
