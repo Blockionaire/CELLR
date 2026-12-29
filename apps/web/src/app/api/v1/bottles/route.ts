@@ -18,8 +18,8 @@ export const maxDuration = 300;
  * With CELLR_AUTO_PROFILE on, the answer says `autoProfile: true` and, after it, a wine that came in for the first
  * time may get its profile by itself (docs/AUTO-PROFILE.md); the add never waits for it and never fails with it.
  */
-export const POST = authed(async ({ request, ctx }) => {
-  const startedAt = Date.now();
+export const POST = authed(async ({ request, ctx, startedAt }) => {
+  // the deadline counts from the route's entry (`authed`), before the session was looked up
   const input = await readJson(request, AddBottlesSchema);
   const services = servicesFor(ctx);
   return created(

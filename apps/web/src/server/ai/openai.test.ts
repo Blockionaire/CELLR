@@ -681,12 +681,31 @@ describe("a caller's deadline (the sommelier's, per request)", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
-  it("a deadline that leaves nothing still sends a valid (1 ms) timeout, never a thrown error", async () => {
+  it("a deadline that has passed: nothing is sent, nothing is paid, and the call ends timeout (never a throw)", async () => {
+    for (const left of [-5, 0, 0.5]) {
+      const { fetcher, calls } = fakeFetch(reply({ producer: "Bollinger" }));
+      const result = await createOpenAiProvider(env, fetcher).generateObject(
+        request({ timeoutMs: 30_000, timeLeftMs: () => left }),
+      );
+      expect(result).toMatchObject({ ok: false, kind: "timeout", usage: { notSent: true } });
+      expect(calls).toHaveLength(0);
+    }
+    // with a web search as well
+    const { fetcher, calls } = fakeFetch(reply({ producer: "Bollinger" }));
+    const searched = await createOpenAiProvider(env, fetcher).generateObject(
+      request({ timeoutMs: 30_000, timeLeftMs: () => 0, webSearch: true }),
+    );
+    expect(searched).toMatchObject({ ok: false, kind: "timeout", usage: { notSent: true } });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a deadline that still leaves a little: the attempt is sent, and waits at most that", async () => {
     const slow = hanging();
     const result = await createOpenAiProvider(env, slow.fetcher).generateObject(
-      request({ timeoutMs: 30_000, timeLeftMs: () => -5 }),
+      request({ timeoutMs: 30_000, timeLeftMs: () => 1 }),
     );
     expect(result).toMatchObject({ ok: false, kind: "timeout" });
+    expect(slow.aborted).toHaveLength(1);
   });
 
   it("no repair when too little is left: the first answer's usage is kept and the call ends invalid", async () => {
@@ -717,8 +736,9 @@ describe("a caller's deadline (the sommelier's, per request)", () => {
         ? reply({ producer: 42 })
         : slow.fetcher(url, init)) as unknown as typeof fetch);
     const started = performance.now();
-    // Asked before the first attempt, before the repair (enough), then for the repair's own wait: 25 ms.
-    const left = [40_000, 30_000];
+    // Asked before the first attempt (is it too late? its wait), before the repair (enough? too late?), then for the
+    // repair's own wait: 25 ms.
+    const left = [40_000, 40_000, 30_000, 30_000];
     expect(
       await repairs.generateObject(
         request({ timeoutMs: 30_000, timeLeftMs: () => left.shift() ?? 25 }),
