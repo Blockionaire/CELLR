@@ -2571,11 +2571,15 @@ somebody decided what a merge does with it.
   the newest can be seen and withdrawn (0061), so an older one still waiting would be out of its sender's reach. What counts is
   the identity: the wine itself, or the catalogue wine it is verified to be, so a photo of a third wine, also in another
   household, can be the second one. The sender withdraws one, and the merge goes on. When both were used neither can be
-  withdrawn, and both wines stay.
+  withdrawn, and both wines stay. That refusal is then permanent. It does no harm, as neither photo waits for anything any
+  more, and a later migration can narrow it.
 - `merge_photo_other_wine`: a photo already reviewed would come under a catalogue wine that its review, or a verified link or
   unlink of either wine, contradicts. Publishing accepts a photo of the wine itself (0085), so it could end up as the picture
-  of a wine it is not. A photo nobody reviewed yet is left to its reviewer.
+  of a wine it is not. A photo nobody reviewed yet is left to its reviewer. A rejected or used photo cannot be withdrawn, so
+  this one lasts until CELLR changes the review, which the text says.
 - `merge_review_of_other`: another member's published review would be deleted. The caller's own still gives way, said before.
+  It lasts as long as that review does: also when its author has left the household, and when two members each have one,
+  neither of them can merge until the other's is gone. The text says so.
 - `merge_lookup_running`: a price or profile of the wine that goes is being looked up and paid for (0087). It ends by itself
   within five minutes.
 
