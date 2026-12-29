@@ -266,7 +266,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   answer the places are read, and a bottle that lies there counts as moved; without a connection the run stops there. Then the
   page stays, says how many moved and why each of the others did not, and the next tap is for exactly those. When the bottles are not all
   ordinary ones, their sizes are named in the order they go, so a magnum is not placed unseen. A move that was not heard of
-  and turns out to have gone through counts as moved as soon as the places say so. What moved is
+  stays open, also when the places do not have it there yet, and counts as moved as soon as they do; when it was the last one,
+  what stopped the run is no longer said (`how-far.ts`). What moved is
   handed to the wine's page (`moved.ts`, in memory, for that household only, wiped), which says it with one Undo for all, also when the person went back
   before the last one.
 - **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
@@ -340,7 +341,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   boxes to tick and the bar at the foot into Move and Take out. Moving is the Places' own move screen (above). Taking out
   (`take-many.ts`) is the single bottle's request for each, one after the other, with one refresh: a bottle that had left is
   passed over and said; any other failure stops there, and trying again goes on with the rest, after History was read for the
-  one that was not heard of. Closing the sheet then keeps that one try: the page says so, with a way to try again. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
+  one that was not heard of. Closing the sheet then keeps that one try: the page says so, with a way to try again. Take out for other bottles
+  first settles that one: the sheet says so, and the chosen ones stay chosen for after it. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
   someone moved since.
 - **Not built here**, on purpose or for later: the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
@@ -1634,7 +1636,8 @@ with at least three wines, one with two bottles in a place, and one wine from th
 20. **Take several out.** Tick three, the tray button, **Gave away**: the sheet counts along and goes; the pill says three,
     with **Undo** for all. Again with one of them opened on the web first: two went, one had left already. With **Drop the
     next write's answer** on: it stops and says one may have left; try again: each is out once. And once more, but close the sheet instead: the page
-    keeps saying that one bottle may have left, **Try again** settles that one only, and it is out once. Tick every bottle of a wine
+    keeps saying that one bottle may have left, **Try again** settles that one only, and it is out once. Or tick two others and take
+    those out: the sheet first asks about that one and says the two stay selected; after it, they still are. Tick every bottle of a wine
     nobody opened: the sheet stays with **Undo**; **Done** goes back to the cellar.
 21. **Everyone.** 17 to 20 with VoiceOver (each box says its spot and whether it is ticked; the drawings are one button
     each), with Reduce Motion (the rings are there at once), at the largest text on the smallest iPhone, light and
