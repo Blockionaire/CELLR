@@ -2546,8 +2546,9 @@ One pull request ("feat/fair-scans", B9) with one file, `20270116000097_scan_res
 owner's go and after two strict reviews of the migration. It only adds two functions for the service role:
 `reserve_app_rate_limit` (counts one scan exactly as `consume_app_rate_limit` does, under the same per-person lock, and
 answers the event's id, or null when the budget is spent) and `release_app_rate_limit` (gives one such event back:
-only the person's own, only `app:scans`, only one of the last 120 seconds, only once). No table, row, budget or right
-changes. How the app uses them: [`SCAN-COUNTING.md`](SCAN-COUNTING.md).
+only the person's own, only `app:scans`, only one of the last 120 seconds, only once, and at most 20 per person in
+any hour, remembered as events of the bucket `scan_giveback` in `private.rate_events`). No table, budget or right
+changes; the only rows it writes are those events, and only when the server calls it. How the app uses them: [`SCAN-COUNTING.md`](SCAN-COUNTING.md).
 
 **The order with the app is free.** The server that is live today never calls the two functions. The new server works
 without them: when `reserve_app_rate_limit` is missing (`PGRST202` / `42883`) it counts each scan up front with
@@ -2563,7 +2564,14 @@ each target `pnpm exec supabase migration list --linked` shows 0096 (the wine-me
 remotely. **Anything else: stop**, and compare with §5. The branch contains 0096 from `main` (merge `main` in once 0096
 is merged): `ls supabase/migrations` shows it before `20270116000097`, and the checks, `pnpm db:types:check` among
 them, are green on the head. Push from a
-checkout of exactly that head. **Never answer a differing history with `migration repair`.**
+checkout of exactly that head. **Never answer a differing history with `migration repair`.** Then, read-only, that
+neither function exists yet (a function of the same name would make the push abort):
+
+```sql
+select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
+-- no rows; anything else: stop
+```
 
 **Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
 (exactly `20270116000097_scan_reservations.sql`), `db push --linked --skip-vault`, then `migration list` again and

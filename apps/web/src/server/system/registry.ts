@@ -3422,7 +3422,8 @@ const edges: SystemEdge[] = [
     web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     // reads only: when a refused person can go on (0080)
     web("server/privileged/rate-limits.ts", '.rpc("app_rate_limit_retry_after"'),
-    // B9 (0097, applied with the owner's OK): a scan's place reserved, and given back when no label was read
+    // B9 (0097, not applied yet; the app counts up front without it): a scan's place reserved, and given back when
+    // no label was read, at most 20 times per person and hour
     web("server/privileged/rate-limits.ts", 'db.rpc("reserve_app_rate_limit"'),
     web("server/privileged/rate-limits.ts", 'db.rpc("release_app_rate_limit"'),
     // admin reads only: the use of each limit, counts without user ids (0080)

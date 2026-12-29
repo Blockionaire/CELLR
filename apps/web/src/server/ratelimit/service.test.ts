@@ -1,5 +1,5 @@
 import { DEFAULT_SCAN_ALLOWANCE } from "@cellr/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRateLimiter, LIMITS, rateLimitSettings, scanLimitOf } from "./service";
 import type { RateLimitRepository } from "./repository";
 
@@ -113,6 +113,25 @@ describe("a ticket: reserved first, given back when the call failed (B9, 0097)",
     );
     const ticket = await createRateLimiter(r).ticket(LIMITS.scans);
     await expect(ticket.release()).resolves.toBeUndefined();
+  });
+
+  it("a give-back the database does not take (the hour's ceiling, or too late) keeps the place, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { r, released } = repo(
+        true,
+        async () => 0,
+        async () => 7,
+        async () => false,
+      );
+      const ticket = await createRateLimiter(r).ticket(LIMITS.scans);
+      await expect(ticket.release()).resolves.toBeUndefined();
+      expect(released).toEqual([7]);
+      const lines = warn.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
+      expect(lines).toEqual([{ level: "warn", event: "rate_limit_kept", bucket: "scans" }]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

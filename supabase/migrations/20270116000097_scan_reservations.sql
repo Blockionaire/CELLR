@@ -9,10 +9,11 @@
 --    and window from private.app_rate_limits(), the plan's allowance 1-500, the same per-person lock), but it answers
 --    the id of the event it counted, or null when the budget is spent. Only for `scans`.
 -- 2. public.release_app_rate_limit: gives one such event back. Only the person's own, only an `app:scans` event, only
---    one reserved in the last 120 seconds (a reading takes at most 60), and only once: anything else changes nothing
---    and answers false.
--- Abuse stays bounded outside this file: every scan is an upload under the uploads budget, which is never given back,
--- and every call sent to the AI is held and recorded against the person's share and the platform budget.
+--    one reserved in the last 120 seconds (a reading takes at most 60), only once, and at most 20 times per person in
+--    any hour: anything else changes nothing and answers false, and the scan then simply counts.
+-- The ceiling of give-backs is what keeps a failed scan from being free without end (photos of a table, all hour:
+-- each one a paid call). It is fixed here, under the same lock, and depends on no AI budget setting. Each give-back is
+-- remembered as an event of its own (bucket `scan_giveback`, outside the `app:` budgets) for one hour.
 
 -- p_user is the verified session subject, supplied by the server; p_scan_limit as in consume_app_rate_limit.
 create function public.reserve_app_rate_limit(p_user uuid, p_bucket text, p_scan_limit integer default null)
@@ -53,21 +54,32 @@ revoke all on function public.reserve_app_rate_limit(uuid, text, integer) from p
 grant execute on function public.reserve_app_rate_limit(uuid, text, integer) to service_role;
 
 create function public.release_app_rate_limit(p_user uuid, p_event bigint)
-  returns boolean language plpgsql security definer set search_path = '' as $$
+  returns boolean language plpgsql security definer set search_path = '' as $
 declare
+  given integer;
   gone integer;
 begin
   if p_user is null or p_event is null then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
+  -- The scans lock: give-backs, reservations and plain consumption of this person's scans happen one at a time.
   perform pg_advisory_xact_lock(hashtextextended(p_user::text || ':' || 'app:scans', 0));
+  delete from private.rate_events
+   where user_id = p_user and bucket = 'scan_giveback' and at < now() - interval '1 hour';
+  select count(*) into given from private.rate_events where user_id = p_user and bucket = 'scan_giveback';
+  if given >= 20 then
+    return false;
+  end if;
   delete from private.rate_events
    where id = p_event
      and user_id = p_user
      and bucket = 'app:scans'
      and at >= now() - interval '120 seconds';
   get diagnostics gone = row_count;
+  if gone = 1 then
+    insert into private.rate_events (user_id, bucket) values (p_user, 'scan_giveback');
+  end if;
   return gone = 1;
-end $$;
+end $;
 revoke all on function public.release_app_rate_limit(uuid, bigint) from public, anon, authenticated;
 grant execute on function public.release_app_rate_limit(uuid, bigint) to service_role;

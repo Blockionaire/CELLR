@@ -1,6 +1,7 @@
 import "server-only";
 import { DomainError } from "@cellr/domain";
 import { mapDbError } from "@/server/db/errors";
+import { logWarn } from "@/server/log";
 import { createServiceClient } from "./client";
 
 /** userId is the verified session subject. Scan plans are resolved by the server before spending. */
@@ -45,6 +46,9 @@ export async function appRateLimitRetryAfter(
  * fails; null when the budget is spent. "unavailable" when the step is not taken yet (PGRST202 / 42883) or there is
  * no service role: the caller then counts as before. Any other failure throws, as consumeAppRateLimit does.
  */
+/** Said once per server instance: scans are counted up front until 0097 is applied. */
+let reserveMissingSaid = false;
+
 export async function reserveAppRateLimit(
   userId: string,
   bucket: string,
@@ -58,13 +62,22 @@ export async function reserveAppRateLimit(
     p_scan_limit: limit,
   });
   if (error) {
-    if (error.code === "PGRST202" || error.code === "42883") return "unavailable";
+    if (error.code === "PGRST202" || error.code === "42883") {
+      if (!reserveMissingSaid) {
+        reserveMissingSaid = true;
+        logWarn("scan_reservation_unavailable", { reason: "migration_0097_not_applied" });
+      }
+      return "unavailable";
+    }
     throw mapDbError(error);
   }
   return typeof data === "number" && Number.isSafeInteger(data) ? data : null;
 }
 
-/** Gives one reserved scan back (20270116000097): only this person's, only once, only a recent one. */
+/**
+ * Gives one reserved scan back (20270116000097): only this person's, only once, only a recent one, and at most 20 per
+ * person in any hour. False when it was not given back (the place then stays counted).
+ */
 export async function releaseAppRateLimit(userId: string, event: number): Promise<boolean> {
   const db = createServiceClient();
   if (!db) throw new DomainError("INTERNAL");

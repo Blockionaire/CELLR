@@ -5,7 +5,7 @@ import {
   type RateLimitSetting,
   type ScanAllowanceOverrides,
 } from "@cellr/domain";
-import { logError } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import type { RateLimitRepository } from "./repository";
 
 export interface RateLimit {
@@ -121,7 +121,8 @@ export function createRateLimiter(repo: RateLimitRepository) {
           if (released) return;
           released = true;
           try {
-            await repo.release(reserved);
+            // false: not given back (the hour's ceiling of give-backs, or past the two minutes): the scan counts
+            if (!(await repo.release(reserved))) logWarn("rate_limit_kept", { bucket: rate.bucket });
           } catch (error) {
             logError("rate_limit_not_given_back", error, { bucket: rate.bucket });
           }
