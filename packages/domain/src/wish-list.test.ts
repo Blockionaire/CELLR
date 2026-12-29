@@ -144,7 +144,8 @@ describe("who added what", () => {
       true,
     );
     expect(saysWhoAdded([wish({ id: "g", addedBy: null })])).toBe(false);
-    const { addedBy: _, ...old } = wish({ id: "h" });
+    const old = wish({ id: "h" });
+    delete old.addedBy;
     expect(saysWhoAdded([old])).toBe(false);
   });
 });
