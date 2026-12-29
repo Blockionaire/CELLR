@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DrinkPhase } from "./drink-window";
 import type { ImageRef } from "./image";
 import type { BottleArtRef } from "./bottle-library";
-import { MAX_GRAPE_LENGTH, MAX_GRAPES, readGrapes } from "./grapes";
+import { MAX_GRAPE_LENGTH, MAX_GRAPES, readGrapes, TOO_MANY_GRAPES } from "./grapes";
 import { countsIn, purchasePriceStart, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
@@ -160,6 +160,13 @@ const GrapesSchema = z
     // none of them known is not "no grapes": what the wine has stays
     return written.length > 0 && names.length === 0 ? undefined : names;
   });
+
+/** A wine's grapes in an edit, as written: one that is not known is refused by the service, never left out unsaid. */
+const EditedGrapesSchema = (most: number) =>
+  z
+    .array(z.string().trim().max(MAX_GRAPE_LENGTH))
+    .max(most, TOO_MANY_GRAPES)
+    .transform((written) => written.filter((g) => g !== ""));
 
 export const CreateWineSchema = z.object({
   producer: z.string().trim().min(1, "Who makes it?").max(120),
@@ -662,8 +669,13 @@ export const UpdateWineSchema = z
     region: nullableText(120),
     countryCode: CountryCodeSchema.nullable(),
     appellation: nullableText(160),
-    /** All of them: what is not in the list is taken off the wine. */
-    grapes: GrapesSchema,
+    /** Grapes the wine has after this edit. One it had that is not in the list stays: see `grapesRemoved`. */
+    grapes: EditedGrapesSchema(MAX_GRAPES),
+    /**
+     * The grapes the person took out, by the names the server gave them. Only these go. An app from before this field
+     * never takes a grape off a wine: its list also lacks the grapes it does not know, and nothing tells the two apart.
+     */
+    grapesRemoved: EditedGrapesSchema(2 * MAX_GRAPES), // a wine can have more than it may get
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update.");

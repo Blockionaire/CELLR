@@ -1046,6 +1046,8 @@
       "spotMissing": "That spot doesn't exist in this place.",
       "spotTaken": "That spot was just taken. Pick another.",
       "catalogueWine": "That wine comes from the shared catalogue, so it can't be edited.",
+      "grapeUnknown": "We don't know one of those grapes yet, so nothing was changed. Take it out, or try again after an update.",
+      "tooManyGrapes": "A wine keeps at most 20 grapes. Take one out first.",
       "onWishlist": "That wine is already on your wishlist.",
       "stillBottles": "There are still bottles in it. Move them out first.",
       "stillBottlesPart": "There are still bottles in the part you're removing. Move them first.",
@@ -1188,6 +1190,8 @@
     "grapesHint": "Optional. Put a comma between them.",
     "grapesSavedAs": "{written} is saved as {name}.",
     "grapesUnknown": "{count, plural, one {We don't know {names} yet, so it is not saved.} other {We don't know these yet, so they are not saved: {names}.}}",
+    "grapesHeld": "{count, plural, one {{names} stays} other {{names} stay}} with this wine until we know every grape you fill in.",
+    "grapesLook": "Not every grape can be saved: see under Grapes. Save again to keep your other changes.",
     "placeCheck": {
       "differs": "{name} is in {place}. Please check the country.",
       "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
