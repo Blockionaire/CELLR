@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useDeferredValue, useMemo } from "react";
 import {
+  countryName,
   inCellarOf,
   nearlyOwn,
   toLookAt,
@@ -12,13 +13,14 @@ import {
   type CheckState,
   type DraftFields,
   type InCellar,
+  type RecordDifference,
   type WineSummary,
 } from "@cellr/domain";
 import { api } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { AlertIcon, CheckCircleIcon, ChevronRightIcon, MinusIcon } from "@/ui/icons";
-import { useCheckText } from "./field-checks";
+import { FieldNote, useCheckText } from "./field-checks";
 import { cellarKey } from "./hooks";
 
 const NONE: readonly WineSummary[] = [];
@@ -88,8 +90,25 @@ export function CheckList({
   /** The person looked at a label that was hard to read: that line has no field to lead to. */
   onSeen?: (() => void) | undefined;
 }) {
-  const t = useTranslations("addBottle.checkList");
-  const say = useCheckText();
+  const t = useTranslations("bottleCheck");
+  const tAdd = useTranslations("addBottle");
+  const { check } = useCheckText();
+  /** A line in words. */
+  const sayLine = ({ says }: CheckLine): string => {
+    if ("check" in says) return check(says.check, fields);
+    if ("unknownGrapes" in says)
+      return tAdd("grapesUnknown", {
+        names: says.unknownGrapes.join(", "),
+        count: says.unknownGrapes.length,
+      });
+    const values = says.values ?? {};
+    return says.text === "yearHard"
+      ? tAdd("fieldCheck.yearHard", { year: String(values["year"]) })
+      : t(says.text, {
+          year: String(values["year"] ?? ""),
+          count: Number(values["count"] ?? 0),
+        });
+  };
   return (
     <section
       aria-label={t("title")}
@@ -117,7 +136,7 @@ export function CheckList({
                   line.state === "unknown" ? "text-ink-2" : "text-ink",
                 )}
               >
-                {say.line(line, fields)}
+                {sayLine(line)}
                 <span className="sr-only">{`, ${t(`state.${line.state}`)}`}</span>
               </span>
             </>
@@ -146,5 +165,36 @@ export function CheckList({
         })}
       </ul>
     </section>
+  );
+}
+
+/** At a field where the record in use says something else than what is there: what it says, and one tap to take that. */
+export function RecordDiffers({
+  difference: { field, value },
+  provider,
+  onTake,
+}: {
+  difference: RecordDifference;
+  provider: string;
+  onTake: () => void;
+}) {
+  const t = useTranslations("bottleCheck.record");
+  const tAdd = useTranslations("addBottle");
+  const tTypes = useTranslations("wineTypes");
+  const locale = useLocale();
+  const said =
+    field === "type"
+      ? tTypes(value as NonNullable<DraftFields["type"]>)
+      : field === "countryCode"
+        ? (countryName(value, locale) ?? value)
+        : value;
+  return (
+    <div data-testid="record-differs" data-field={field}>
+      <FieldNote
+        text={t("differs", { provider, value: said })}
+        action={tAdd("placeCheck.use", { value: said })}
+        onAction={onTake}
+      />
+    </div>
   );
 }

@@ -58,11 +58,6 @@
       "itself": "{name} is a wine region of its own. Please check the region.",
       "use": "Choose {value}"
     },
-    "record": {
-      "differs": "{provider} says “{value}”. Check it.",
-      "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
-      "without": "Go on without {provider}"
-    },
     "fieldCheck": {
       "makerGrape": "“{name}” is a grape. Who made the wine?",
       "makerPlace": "“{name}” is a place. Is that who made the wine?",
@@ -78,37 +73,6 @@
       "yearOld": "{year} is a very old vintage. Is it right?",
       "yearHard": "The vintage is hard to read on the label. Is it {year}?",
       "yearKeep": "Yes, {year}"
-    },
-    "checkList": {
-      "title": "Checked for you",
-      "summary": "{count, plural, =0 {Nothing stands out.} one {# thing to look at.} other {# things to look at.}}",
-      "labelRead": "Label read",
-      "labelHard": "Part of the label was hard to read",
-      "labelSeen": "I checked it",
-      "labelUnread": "The label was not read: you fill it in yourself",
-      "makerOk": "Producer and name filled in",
-      "makerMissing": "Who made the wine?",
-      "nameMissing": "What is the wine called?",
-      "typeOk": "The kind of wine fits",
-      "typeMissing": "Which kind of wine is it?",
-      "placeOk": "Country and region belong together",
-      "placeNone": "No country or region to check",
-      "placeUnknown": "We don't know this region, so it is not checked",
-      "grapesOk": "{count, plural, one {Grape known} other {Grapes known}}",
-      "grapesNone": "No grape to check",
-      "yearOk": "{year} can be right",
-      "yearNone": "No vintage (NV)",
-      "yearMissing": "Fill in the vintage, or choose NV",
-      "cellarNew": "Not in your cellar yet",
-      "cellarHas": "{count, plural, one {You have # bottle of this wine} other {You have # bottles of this wine}}",
-      "cellarNear": "It looks like a wine you have",
-      "cellarUnknown": "Not compared with your cellar: it is not loaded",
-      "state": {
-        "ok": "fine",
-        "check": "please check",
-        "unknown": "not checked",
-        "impossible": "cannot be right"
-      }
     },
     "continue": "Continue",
     "detailsTitle": "How many, and where?",
@@ -206,6 +170,42 @@
     "saved": "Profile photo saved.",
     "removed": "Profile photo removed.",
     "unreadable": "That isn't a photo we can open. Try another one."
+  },
+  "bottleCheck": {
+    "title": "Checked for you",
+    "summary": "{count, plural, =0 {Nothing stands out.} one {# thing to look at.} other {# things to look at.}}",
+    "labelRead": "Label read",
+    "labelHard": "Part of the label was hard to read",
+    "labelSeen": "I checked it",
+    "labelUnread": "The label was not read: you fill it in yourself",
+    "makerOk": "Producer and name filled in",
+    "makerMissing": "Who made the wine?",
+    "nameMissing": "What is the wine called?",
+    "typeOk": "The kind of wine fits",
+    "typeMissing": "Which kind of wine is it?",
+    "placeOk": "Country and region belong together",
+    "placeNone": "No country or region to check",
+    "placeUnknown": "We don't know this region, so it is not checked",
+    "grapesOk": "{count, plural, one {Grape known} other {Grapes known}}",
+    "grapesNone": "No grape to check",
+    "yearOk": "{year} can be right",
+    "yearNone": "No vintage (NV)",
+    "yearMissing": "Fill in the vintage, or choose NV",
+    "cellarNew": "Not in your cellar yet",
+    "cellarHas": "{count, plural, one {You have # bottle of this wine} other {You have # bottles of this wine}}",
+    "cellarNear": "It looks like a wine you have",
+    "cellarUnknown": "Not compared with your cellar: it is not loaded",
+    "state": {
+      "ok": "fine",
+      "check": "please check",
+      "unknown": "not checked",
+      "impossible": "cannot be right"
+    },
+    "record": {
+      "differs": "{provider} says “{value}”. Check it.",
+      "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
+      "without": "Go on without {provider}"
+    }
   },
   "bottleExtras": {
     "title": "About this bottle",

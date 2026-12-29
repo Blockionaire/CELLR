@@ -128,7 +128,7 @@ describe.each<Locale>(["en", "nl"])("the suggestions of an external source (%s)"
     const nodes = inLocale(() =>
       shown(RecordUsed({ hit, filled: false, onWithout: vi.fn(), disabled: false, t })),
     );
-    expect(words(nodes)).toEqual([t("addBottle.record.nothing", { provider: "A source" })]);
+    expect(words(nodes)).toEqual([t("bottleCheck.record.nothing", { provider: "A source" })]);
     expect(of(nodes, "Button")).toHaveLength(1);
   });
 
@@ -150,7 +150,7 @@ describe.each<Locale>(["en", "nl"])("the suggestions of an external source (%s)"
       ),
     );
     expect(words(nodes)).toEqual([
-      t("addBottle.record.differs", { provider: "A source", value: said[locale] }),
+      t("bottleCheck.record.differs", { provider: "A source", value: said[locale] }),
     ]);
     // several can come at once: none of them talks over the others
     expect(live(nodes)).toEqual([]);

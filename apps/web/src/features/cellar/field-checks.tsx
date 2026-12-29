@@ -6,11 +6,9 @@ import {
   countryName,
   namesToChoose,
   placeSentence,
-  type CheckLine,
   type DraftFields,
   type FieldCheck,
   type NotAMaker,
-  type RecordDifference,
 } from "@cellr/domain";
 import { Button } from "@/ui/button";
 
@@ -81,23 +79,7 @@ export function useCheckText() {
     }
   };
 
-  /** A line of the check list. */
-  const line = ({ says }: CheckLine, fields: Pick<DraftFields, "type"> | null): string => {
-    if ("check" in says) return check(says.check, fields);
-    if ("unknownGrapes" in says)
-      return t("grapesUnknown", {
-        names: says.unknownGrapes.join(", "),
-        count: says.unknownGrapes.length,
-      });
-    const values = says.values ?? {};
-    return says.text === "yearHard"
-      ? t("fieldCheck.yearHard", { year: String(values["year"]) })
-      : t(`checkList.${says.text}`, {
-          year: String(values["year"] ?? ""),
-          count: Number(values["count"] ?? 0),
-        });
-  };
-  return { maker, check, fix, line };
+  return { maker, check, fix };
 }
 
 /** Under a field, always there, so that a screen reader hears what comes in it. */
@@ -160,35 +142,5 @@ export function FieldCheckNotes({
         ))}
       {children}
     </FieldNotes>
-  );
-}
-
-/** At a field where the record in use says something else than what is there: what it says, and one tap to take that. */
-export function RecordDiffers({
-  difference: { field, value },
-  provider,
-  onTake,
-}: {
-  difference: RecordDifference;
-  provider: string;
-  onTake: () => void;
-}) {
-  const t = useTranslations("addBottle");
-  const tTypes = useTranslations("wineTypes");
-  const locale = useLocale();
-  const said =
-    field === "type"
-      ? tTypes(value as NonNullable<DraftFields["type"]>)
-      : field === "countryCode"
-        ? (countryName(value, locale) ?? value)
-        : value;
-  return (
-    <div data-testid="record-differs" data-field={field}>
-      <FieldNote
-        text={t("record.differs", { provider, value: said })}
-        action={t("placeCheck.use", { value: said })}
-        onAction={onTake}
-      />
-    </div>
   );
 }

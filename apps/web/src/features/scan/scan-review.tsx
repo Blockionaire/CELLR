@@ -156,6 +156,7 @@ export function ScanReview({
 }) {
   const t = useTranslations("scan");
   const tAdd = useTranslations("addBottle");
+  const tCheck = useTranslations("bottleCheck");
   const tWish = useTranslations("wishlist");
   const tTypes = useTranslations("wineTypes");
   const te = useTranslations();
@@ -256,7 +257,8 @@ export function ScanReview({
   const yearText = year === undefined ? null : formatVintage(year);
   const provider = record?.hit.provider?.name ?? "";
   const filled = record ? creditOf(record.used) !== null : false;
-  const credit = record && filled ? creditOfHit(record.hit) : null;
+  // also while it is only compared with: what it says is then shown at the fields
+  const credit = record && creditOfHit(record.hit);
   // offered already, above the fields: the check list does not ask about them again
   const shown = useMemo(() => matches.map((m) => m.wine), [matches]);
   const inCellar = useInCellar(
@@ -607,10 +609,12 @@ export function ScanReview({
                 {record && (
                   <div className="flex flex-col items-start gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
                     <p role="status" data-testid="new-wine-notice" className="text-small text-ink">
-                      {tAdd(filled ? "recordNotice" : "record.nothing", { provider })}
+                      {filled
+                        ? tAdd("recordNotice", { provider })
+                        : tCheck("record.nothing", { provider })}
                     </p>
                     <Button type="button" variant="secondary" onClick={goOnWithout}>
-                      {tAdd("record.without", { provider })}
+                      {tCheck("record.without", { provider })}
                     </Button>
                   </div>
                 )}

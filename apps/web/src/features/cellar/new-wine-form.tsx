@@ -29,14 +29,8 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { Field } from "@/ui/field";
 import { CheckIcon } from "@/ui/icons";
-import { CheckList, useInCellar } from "./check-list";
-import {
-  FieldCheckNotes,
-  FieldNote,
-  FieldNotes,
-  RecordDiffers,
-  useCheckText,
-} from "./field-checks";
+import { CheckList, RecordDiffers, useInCellar } from "./check-list";
+import { FieldCheckNotes, FieldNote, FieldNotes, useCheckText } from "./field-checks";
 import { useCreateWine, useWines } from "./hooks";
 import { GrapesField } from "./grapes-field";
 import { PlaceCheck } from "./place-check";

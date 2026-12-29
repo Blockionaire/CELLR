@@ -17,7 +17,7 @@ export interface CheckLine {
   state: CheckState;
   /** The field to go to; null when there is nothing to change. */
   field: NewWineField | "year" | null;
-  /** The sentence of a field's own check, or one of the list's (`addBottle.checkList.*`), with what it names. */
+  /** The sentence of a field's own check, or one of the list's (`bottleCheck.*`), with what it names. */
   says:
     | { check: FieldCheck }
     | { text: CheckText; values?: Record<string, string | number> }
