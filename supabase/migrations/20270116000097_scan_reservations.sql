@@ -54,7 +54,7 @@ revoke all on function public.reserve_app_rate_limit(uuid, text, integer) from p
 grant execute on function public.reserve_app_rate_limit(uuid, text, integer) to service_role;
 
 create function public.release_app_rate_limit(p_user uuid, p_event bigint)
-  returns boolean language plpgsql security definer set search_path = '' as $
+  returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   given integer;
   gone integer;
@@ -80,6 +80,6 @@ begin
     insert into private.rate_events (user_id, bucket) values (p_user, 'scan_giveback');
   end if;
   return gone = 1;
-end $;
+end $$;
 revoke all on function public.release_app_rate_limit(uuid, bigint) from public, anon, authenticated;
 grant execute on function public.release_app_rate_limit(uuid, bigint) to service_role;
