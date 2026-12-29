@@ -2,6 +2,7 @@ import {
   formatVintage,
   MIN_FAVOURITE_WINES,
   type TasteProfileView,
+  type TasteReason,
   type TasteScale,
   type TasteSection,
   type WineRef,
@@ -61,6 +62,16 @@ export const tastedLine = (t: Translate, wines: number, average: number | null):
     .filter(Boolean)
     .join(" · ");
 
-export const exampleTitle = (e: WineRef): string =>
+/** "Rioja: 4.6★ from you, over 5 wines": why a wine suits my taste. */
+export const reasonLine = (t: Translate, { key, average, wines }: TasteReason): string =>
+  t("mobile.mine.taste.reason", { name: key, stars: starsNumber(t, average), count: wines });
+
+/** "Rioja: you rated 2 wines highly. One more and it is a favourite." */
+export const nearlyLine = (
+  t: Translate,
+  { key, wines }: NonNullable<TasteSection["nearly"]>[number],
+): string => t("mobile.mine.taste.nearlyLine", { name: key, count: wines });
+
+export const exampleTitle = (e: Pick<WineRef, "producer" | "wineName" | "year">): string =>
   `${e.producer} ${e.wineName} ${formatVintage(e.year)}`;
 export const exampleStars = (t: Translate, e: WineRef): string => `${scoreNumber(t, e.score)}★`;

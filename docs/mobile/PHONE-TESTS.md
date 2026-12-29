@@ -88,16 +88,24 @@ Back in the first household the app says once that the bottle may be in the cell
 
 ## 8. Wishlist, ratings, taste and Insights
 
-| Do                                                               | Should happen                                                                   |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Tap a wine on the wishlist                                       | Its full card, like a wine's own page; back is the same spot in the list        |
-| Open a wish, remove it, tap **Undo**                             | You are back on the list, and the wine is on it again                           |
-| Airplane mode on, open a wine on the wishlist you never opened   | The wine and your wish are there, with a line that the rest could not be loaded |
-| At the largest text: the wishlist and a wine on it               | Nothing is cut off; the buttons go under each other                             |
-| With VoiceOver, on a wine with two wishes (any vintage, a year)  | Each wish is one element that opens, and its three buttons name the vintage     |
-| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                                                  |
-| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                                         |
-| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date                    |
+| Do                                                               | Should happen                                                                                                                    |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Tap a wine on the wishlist                                       | Its full card, like a wine's own page; back is the same spot in the list                                                         |
+| Open a wish, remove it, tap **Undo**                             | You are back on the list, and the wine is on it again                                                                            |
+| Tap **Bought it** on a wish and save the bottle                  | You are asked whether the wish goes or stays; **Keep it** leaves it on the list                                                  |
+| Scan or add by hand a wine that is on your wishlist              | The same question; after **Take it off**, **Undo** puts it back and it is not asked again                                        |
+| Add several bottles at once, one of them on your wishlist        | The summary asks about that wine only                                                                                            |
+| History, open a finished wine, tap **Want again**                | Adding a wish with that wine chosen; afterwards the button on its page says it is on your wishlist and opens it                  |
+| Airplane mode on, open a wine on the wishlist you never opened   | The wine and your wish are there, with a line that the rest could not be loaded                                                  |
+| At the largest text: the wishlist and a wine on it               | Nothing is cut off; the buttons go under each other                                                                              |
+| With VoiceOver, on a wine with two wishes (any vintage, a year)  | Each wish is one element that opens, and its three buttons name the vintage                                                      |
+| With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                                                                                                   |
+| My taste, with at least three wines of one region rated highly   | Bottles in your cellar that suit it, each with the reason; a wine you gave few stars is not among them                           |
+| My taste, tap **Show in my cellar** under a favourite            | The Cellar tab with that search on; clear it, go back to My taste and tap it again: the same                                     |
+| The same with the cellar left on **Racks** or **3D**             | The wines themselves, not the places                                                                                             |
+| The wishlist, with a wish from a region you rate highly          | "Suits your taste" on its card, and on its page the reason; not on a wine you gave few stars, nor on another one of its producer |
+| At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                                                                                          |
+| Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date                                                                     |
 
 ## 9. Bringing the old app's cellar over
 

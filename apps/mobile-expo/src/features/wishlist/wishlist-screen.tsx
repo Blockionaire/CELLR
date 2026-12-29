@@ -1,9 +1,17 @@
-import { saysWhoAdded, wishedWines, type WishlistItem, type WishlistView } from "@cellr/domain";
+import {
+  saysWhoAdded,
+  tasteMatcher,
+  wishedWines,
+  type TasteProfileView,
+  type WishlistItem,
+  type WishlistView,
+} from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
-import { wishlistKey } from "../../api/keys";
+import { tasteKey, wishlistKey } from "../../api/keys";
+import { fetchTasteProfile } from "../../api/taste";
 import { fetchWishlist } from "../../api/wishlist";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
@@ -19,7 +27,14 @@ import { useRead, useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { ReadScreen, WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
 import { ArrangeSheet } from "./arrange-sheet";
-import { groupTitle, WISH_START, wishChoices, wishGroups, type WishChoice } from "./card";
+import {
+  firstWish,
+  groupTitle,
+  WISH_START,
+  wishChoices,
+  wishGroups,
+  type WishChoice,
+} from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
 import { WishedWineCard } from "./wine-card";
 import { createPutBack, takeOff, type PutBack } from "./writes";
@@ -46,6 +61,8 @@ type Outcome = { kind: "removed"; back: PutBack } | { kind: "updated" } | null;
 function Wishlist({ scope }: { scope: AccountScope }) {
   const t = useText();
   const read = useRead<WishlistView>(scope, wishlistKey, fetchWishlist);
+  // only for a tag on a card: without it the list is whole
+  const taste = useRead<TasteProfileView>(scope, tasteKey, fetchTasteProfile);
   const mounted = useMounted();
   const current = useSameHousehold(scope);
   const [editing, setEditing] = useState<WishlistItem | null>(null);
@@ -116,6 +133,7 @@ function Wishlist({ scope }: { scope: AccountScope }) {
             onRemove={(item) => void remove(item)}
             removal={removal.state}
             t={t}
+            taste={taste.data}
           />
         )}
       </ReadScreen>
@@ -143,9 +161,12 @@ function WishlistBody({
   target,
   onEdit,
   onRemove,
+  taste,
   t,
 }: {
   data: WishlistView;
+  /** My own taste profile, once it is there. */
+  taste: TasteProfileView | undefined;
   removal: ReturnType<typeof useRefreshingWrite<"removed">>["state"];
   /** The wish `removal` is about. */
   target: string | null;
@@ -159,6 +180,8 @@ function WishlistBody({
   const styles = useStyles();
   const [choice, setChoice] = useState<WishChoice>(WISH_START);
   const [arranging, setArranging] = useState(false);
+  // made once per profile: the list is drawn again at every key typed in its search
+  const reasonFor = useMemo(() => (taste ? tasteMatcher(taste) : () => null), [taste]);
   const { groups, found } = wishGroups(data, choice, locale);
   const active = wishChoices(choice);
   const several = wishedWines(data.items).length > 1;
@@ -239,6 +262,7 @@ function WishlistBody({
                   }
                   onRemove={onRemove}
                   saysWho={saysWho}
+                  suits={reasonFor(firstWish(wine)) !== null}
                   t={t}
                   wine={wine}
                 />
