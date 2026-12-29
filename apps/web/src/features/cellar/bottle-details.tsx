@@ -10,6 +10,7 @@ import {
   extrasInputOf,
   formatVintage,
   hasExtrasDraft,
+  latestVintage,
   MAX_BOTTLES_PER_ADD,
   parseMoneyToCents,
   placeLine,
