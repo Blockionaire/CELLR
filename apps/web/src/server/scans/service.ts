@@ -25,6 +25,7 @@ import {
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
 import { sentNothing } from "@/server/ai/consent";
+import { labelTimeLeft, MIN_LABEL_MS } from "@/server/ai/label-deadline";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -275,7 +276,10 @@ export function createScanService(deps: ScanDeps) {
        * batch's bookkeeping (server/scan-sessions).
        */
       onPath?: (path: ScanAnswerPath | "refused") => void;
+      /** The milliseconds the AI may still take, from the route's start (`labelTimeLeft`). Absent: from this call. */
+      timeLeftMs?: () => number;
     }): Promise<ScanResult> {
+      const timeLeftMs = input.timeLeftMs ?? labelTimeLeft();
       const upload: UploadInput = {
         side: input.side ?? "front",
         photo: input.photo,
@@ -394,6 +398,12 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("refused");
         return unread("consent");
       }
+      // Too late in the request for an answer (a very slow upload): nothing is asked, reserved or paid, and in a batch
+      // the reading is given back.
+      if (timeLeftMs() < MIN_LABEL_MS) {
+        input.onPath?.("refused");
+        return unread("ai-down");
+      }
       let ticket: ScanTicket;
       try {
         ticket = await deps.scanRoom();
@@ -419,6 +429,7 @@ export function createScanService(deps: ScanDeps) {
           parse: parseLabelExtraction,
           maxOutputTokens: 800,
           timeoutMs: 40_000,
+          timeLeftMs,
         });
         const result = await sent.catch((error: unknown) => {
           input.onPath?.("model"); // it was sent, whatever became of it

@@ -39,10 +39,10 @@ export interface GenerateObjectRequest<T> {
   maxOutputTokens: number;
   timeoutMs: number;
   /**
-   * For a caller with a deadline of its own (the sommelier, per request): the milliseconds this call may still
+   * For a caller with a deadline of its own (the sommelier, a wine profile, a label photo): the milliseconds this call may still
    * take, asked before each attempt. An attempt then waits at most the smaller of this and `timeoutMs`, and the one
    * repair is only made with at least `MIN_REPAIR_MS` (openai.ts) left; otherwise the call ends `invalid`, as after
-   * a repair that failed. Absent (every other task): each attempt gets `timeoutMs`, exactly as before.
+   * a repair that failed. Absent (any other task): each attempt gets `timeoutMs`, exactly as before.
    */
   timeLeftMs?: () => number;
   /** Lower = the same question gets the same answer more often. Left to the model when absent. */

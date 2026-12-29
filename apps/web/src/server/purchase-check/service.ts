@@ -28,6 +28,7 @@ import {
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
 import { sentNothing } from "@/server/ai/consent";
+import { labelTimeLeft, MIN_LABEL_MS } from "@/server/ai/label-deadline";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -157,7 +158,10 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       photo: Uint8Array;
       /** What the phone's own OCR read on the label; absent when it did not try. Never stored. */
       labelText?: string | null;
+      /** The milliseconds the AI may still take, from the route's start (`labelTimeLeft`). Absent: from this call. */
+      timeLeftMs?: () => number;
     }): Promise<PurchaseRecognition> {
+      const timeLeftMs = input.timeLeftMs ?? labelTimeLeft();
       // Size, type and metadata are checked as for every photo; the cleaned bytes stay in this request only.
       const prepared = deps.images.prepare({ side: "front", photo: input.photo });
       const householdId = await deps.householdId();
@@ -173,6 +177,8 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       if (!deps.llm) return unread("ai-off");
       // No consent to send the shop photo to the AI: nothing is sent and no allowance spent; the manual path stays.
       if (deps.llm.mayUse && !(await deps.llm.mayUse("purchase_check"))) return unread("consent");
+      // Too late in the request for an answer: nothing is asked, reserved or paid.
+      if (timeLeftMs() < MIN_LABEL_MS) return unread("ai-down");
       let ticket: ScanTicket;
       try {
         ticket = await deps.scanRoom();
@@ -193,6 +199,7 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
           parse: parseLabelExtraction,
           maxOutputTokens: 800,
           timeoutMs: 40_000,
+          timeLeftMs,
         });
         if (!sentNothing(result))
           await deps

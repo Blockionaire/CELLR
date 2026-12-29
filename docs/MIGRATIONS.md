@@ -2551,7 +2551,7 @@ any hour, remembered as events of the bucket `scan_giveback` in `private.rate_ev
 changes; the only rows it writes are those events, and only when the server calls it. How the app uses them: [`SCAN-COUNTING.md`](SCAN-COUNTING.md).
 
 **The order with the app is free.** The server that is live today never calls the two functions. The new server works
-without them: when `reserve_app_rate_limit` is missing (`PGRST202` / `42883`) it counts each scan up front with
+without them: when `reserve_app_rate_limit` is missing (`PGRST202`, or a `42883` that names it) it counts each scan up front with
 `consume_app_rate_limit`, exactly as before, so it is never more open. Only with 0097 does a failed scan give its place
 back.
 

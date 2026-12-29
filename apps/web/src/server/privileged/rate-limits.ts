@@ -3,6 +3,7 @@ import { DomainError } from "@cellr/domain";
 import { mapDbError } from "@/server/db/errors";
 import { logWarn } from "@/server/log";
 import { createServiceClient } from "./client";
+import { isMissingStep } from "./db-errors";
 
 /** userId is the verified session subject. Scan plans are resolved by the server before spending. */
 export async function consumeAppRateLimit(userId: string, bucket: string, limit: number) {
@@ -41,14 +42,15 @@ export async function appRateLimitRetryAfter(
   return typeof data === "number" && Number.isInteger(data) && data >= 0 ? data : null;
 }
 
-/**
- * Counts one scan now and answers its event id (migration 20270116000097), so it can be given back when the reading
- * fails; null when the budget is spent. "unavailable" when the step is not taken yet (PGRST202 / 42883) or there is
- * no service role: the caller then counts as before. Any other failure throws, as consumeAppRateLimit does.
- */
 /** Said once per server instance: scans are counted up front until 0097 is applied. */
 let reserveMissingSaid = false;
 
+/**
+ * Counts one scan now and answers its event id (migration 20270116000097), so it can be given back when the reading
+ * fails; null when the budget is spent. "unavailable" when the step is not taken yet (PGRST202, or a 42883 that names
+ * this very function) or there is no service role: the caller then counts as before. Any other failure throws, as
+ * consumeAppRateLimit does; so does a function missing INSIDE it, which is a broken database and not a missing 0097.
+ */
 export async function reserveAppRateLimit(
   userId: string,
   bucket: string,
@@ -62,7 +64,7 @@ export async function reserveAppRateLimit(
     p_scan_limit: limit,
   });
   if (error) {
-    if (error.code === "PGRST202" || error.code === "42883") {
+    if (isMissingStep(error, "reserve_app_rate_limit")) {
       if (!reserveMissingSaid) {
         reserveMissingSaid = true;
         logWarn("scan_reservation_unavailable", { reason: "migration_0097_not_applied" });

@@ -308,6 +308,20 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
     expect(limited.state.counted).toBe(0);
   });
 
+  it("the model gets the route's time that is left; with too little left nothing is asked or reserved", async () => {
+    const { service, state } = setup();
+    const timeLeftMs = () => 12_000;
+    await service.recognize({ photo, timeLeftMs });
+    expect(state.requests[0]!.timeLeftMs).toBe(timeLeftMs);
+    const late = setup();
+    expect(await late.service.recognize({ photo, timeLeftMs: () => 4_999 })).toMatchObject({
+      wine: null,
+      reason: "ai-down",
+    });
+    expect(late.state.requests).toHaveLength(0);
+    expect(late.state.spent).toBe(0);
+  });
+
   it("without consent for wine recognition: nothing is sent, spent or recorded; the manual path stays", async () => {
     for (const consent of ["no", "during"] as const) {
       const { service, state } = setup({ consent });

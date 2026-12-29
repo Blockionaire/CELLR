@@ -518,6 +518,29 @@ describe("scanning a label", () => {
       expect(state.usage).toEqual([expect.objectContaining({ status: "ok" })]);
     });
 
+    it("the model gets the route's time that is left, and no scan is reserved when too little is", async () => {
+      const { service, state } = setup();
+      const timeLeftMs = () => 12_000;
+      await service.scan({ photo, timeLeftMs });
+      expect(state.requests[0]!.timeLeftMs).toBe(timeLeftMs);
+      // without a route the time counts from the call itself
+      await service.scan({ photo });
+      expect(state.requests[1]!.timeLeftMs!()).toBeLessThanOrEqual(50_000);
+
+      const late = setup();
+      const paths: string[] = [];
+      const result = await late.service.scan({
+        photo,
+        timeLeftMs: () => 4_999,
+        onPath: (path) => paths.push(path),
+      });
+      expect(result).toMatchObject({ outcome: "unread", reason: "ai-down", image: { id: "img1" } });
+      expect(late.state.requests).toHaveLength(0);
+      expect(late.state.spent).toBe(0);
+      expect(late.state.usage).toHaveLength(0);
+      expect(paths).toEqual(["refused"]); // a batch gives the reading back
+    });
+
     it("an unreadable photo or the AI switched off: nothing is let through or counted", async () => {
       const broken = setup({ uploadFails: true });
       await expect(broken.service.scan({ photo })).rejects.toMatchObject({

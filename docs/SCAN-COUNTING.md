@@ -36,13 +36,16 @@ number in 0097: no AI budget setting changes it. Every give-back uses one of the
 before anything was sent to the AI (the platform budget or the person's share said no after the place was reserved):
 the give-back does not know why the reading failed.
 
-**A very slow failure stays counted.** The route stops at 60 seconds. A reading whose first answer takes long and is
-then repaired once can pass that; the function is then ended before its `finally` runs, and the place stays counted.
-It is rare, never more open, and the next scan of that hour is unaffected unless the allowance was nearly spent.
+**A very slow reading ends in time.** The platform stops the route at 60 seconds, and a function stopped there gives
+nothing back and records no usage. So the model's time ends 10 seconds earlier, counted from the route's start
+(`server/ai/label-deadline.ts`): an attempt waits at most what is left, the one repair is only started with at least 5
+seconds left, and with less than that before the first attempt nothing is reserved or asked. The last 10 seconds are for
+recording the usage and giving the place back. Only when those steps themselves take longer than that does the place stay
+counted, which is never more open.
 
-**Without 0097** (the function is missing, `PGRST202` / `42883`, or the server has no service role), the scan is
+**Without 0097** (the function is missing: `PGRST202`, or a `42883` that names it; or the server has no service role), the scan is
 counted up front with `consume_app_rate_limit`, as before this change. That is never more open than today. Every other
-database error refuses the scan.
+database error refuses the scan, also a `42883` for another function that is missing inside it.
 
 ## Every path
 
@@ -65,7 +68,8 @@ database error refuses the scan.
 
 Tests:
 
-- App: `server/ratelimit/service.test.ts` ("a ticket"), `server/scans/service.test.ts` and
+- App: `server/privileged/rate-limits.test.ts` (which errors mean "0097 is missing"),
+  `server/ai/label-deadline.test.ts` (the time), `server/ratelimit/service.test.ts` ("a ticket"), `server/scans/service.test.ts` and
   `server/purchase-check/service.test.ts` ("B9").
 - Database: `supabase/tests/99_scan_reservations.test.sql` (who may call, one place left, release only own, only
   `app:scans`, only once, expired, the 20th and 21st give-back of an hour) and
