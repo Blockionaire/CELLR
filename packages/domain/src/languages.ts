@@ -6,6 +6,13 @@
 export const LOCALES = ["en", "nl"] as const;
 export type Locale = (typeof LOCALES)[number];
 
+/** What a model is told to write in. */
+export const LANGUAGE_IN_ENGLISH = {
+  en: "English",
+  nl: "Dutch",
+} as const satisfies Record<Locale, string>;
+export type LanguageInEnglish = (typeof LANGUAGE_IN_ENGLISH)[Locale];
+
 /** For whoever speaks none of them. */
 export const DEFAULT_LOCALE: Locale = "en";
 

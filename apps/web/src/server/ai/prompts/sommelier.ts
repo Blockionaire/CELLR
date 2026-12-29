@@ -1,6 +1,8 @@
 import "server-only";
 import {
   BUDGET_EUROS,
+  LANGUAGE_IN_ENGLISH,
+  pickLocale,
   RawSommelierSchema,
   type Budget,
   type ChatMessage,
@@ -57,7 +59,7 @@ export function sommelierUserMessage(
   const band = options.budget ? BUDGET_EUROS[options.budget] : null;
   return [
     // The app's language, not the question's: a Dutch app answers in Dutch even to an English question.
-    `Answer in: ${options.locale === "nl" ? "Dutch" : "English"}.`,
+    `Answer in: ${LANGUAGE_IN_ENGLISH[pickLocale([options.locale])]}.`,
     "",
     ...(options.mode === "tonight"
       ? [

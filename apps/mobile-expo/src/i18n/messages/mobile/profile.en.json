@@ -30,7 +30,7 @@
   },
   "language": {
     "note": "The language of your account: {app} on your iPhone, the website, and what we write for you, like a wine's profile.",
-    "notSaved": "The app speaks it now, but your account didn't get it yet. We'll try again when you're online. Until then the website and new wine profiles may use the language you had."
+    "notSaved": "The app speaks it now, but your account didn't get it yet. The app tries again by itself. Until then the website and new wine profiles may use the language you had."
   },
   "legal": {
     "privacy": "Privacy policy",

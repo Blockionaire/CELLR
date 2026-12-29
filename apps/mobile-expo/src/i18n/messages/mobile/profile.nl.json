@@ -30,7 +30,7 @@
   },
   "language": {
     "note": "De taal van je account: {app} op je iPhone, de website en wat we voor je schrijven, zoals een wijnprofiel.",
-    "notSaved": "De app spreekt hem nu, maar je account heeft hem nog niet. We proberen het opnieuw zodra je online bent. Tot dan gebruiken de website en nieuwe wijnprofielen misschien nog je vorige taal."
+    "notSaved": "De app spreekt hem nu, maar je account heeft hem nog niet. De app probeert het vanzelf opnieuw. Tot dan gebruiken de website en nieuwe wijnprofielen misschien nog je vorige taal."
   },
   "legal": {
     "privacy": "Privacybeleid",

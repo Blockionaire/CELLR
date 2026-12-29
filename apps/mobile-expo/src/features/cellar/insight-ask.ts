@@ -1,6 +1,6 @@
-import type { VintageInsightView } from "@cellr/domain";
+import type { VintageInsightView, WriteProfile } from "@cellr/domain";
 import { fetchInsight } from "../../api/cellar";
-import { ApiError, householdChanged, type ApiClient } from "../../api/client";
+import { ApiError, householdChanged, type ApiClient, type RequestOptions } from "../../api/client";
 import { askProfile, askValue } from "../../api/insight";
 import { createWrite, mayHaveHappened, sessionGone } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";
@@ -44,12 +44,18 @@ export type AskState =
   | { step: "failed"; error: unknown; uncertain: boolean; before: string | null }
   | { step: "done" };
 
+/**
+ * What a tap asks for. `rewriteIn`: the profile that is in another language, written again in this one; only the button
+ * that says so asks for that. "again": what the last tap asked for ("Try again", or after the consent was given).
+ */
+export type AskFor = WriteProfile | "again";
+
 export interface InsightAsk {
   state(): AskState;
   /** Nothing is on its way, and it is not unclear whether an ask of before worked. */
   settled(): boolean;
   /** One ask. Nothing while one is on its way. */
-  ask(): Promise<AskState>;
+  ask(what?: AskFor): Promise<AskState>;
   /** Back to the start: the person chose not to go on. */
   dismiss(): void;
 }
@@ -138,7 +144,12 @@ export function createInsightAsk(options: {
       const timer = setTimeout(work, ms);
       return () => clearTimeout(timer);
     });
-  const send = kind === "profile" ? askProfile : askValue;
+  /** What the last tap asked for. */
+  let wanted: WriteProfile = {};
+  const send = (options: RequestOptions) =>
+    kind === "value"
+      ? askValue(api, vintageId, options)
+      : askProfile(api, vintageId, options, wanted);
   let state: AskState = IDLE;
   /** The ask of before that may have worked, until an answer is there. */
   let unclear: Failed | null = null;
@@ -236,7 +247,7 @@ export function createInsightAsk(options: {
       if (mine() && state.step === "asking") set({ step: "waiting" });
     }, ASK_SLOW_MS);
     const outcome = await write.run(() =>
-      send(api, vintageId, {
+      send({
         generation,
         beforeSend: () => {
           if (!stillHere()) throw new SignedOutError();
@@ -287,8 +298,9 @@ export function createInsightAsk(options: {
   return {
     state: () => state,
     settled: () => inflight === null && unclear === null,
-    ask() {
+    ask(what = {}) {
       if (inflight) return inflight;
+      if (what !== "again") wanted = what;
       const work = run().finally(() => {
         if (inflight === work) inflight = null;
       });

@@ -184,7 +184,7 @@ function launch(
   options: { consent?: boolean; production?: boolean } = {},
   languageFile = fakeTextFile(),
 ) {
-  const language = createLanguage(languageFile, () => "en");
+  const language = createLanguage(languageFile, () => "en", fakeTextFile());
   const store = createTokenStore({
     storage: keychain,
     environment: "local",

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { RawValuationSchema, type RawValuation } from "@cellr/domain";
+import { RawValuationSchema, type LanguageInEnglish, type RawValuation } from "@cellr/domain";
 import type { GenerateObjectRequest } from "../types";
 
 export const VALUATION_VERSION = "wine_valuation@v2";
@@ -32,7 +32,7 @@ export interface ValuationFacts {
   region: string | null;
   country: string | null;
   currency: string;
-  language: "English" | "Dutch";
+  language: LanguageInEnglish;
 }
 
 /**
