@@ -18,7 +18,7 @@ export default async function FriendsPage() {
     ? await Promise.all([friends.sharing().catch(() => null), friends.recommendations()])
     : [null, { ready: false, items: [], unseen: 0 }];
   return (
-    <ClientMessages namespaces={["safety"]}>
+    <ClientMessages namespaces={["friends", "safety"]}>
       <FriendsScreen
         initial={overview}
         initialSharing={sharing}

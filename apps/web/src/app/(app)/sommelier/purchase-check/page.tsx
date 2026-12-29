@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function PurchaseCheckPage() {
   const features = getFeatures();
   return (
-    <ClientMessages namespaces={["purchaseCheck", "wineSearch"]}>
+    <ClientMessages namespaces={["addBottle.inCellar", "purchaseCheck", "wineSearch"]}>
       <PurchaseCheckScreen
         catalogSearch={features.wine_search}
         sourcesPanel={features.sources_panel}
