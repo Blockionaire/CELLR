@@ -98,6 +98,7 @@ export const KNOWN_MESSAGES = {
     "mergeRaced",
   "The members of this household changed at the same moment, so nothing was merged. Try again.":
     "mergeMembersChanged",
+  "The household changed.": "householdChanged",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",
