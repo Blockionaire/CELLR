@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_FIELDS } from "../../scan/review";
 import {
   fieldsAfterSearch,
+  inCellarOf,
   OWN_AT_REST,
   ownWinesFirst,
   ownWinesOf,
@@ -137,5 +138,30 @@ describe("searching my wines from a scan", () => {
     expect(searchStart({ name: "Grand Vin", producer: " Château Fictif " })).toBe("Château Fictif");
     expect(searchStart({ name: "Grand Vin", producer: "" })).toBe("Grand Vin");
     expect(searchStart({ name: "X", producer: null })).toBe("");
+  });
+});
+
+describe("whether the household has the wine, for the check list", () => {
+  const cellar = {
+    wines: [own("a", "Grand Vin"), own("b", "Second Vin")],
+    bottles: new Map([["a", 3]]),
+    loaded: true,
+  };
+  const typed = { producer: "chateau fictif", name: "Grand vin", type: "red" as const };
+
+  it("says how many there are of exactly this wine, however it is written", () => {
+    expect(inCellarOf(typed, cellar)).toEqual({ kind: "has", bottles: 3 });
+    expect(inCellarOf(own("a", "Grand Vin"), cellar)).toEqual({ kind: "has", bottles: 3 });
+    // another kind of the same name is another wine; one without bottles is not in the cellar
+    expect(inCellarOf({ ...typed, type: "white" }, cellar)).toEqual({ kind: "new" });
+    expect(inCellarOf(own("b", "Second Vin"), cellar)).toEqual({ kind: "new" });
+  });
+
+  it("says that it is nearly one of theirs, and never 'new' without the cellar", () => {
+    expect(inCellarOf({ ...typed, name: "Grand Vins" }, cellar, 1)).toEqual({ kind: "near" });
+    expect(inCellarOf(typed, { wines: [], bottles: new Map(), loaded: false })).toEqual({
+      kind: "unknown",
+    });
+    expect(inCellarOf({ ...typed, producer: " " }, cellar)).toBeNull();
   });
 });

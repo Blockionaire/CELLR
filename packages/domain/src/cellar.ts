@@ -191,10 +191,23 @@ export type CreateWine = z.infer<typeof CreateWineSchema>;
 /** A calendar year, or null for non-vintage. */
 export const VintageYearSchema = z.number().int().min(1800).max(2100).nullable();
 
+/** The youngest vintage there can be today, wherever the person is: the year it is in the first time zone. */
+export const latestVintage = (now: Date = new Date()): number =>
+  new Date(now.getTime() + 14 * 60 * 60 * 1000).getUTCFullYear();
+
+/** The one thing about a wine that is refused rather than asked about (field-checks.ts). */
+export const FUTURE_VINTAGE = "That vintage is still to come. Check the year.";
+
+/** The vintage of a bottle somebody has: one that is still to come cannot be. */
+export const BottleYearSchema = VintageYearSchema.refine(
+  (year) => year === null || year <= latestVintage(),
+  FUTURE_VINTAGE,
+);
+
 export const AddBottlesSchema = z
   .object({
     wineId: z.uuid(),
-    year: VintageYearSchema,
+    year: BottleYearSchema,
     quantity: z.number().int().min(1).max(MAX_BOTTLES_PER_ADD),
     /** Where they go. null = not placed yet. With a place, bottles take the next free spots in order. */
     locationId: z.uuid().nullable().default(null),
@@ -655,7 +668,7 @@ export const BottleActionSchema = z.discriminatedUnion("action", [
     expected: z.object({ self: SpotSchema, other: SpotSchema }),
   }),
   /** Corrects this one bottle's year (null = non-vintage): it moves to that vintage of the same wine. */
-  z.object({ action: z.literal("setYear"), year: VintageYearSchema }),
+  z.object({ action: z.literal("setYear"), year: BottleYearSchema }),
 ]);
 export type BottleAction = z.infer<typeof BottleActionSchema>;
 

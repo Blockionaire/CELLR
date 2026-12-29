@@ -1,18 +1,20 @@
 import {
+  checkFields,
   knownMessage,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
-  placeContradicts,
   sameName,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
   type AddBottlesResult,
   type DraftFields,
+  type FieldCheck,
   type RackUnit,
   type RackView,
   type ScanResult,
   type ScanSessionSummary,
   type WineSummary,
+  type WineType,
 } from "@cellr/domain";
 import { addBottles, createWine, type Spot } from "../api/bottles";
 import {
@@ -165,6 +167,15 @@ export type ItemState =
   | "notSaved"
   | "dropped";
 
+/**
+ * What to look at in what this photo would be added as (the domain's field-checks): all of a new wine, only the vintage
+ * of a wine that is there. A country that is only not filled in ("open") keeps nothing from being added at once.
+ */
+export function checksOf(item: BatchItem, choice: WineChoice | null = item.choice): FieldCheck[] {
+  const fresh = choice?.kind !== "existing";
+  return checkFields({ ...(fresh ? item.fields : EMPTY_FIELDS), year: item.year });
+}
+
 const target = (batch: Batch, item: BatchItem): BatchItem | null =>
   item.mergedInto ? (batch.items.find((i) => i.key === item.mergedInto) ?? null) : null;
 
@@ -189,8 +200,9 @@ function confident(item: BatchItem): boolean {
   const r = item.result;
   if (!r || !item.choice || r.outcome === "unread" || r.outcome === "choose") return false;
   if (r.facts && Object.values(r.facts.confidence).includes("low")) return false;
-  // a new wine whose country is not where its region or appellation is: somebody looks at it first
-  if (item.choice.kind === "new" && placeContradicts(item.choice.wine)) return false;
+  // a new wine with something to look at (its country is not where its region is, its producer is a grape), or a very
+  // old vintage: somebody looks at it first
+  if (checksOf(item).some((c) => c.kind !== "place" || c.issue.kind === "differs")) return false;
   return item.vintageSet;
 }
 
@@ -326,20 +338,27 @@ export function quickLookOf(item: BatchItem): QuickLook {
 }
 
 /**
- * What of a new wine's place was worked out from the label and not read off it (the country of "Alsace"), and stands
- * as it was filled in: named on the card, also of a photo that needs no look, so nothing worked out is added unseen.
+ * What of a new wine was worked out from the label and not read off it (the country of "Alsace", the kind and the
+ * grape of a "Riesling"), and stands as it was filled in: named on the card, also of a photo that needs no look, so nothing worked out is added unseen.
  */
 export function workedOutOf(item: BatchItem): {
+  type: WineType | null;
   countryCode: string | null;
   region: string | null;
+  grapes: string | null;
 } {
-  const nothing = { countryCode: null, region: null };
+  const nothing = { type: null, countryCode: null, region: null, grapes: null };
   const result = item.result;
   if (!result || item.saved || quickLookOf(item).wine?.choice.kind !== "new") return nothing;
-  const origins = newWineOrigins(reviewOf(result), item.fields);
-  const of = (field: "countryCode" | "region") =>
-    origins[field].source === "suggested" ? item.fields[field] : null;
-  return { countryCode: of("countryCode"), region: of("region") };
+  const origins = newWineOrigins(reviewOf(result), item.fields, item.record);
+  const of = (field: "countryCode" | "region" | "grapes") =>
+    origins[field].source === "suggested" ? (item.fields[field] ?? null) : null;
+  return {
+    type: origins.type.source === "suggested" ? item.fields.type : null,
+    countryCode: of("countryCode"),
+    region: of("region"),
+    grapes: of("grapes"),
+  };
 }
 
 const NONE: readonly WineSummary[] = [];

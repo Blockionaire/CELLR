@@ -1,16 +1,16 @@
-import { MAX_BOTTLES_PER_ADD } from "@cellr/domain";
+import { latestVintage, MAX_BOTTLES_PER_ADD } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { checkDetails, clampQuantity, EMPTY_DETAILS, parseDate, parseYear } from "./details";
 
 const TODAY = "2026-12-22";
 
 describe("the vintage", () => {
-  it("is a year of 1800 to 2100, or NV", () => {
+  it("is a year from 1800 until now, or NV", () => {
     expect(parseYear("2019", false)).toBe(2019);
     expect(parseYear(" 1800 ", false)).toBe(1800);
-    expect(parseYear("2100", false)).toBe(2100);
+    expect(parseYear(String(latestVintage()), false)).toBe(latestVintage());
     expect(parseYear("1799", false)).toBeUndefined();
-    expect(parseYear("2101", false)).toBeUndefined();
+    expect(parseYear(String(latestVintage() + 1), false)).toBeUndefined();
     expect(parseYear("19", false)).toBeUndefined();
     expect(parseYear("", false)).toBeUndefined();
     expect(parseYear("whatever", true)).toBeNull();

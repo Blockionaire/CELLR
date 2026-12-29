@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  latestVintage,
   normalizeText,
   WINE_COUNTRIES,
   WINE_TYPES,
@@ -12,7 +13,9 @@ import type { RateLimitInfo } from "./errors";
 import type { ImageRef } from "./image";
 import type { Quad } from "./label-crop";
 import type { RecordSuggestion } from "./record-suggestions";
-import { derivePlace, placeIssue } from "./wine-places";
+import { ALSO_A_PLACE, grapeNamed, splitGrapes } from "./grapes";
+import { notAMaker, type NotAMaker } from "./maker-name";
+import { derivePlace, knownPlace, placeIssue } from "./wine-places";
 
 /**
  * SCANNING A LABEL. A vision model reads what is printed; everything after that is ordinary, testable code:
@@ -114,7 +117,7 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
   const derivedCountry = derived !== null && COUNTRY_CODES.has(derived) ? derived : null;
   const countryCode = readCountry ?? derivedCountry;
 
-  const ceiling = now.getUTCFullYear() + 1;
+  const ceiling = latestVintage(now);
   let year: number | null = null;
   let yearConfidence = raw.confidence.vintage;
   if (raw.vintage !== null) {
@@ -176,7 +179,22 @@ export function countryRead(
   return issue?.field === "countryCode" && issue.kind === "differs" ? null : facts.countryCode;
 }
 
-/** What to start the "new wine" form with: the best name the label gives, never an empty one. */
+/** The grapes a name is, when it is nothing else: "Gewürztraminer", not "Montepulciano". */
+const grapesNamed = (text: string | null): string[] => {
+  const names = splitGrapes(text ?? "");
+  return names.length > 0 &&
+    names.every((g) => grapeNamed(g) !== null) &&
+    !names.some((g) => ALSO_A_PLACE.has(normalizeText(g)) || knownPlace(g)?.countries.length)
+    ? names
+    : [];
+};
+
+/**
+ * What to start the "new wine" form with: the best name the label gives, never an empty one. The producer is empty when
+ * what was read as one is a grape or a kind of wine (`producerDoubt`), or when only the wine's name could stand in and
+ * that is one too: a "Gewurztraminer" by "Gewurztraminer" can never be found or priced. A place that was read as the
+ * producer stays, for the check at the field (field-checks.ts): estates are called after places.
+ */
 export function suggestWine(facts: LabelFacts): {
   producer: string;
   name: string;
@@ -187,10 +205,31 @@ export function suggestWine(facts: LabelFacts): {
   /** As printed. */
   grapes: readonly string[];
   /** What was worked out from the names on the label rather than read: to show as such. */
-  derived: readonly ("countryCode" | "region")[];
+  derived: readonly ("countryCode" | "region" | "grapes")[];
+  /**
+   * Why the producer is empty, when a name on the label could have stood there: what was read as the producer, or the
+   * only name on a label without one, and what that is instead.
+   */
+  producerDoubt: { value: string; what: NotAMaker } | null;
 } {
-  const producer = facts.producer ?? facts.name ?? "";
-  const name = facts.name ?? facts.appellation ?? facts.region ?? producer;
+  const what = notAMaker(facts.producer);
+  const named = notAMaker(facts.name);
+  const producerDoubt =
+    facts.producer && what && what !== "place"
+      ? { value: facts.producer, what }
+      : !facts.producer && facts.name && named
+        ? { value: facts.name, what: named }
+        : null;
+  const producer = producerDoubt ? "" : (facts.producer ?? facts.name ?? "");
+  const name =
+    facts.name ?? producerDoubt?.value ?? facts.appellation ?? facts.region ?? facts.producer ?? "";
+  const inName = facts.grapes.length > 0 ? [] : grapesNamed(facts.name);
+  const grapes =
+    facts.grapes.length > 0
+      ? facts.grapes
+      : inName.length > 0
+        ? inName
+        : grapesNamed(facts.producer);
   // The region the appellation lies in, where that is known; else the appellation stands in for it, as before.
   const region = facts.region ? null : derivePlace(facts).region;
   return {
@@ -200,8 +239,13 @@ export function suggestWine(facts: LabelFacts): {
     countryCode: facts.countryCode,
     region: facts.region ?? region ?? facts.appellation,
     appellation: facts.appellation,
-    grapes: facts.grapes,
-    derived: [...(facts.derived ?? []), ...(region ? (["region"] as const) : [])],
+    grapes,
+    derived: [
+      ...(facts.derived ?? []),
+      ...(region ? (["region"] as const) : []),
+      ...(facts.grapes.length === 0 && grapes.length > 0 ? (["grapes"] as const) : []),
+    ],
+    producerDoubt,
   };
 }
 

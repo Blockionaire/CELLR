@@ -76,8 +76,8 @@ describe("what the model says is checked before it is believed", () => {
       expect(result.year).toBeNull();
       expect(result.confidence.year).toBe("low");
     }
-    expect(normalizeExtraction(raw({ vintage: 2027 }), NOW)!.year).toBe(2027); // next year's wine can be on sale
-    expect(normalizeExtraction(raw({ vintage: 2028 }), NOW)!.year).toBeNull();
+    expect(normalizeExtraction(raw({ vintage: 2026 }), NOW)!.year).toBe(2026); // next year's wine can be on sale
+    expect(normalizeExtraction(raw({ vintage: 2027 }), NOW)!.year).toBeNull();
     expect(normalizeExtraction(raw({ vintage: 1800 }), NOW)!.year).toBe(1800);
   });
 
