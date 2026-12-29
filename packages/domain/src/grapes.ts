@@ -752,7 +752,8 @@ let words: Set<string> | null = null;
 const grapeWords = (): ReadonlySet<string> =>
   (words ??= new Set([
     ...COLOURS.split(","),
-    ...[...byName().keys()].flatMap((n) => n.split(" ")),
+    // "noire" (of "Mondeuse Noire") is "noir" in another form, not another colour: "Pinot Noire" is a slip
+    ...[...byName().keys()].flatMap((n) => n.split(" ")).filter((word) => word !== "noire"),
   ]));
 
 /** Whether `said` can be `name` written wrong: word for word, and no word that differs is a grape's word itself. */
