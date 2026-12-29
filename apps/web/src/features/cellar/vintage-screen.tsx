@@ -24,6 +24,7 @@ import {
   type ImageRef,
   type TastingView,
   type VintageDetail,
+  type WineSummary,
   valueSizeUnsure,
   worthAgainstPaid,
 } from "@cellr/domain";
@@ -128,6 +129,12 @@ export function VintageScreen({
   const [sheet, setSheet] = useState<SheetName>(() =>
     initialPick && initial.bottles.length > 0 ? "open" : null,
   );
+  /** The wine the bottles go to, when the edit sheet knew it already. */
+  const [mergeInto, setMergeInto] = useState<WineSummary | null>(null);
+  const moveTo = (to: WineSummary | null) => {
+    setMergeInto(to);
+    setSheet("merge");
+  };
   const [rating, setRating] = useState<BottleView | null>(
     () => initial.opened.find((b) => b.id === initialRate) ?? null,
   );
@@ -347,7 +354,8 @@ export function VintageScreen({
   /** Where the page goes when a price look-up would miss the vintage or the maker. */
   const fillPrice = {
     year: detail.bottles.length > 0 ? () => setSheet("edit") : null,
-    maker: () => setSheet("merge"),
+    maker: () => (wine.producerEditable ? setSheet("edit") : moveTo(null)),
+    correct: wine.producerEditable === true,
   };
 
   return (
@@ -912,12 +920,7 @@ export function VintageScreen({
             <div>
               <p className="text-body text-ink">{t("mergeTitle")}</p>
               <p className="text-small text-ink-2">{t("mergeBody")}</p>
-              <Button
-                className="mt-2"
-                size="sm"
-                variant="secondary"
-                onClick={() => setSheet("merge")}
-              >
+              <Button className="mt-2" size="sm" variant="secondary" onClick={() => moveTo(null)}>
                 {t("merge")}
               </Button>
             </div>
@@ -977,8 +980,18 @@ export function VintageScreen({
           existing={extrasOf(extrasFor.id)}
         />
       )}
-      <EditSheet open={sheet === "edit"} onClose={() => setSheet(null)} detail={detail} />
-      <MergeWineSheet open={sheet === "merge"} onClose={() => setSheet(null)} detail={detail} />
+      <EditSheet
+        open={sheet === "edit"}
+        onClose={() => setSheet(null)}
+        detail={detail}
+        onMove={moveTo}
+      />
+      <MergeWineSheet
+        open={sheet === "merge"}
+        onClose={() => setSheet(null)}
+        detail={detail}
+        into={mergeInto}
+      />
       <NewPlaceSheet
         open={sheet === "place"}
         onClose={() => setSheet("move")}

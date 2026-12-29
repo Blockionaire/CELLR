@@ -371,7 +371,7 @@ export function WorthSection({
   wine: Pick<WineSummary, "producer" | "type">;
   year: number | null;
   /** Where what a look-up would miss is put right; without a bottle there is no vintage to fill in. */
-  onFill: { year: (() => void) | null; maker: () => void };
+  onFill: MissingFill;
   /** Inside "complete this wine": no rule, a plain title. */
   bare?: boolean;
 }) {
@@ -455,7 +455,13 @@ export function WorthSection({
             <>
               {/* there before it says anything, so that it is read out */}
               <div role="status" className="empty:hidden">
-                {told && <PriceMissingNote missing={missing} producer={wine.producer} />}
+                {told && (
+                  <PriceMissingNote
+                    missing={missing}
+                    producer={wine.producer}
+                    correct={onFill.correct}
+                  />
+                )}
               </div>
               {/* the same button, so the keyboard stays where it was; Enter held down does not press it again, past
                   what is said */}
@@ -481,7 +487,7 @@ export function WorthSection({
                 <div className="flex flex-wrap gap-2">
                   {missing.maker && (
                     <Button size="sm" variant="tonal" onClick={onFill.maker}>
-                      {t("valueFillMaker")}
+                      {onFill.correct ? t("valueFixMaker") : t("valueFillMaker")}
                     </Button>
                   )}
                   {missing.year && onFill.year && (
@@ -550,15 +556,31 @@ export function WorthSection({
   );
 }
 
+/** Where what a price look-up would miss is put right. */
+interface MissingFill {
+  year: (() => void) | null;
+  maker: () => void;
+  /** The producer itself can be corrected; otherwise the bottles go to the right wine. */
+  correct?: boolean;
+}
+
 /** Before a look-up: what is missing, and what that does to the price. */
-function PriceMissingNote({ missing, producer }: { missing: PriceMissing; producer: string }) {
+function PriceMissingNote({
+  missing,
+  producer,
+  correct = false,
+}: {
+  missing: PriceMissing;
+  producer: string;
+  correct?: boolean | undefined;
+}) {
   const t = useTranslations("insights");
   const say = useCheckText();
   return (
     <>
       {missing.maker && (
         <p className="text-small text-ink">
-          {say.maker(producer, missing.maker)} {t("valueNoMaker")}
+          {say.maker(producer, missing.maker)} {correct ? t("valueWrongMaker") : t("valueNoMaker")}
         </p>
       )}
       {missing.year && <p className="text-small text-ink">{t("valueNoYear")}</p>}

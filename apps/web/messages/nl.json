@@ -1985,6 +1985,8 @@
     "valueNoMaker": "Is dat niet de producent, dan kan de gevonden prijs van een andere wijn zijn. Staat de juiste wijn ook bij je wijnen, dan kun je de flessen daarheen verplaatsen.",
     "valueFillYear": "Vul de jaargang in",
     "valueFillMaker": "Kies de juiste wijn",
+    "valueWrongMaker": "Is dat niet de producent, dan kan de gevonden prijs van een andere wijn zijn.",
+    "valueFixMaker": "Verbeter de producent",
     "valueLooking": "Prijzen opzoeken…",
     "valueAgain": "Opnieuw opzoeken",
     "valueAgainFrom": "Opnieuw opzoeken kan vanaf {day}",

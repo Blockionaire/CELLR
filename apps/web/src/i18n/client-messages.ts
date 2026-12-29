@@ -70,6 +70,7 @@ export const SHARED_MESSAGES: readonly string[] = [
   "addBottle.grapesHint",
   "addBottle.grapesLabel",
   "addBottle.grapesLook",
+  "addBottle.producerLabel",
   "addBottle.grapesSavedAs",
   "addBottle.grapesUnknown",
   "addBottle.nameLabel",

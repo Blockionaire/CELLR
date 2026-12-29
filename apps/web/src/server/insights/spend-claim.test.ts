@@ -294,6 +294,38 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
     expect(w.spend.held.size).toBe(0);
   });
 
+  it("the producer was corrected between the first look and the claim: nothing is asked, spent or kept", async () => {
+    const w = world();
+    let producer = "Gewurztraminer";
+    const vintage = async (vintageId: string) =>
+      ({
+        vintageId,
+        year: 2015,
+        averagePriceCents: null,
+        wine: { id: "w", producer, name: "N", type: "white", region: null, countryCode: "FR" },
+        bottles: [],
+      }) as unknown as VintageDetail;
+    const claims = {
+      ...w.spend.claims,
+      claim: async (key: Parameters<typeof w.spend.claims.claim>[0]) => {
+        producer = "Trimbach";
+        return w.spend.claims.claim(key);
+      },
+    };
+    await expect(w.request({ vintage, spendClaims: claims })[ask]("v1")).rejects.toMatchObject({
+      code: "CONFLICT",
+      retryable: true,
+    });
+    expect(w.calls).toHaveLength(0);
+    expect(w.state.spent).toBe(0);
+    expect(rows(w)).toBe(0);
+    expect(w.spend.held.size).toBe(0);
+    // asked again it is about the right one
+    await w.request({ vintage })[ask]("v1");
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0]!.user).toContain("Trimbach");
+  });
+
   it("the one that pays fails: whoever waited for it pays nothing, and asking again later may", async () => {
     const w = world({ answer: "fails" });
     w.state.hold = true;

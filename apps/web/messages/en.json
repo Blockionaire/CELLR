@@ -1985,6 +1985,8 @@
     "valueNoMaker": "If that isn't the maker, the price found may be for another wine. If the right wine is among yours too, you can move the bottles there.",
     "valueFillYear": "Fill in the vintage",
     "valueFillMaker": "Choose the right wine",
+    "valueWrongMaker": "If that isn't the maker, the price found may be for another wine.",
+    "valueFixMaker": "Correct the producer",
     "valueLooking": "Looking up prices…",
     "valueAgain": "Look up again",
     "valueAgainFrom": "Can be looked up again from {day}",
