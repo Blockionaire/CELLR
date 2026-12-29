@@ -2220,7 +2220,7 @@ const edges: SystemEdge[] = [
     expo("api/cellar.ts", "`/cellar/${at(vintageId)}/insight`"),
     expo("api/cellar.ts", 'api.get<HistoryView>("/cellar/history"'),
     expo("api/cellar.ts", "api.get<CellarPages>(`/cellar/pages?ids="),
-    expo("device/label-pictures.ts", "File.downloadFileAsync(labelThumb("),
+    expo("device/label-pictures.ts", "File.downloadFileAsync(at(picture).uri"),
     expo("api/cellar.ts", '{ action: "open" }'),
     expo("api/cellar.ts", '{ action: "restore", to }'),
     expo("api/tastings.ts", "api.put<TastingView>(`/bottles/${at(bottleId)}/tasting`"),
@@ -4427,7 +4427,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.144.0",
+  version: "1.151.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

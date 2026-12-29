@@ -60,6 +60,11 @@ const label = (base: string, imageId: string, size: "thumb" | "photo") => ({
 });
 /** The small one: what the saved cellar keeps on the phone (device/label-pictures.ts). */
 export const labelThumb = (base: string, imageId: string) => label(base, imageId, "thumb");
+/** A finished bottle picture. The saved cellar keeps those of the shared library as well. */
+export const artPicture = (base: string, artId: string) => ({
+  uri: `${base}${bottleArtUrl(artId)}`,
+  cacheKey: `art:${artId}`,
+});
 
 export function pictureSource(
   wine: { image: ImageRef | null; art?: BottleArtRef | null },
@@ -75,15 +80,16 @@ export function pictureSource(
   const size = accessToken.saved ? "thumb" : wanted;
   const tried = accessToken.saved ? "saved:" : "";
   const noArt = accessToken.saved && wine.image && failed === `saved:art:${wine.art?.id}`;
-  if (wine.art && !noArt)
+  if (wine.art && !noArt) {
+    const bottle = artPicture(base, wine.art.id);
     return {
-      uri: `${base}${bottleArtUrl(wine.art.id)}`,
+      ...bottle,
       headers,
-      cacheKey: `art:${wine.art.id}`,
-      tried: `${tried}art:${wine.art.id}`,
+      tried: `${tried}${bottle.cacheKey}`,
       blurColor: null,
       aspect: wine.art.height > 0 ? wine.art.width / wine.art.height : null,
     };
+  }
   if (wine.image) {
     const photo = label(base, wine.image.id, size);
     return {

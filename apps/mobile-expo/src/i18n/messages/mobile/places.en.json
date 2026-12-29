@@ -111,6 +111,7 @@
     "hint": "Opens the zones, what they are set to and the number of shelves",
     "now": "{count, plural, =0 {None yet} one {# zone} other {# zones}}",
     "shelvesThere": "This wine fridge has zones, which divide its shelves. You change the number of shelves under “{zones}”.",
+    "shelvesUnread": "This place has zones that this version of the app can't show. They divide its shelves, so you can only change the number of shelves on the website.",
     "bottlesStay": "Your bottles stay on their spots. A shelf that comes under another zone takes its bottles along.",
     "preview": "“{name}” as it will be: {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
     "closed": "Changing the zones isn't switched on here yet. What you see is how they are now.",

@@ -35,6 +35,7 @@ import {
   RENEW_AFTER_MS,
   WINES_AT_ONCE,
   type LabelPictures,
+  type PictureRef,
 } from "./filler";
 import { INDEX, parseShelf, readWine } from "./pages";
 import { createProgress } from "./progress";
@@ -2230,15 +2231,15 @@ describe("the pages of every wine", () => {
       const cache = new Map<string, number>();
       const calls: string[] = [];
       const pictures: LabelPictures = {
-        find: async (id) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
-        download: async (id) => void calls.push(`get ${id}`),
-        store: async (id) => (cache.set(id, Date.now()), 30_000),
-        renew: async (id) => {
+        find: async ({ id }) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
+        download: async ({ id }) => void calls.push(`get ${id}`),
+        store: async ({ id }) => (cache.set(id, Date.now()), 30_000),
+        renew: async ({ id }) => {
           calls.push(`renew ${id}`);
           cache.set(id, Date.now());
         },
       };
-      return { on, cache, calls, pictures };
+      return { on, cache, calls, pictures, items: view.items };
     };
 
     it("come after the pages, on Wi-Fi only, once, and are put there again before iOS drops them", async () => {
@@ -2258,6 +2259,38 @@ describe("the pages of every wine", () => {
       next.signIn();
       await pass(FIRST + 60_000);
       expect(calls).toEqual([0, 1, 2, 3].map((i) => `renew photo-${i}`));
+    });
+
+    it("then the shared library's bottle pictures, each once; never one that is only the household's own", async () => {
+      const { on, calls, pictures, items } = labelled(5);
+      const art = (id: string, shared?: boolean) => ({
+        id,
+        width: 300,
+        height: 900,
+        ...(shared !== undefined && { shared }),
+      });
+      items[0]!.art = art("bottle-a", true);
+      items[1]!.art = art("bottle-a", true); // another vintage with the same picture
+      items[2]!.art = art("own", false);
+      items[3]!.art = art("unsaid");
+      items[4]!.art = art("bottle-b", true);
+      items[4]!.image = null;
+      const kinds = new Set<string>();
+      const seen: LabelPictures = {
+        ...pictures,
+        download: (one, signal) => {
+          kinds.add(`${one.kind} ${one.id}`);
+          return pictures.download(one, signal);
+        },
+      };
+      launch(on, { wifi: true, pictures: seen }).signIn();
+      await pass(DAY / 24);
+      expect(calls).toEqual([
+        ...[0, 1, 2, 3].map((i) => `get photo-${i}`),
+        "get bottle-a",
+        "get bottle-b",
+      ]);
+      expect([...kinds].slice(-2)).toEqual(["bottle bottle-a", "bottle bottle-b"]);
     });
 
     it("go with a copy that is too old, at a start and while it is on screen, and come again with the next one", async () => {
@@ -2305,15 +2338,17 @@ describe("the pages of every wine", () => {
       expect(calls).toEqual(["get photo-0", "get photo-1"]);
     });
 
-    it("stay below their limit", async () => {
-      const { on, cache, pictures } = labelled(10);
+    it("stay below their limit, labels and bottles together", async () => {
+      const { on, cache, pictures, items } = labelled(2);
+      for (const [i, item] of items.entries())
+        item.art = { id: `bottle-${i}`, width: 300, height: 900, shared: true };
       const large = {
         ...pictures,
-        store: async (id: string) => (cache.set(id, 0), 25 * 1024 * 1024),
+        store: async ({ id }: PictureRef) => (cache.set(id, 0), 25 * 1024 * 1024),
       };
       launch(on, { wifi: true, pictures: large }).signIn();
       await pass(DAY / 24);
-      expect(cache.size).toBe(3);
+      expect([...cache.keys()]).toEqual(["photo-0", "photo-1", "bottle-0"]);
     });
 
     it("one being stored at sign-out goes too, and none is stored after it", async () => {
@@ -2321,7 +2356,7 @@ describe("the pages of every wine", () => {
       let store!: () => void;
       const slow: LabelPictures = {
         ...pictures,
-        store: (id) =>
+        store: ({ id }) =>
           new Promise((resolve) => {
             store = () => resolve((cache.set(id, 0), 1));
           }),
@@ -2345,7 +2380,7 @@ describe("the pages of every wine", () => {
       let store!: () => void;
       const slow: LabelPictures = {
         ...pictures,
-        store: (id) => new Promise((resolve) => (store = () => resolve((cache.set(id, 0), 1)))),
+        store: ({ id }) => new Promise((resolve) => (store = () => resolve((cache.set(id, 0), 1)))),
       };
       const app = launch(on, { wifi: true, pictures: slow });
       app.signIn();
