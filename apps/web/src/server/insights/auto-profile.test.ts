@@ -492,7 +492,7 @@ function profiles(
   } = {},
 ) {
   const spend = memorySpendClaims();
-  const calls: Array<{ requireHold?: boolean; webSearch?: boolean }> = [];
+  const calls: Array<{ requireHold?: boolean; webSearch?: boolean; user?: string }> = [];
   const slept: number[] = [];
   const looks = [...(options.active ?? ["h1"])];
   const household = async () => ({
@@ -556,6 +556,20 @@ describe("the automatic profile goes through what a tap goes through, and more s
     expect(calls).toHaveLength(1);
     expect(calls[0]!.requireHold).toBe(true);
     expect(repo.saveInsight).toHaveBeenCalledTimes(1);
+  });
+
+  it("is written, and looked for among the shared ones, in the language of the person who added it", async () => {
+    for (const [locale, name] of [
+      ["en", "English"],
+      ["nl", "Dutch"],
+    ] as const) {
+      const { calls, repo, automatic } = profiles({ locale: async () => locale });
+      expect(await automatic()).toBe("asked");
+      expect(calls[0]!.user).toContain(`Language: ${name}\n`);
+      const asked = vi.mocked(repo.getShared).mock.calls.map(([, language]) => language);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(new Set(asked)).toEqual(new Set([locale]));
+    }
   });
 
   it("the fallback after a failed search requires the hold as well; a tap requires none", async () => {
