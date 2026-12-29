@@ -4,13 +4,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import {
+  BottleYearSchema,
   countryName,
   ERROR_MESSAGES,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
-  VintageYearSchema,
+  vintageCheck,
   WINE_COUNTRIES,
   type VintageDetail,
 } from "@cellr/domain";
@@ -19,8 +20,10 @@ import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
+import { FieldNote, FieldNotes } from "./field-checks";
 import { GrapesField } from "./grapes-field";
 import { useSetBottleYear, useUpdatePurchase, useUpdateWine } from "./hooks";
+import { PlaceCheck } from "./place-check";
 import { grapesToTell, winePatch } from "./wine-patch";
 
 interface EditSheetProps {
@@ -42,6 +45,7 @@ export function EditSheet({ open, onClose, detail }: EditSheetProps) {
 function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => void }) {
   const t = useTranslations("editWine");
   const te = useTranslations();
+  const tCheck = useTranslations("addBottle.fieldCheck");
   const locale = useLocale();
   const toast = useToast();
   const updateWine = useUpdateWine();
@@ -86,6 +90,11 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const [nonVintage, setNonVintage] = useState(detail.year === null);
   const [error, setError] = useState<string | null>(null);
   const busy = updateWine.isPending || updatePurchase.isPending || setBottleYear.isPending;
+  // only of a year that was changed: what a bottle has already is not asked about again
+  const yearLook =
+    !nonVintage && /^\d{4}$/.test(year.trim()) && Number(year) !== detail.year
+      ? vintageCheck(Number(year))
+      : null;
   const spotOf = (b: (typeof bottles)[number]) =>
     b.locationLabel === null || b.row === null || b.col === null
       ? te("vintage.notPlaced")
@@ -105,11 +114,11 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
 
     const nextYear = nonVintage ? null : Number(year.trim());
+    // the year it has is not judged again: a bottle stored with one that is still to come can have its note changed
     const yearOk =
+      nextYear === detail.year ||
       nextYear === null ||
-      (/^\d{4}$/.test(year.trim()) &&
-        VintageYearSchema.safeParse(nextYear).success &&
-        nextYear <= new Date().getFullYear() + 1);
+      (/^\d{4}$/.test(year.trim()) && BottleYearSchema.safeParse(nextYear).success);
     if (!yearOk) return setError(t("yearError"));
     const yearChange = which !== "" && nextYear !== detail.year ? nextYear : undefined;
 
@@ -186,6 +195,13 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
           autoComplete="off"
           value={appellation}
           onChange={(e) => setAppellation(e.target.value)}
+        />
+        <PlaceCheck
+          value={{ countryCode: country, region, appellation }}
+          onChange={(patch) => {
+            if (patch.countryCode !== undefined) setCountry(patch.countryCode);
+            if (patch.region !== undefined) setRegion(patch.region);
+          }}
         />
         <GrapesField
           value={grapes}
@@ -273,6 +289,15 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
             value={nonVintage ? "" : year}
             onChange={(e) => setYear(e.target.value.replace(/\D/g, ""))}
           />
+          <FieldNotes>
+            {yearLook && (
+              <FieldNote
+                text={tCheck(yearLook.kind === "future" ? "yearFuture" : "yearOld", {
+                  year: String(yearLook.year),
+                })}
+              />
+            )}
+          </FieldNotes>
           <label className="flex items-center gap-3 text-body text-ink">
             <input
               type="checkbox"

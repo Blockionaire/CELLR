@@ -37,7 +37,7 @@ import {
 import { LoadFailed, WriteFailed } from "./states";
 import { WontFit } from "./wont-fit";
 import { alreadyDeleted, placeIsStale, shownAsBottles } from "./writes";
-import { editOf } from "./zones-edit";
+import { editOf, shelvesHeldBy } from "./zones-edit";
 
 /**
  * MANAGE A PLACE, as the web's "Manage place": its name, its kind and its size, or delete it. Changing it is open to
@@ -116,8 +116,9 @@ function Form({
   const change = usePlaceWrite(scope);
   const remove = usePlaceWrite(scope);
   const smart = useSmartPlaces(scope);
-  const fridge = editOf(smart.data?.find((v) => v.id === unit.id));
-  const zoned = fridge !== null && fridge.base.design.zones.length > 0;
+  const built = smart.data?.find((v) => v.id === unit.id);
+  const fridge = editOf(built);
+  const heldBy = shelvesHeldBy(built);
   const [edit, setEdit] = useState<PlaceEdit>(() => {
     const { id, label, kind, rows, cols } = unit;
     return { base: { id, label, kind, rows, cols }, form: { label, kind, rows, cols } };
@@ -127,7 +128,7 @@ function Form({
   // The place was fetched again and differs: what the person did not change shows it. Adjusted while rendering
   // (React's pattern for state that follows a change); the second time there is nothing left to follow.
   const latest = followPlace(edit, unit, unsure);
-  const followed = zoned ? withoutShelves(latest, unsure) : latest;
+  const followed = heldBy ? withoutShelves(latest, unsure) : latest;
   if (followed !== edit) setEdit(followed);
   const { form } = followed;
   const [problem, setProblem] = useState<string | null>(null);
@@ -204,15 +205,17 @@ function Form({
       />
       <KindPicker disabled={busy} onChange={(kind) => set({ kind })} t={t} value={form.kind} />
       <Stepper
-        disabled={busy || zoned}
+        disabled={busy || heldBy !== null}
         label={t("newPlace.shelvesLabel")}
         max={MAX_SHELVES}
         onChange={(rows) => set({ rows })}
         value={form.rows}
       />
-      {zoned ? (
+      {heldBy ? (
         <Text tone="ink2" variant="small">
-          {t("mobile.places.zones.shelvesThere", { zones: t("placement.zonesTitle") })}
+          {heldBy === "unread"
+            ? t("mobile.places.zones.shelvesUnread")
+            : t("mobile.places.zones.shelvesThere", { zones: t("placement.zonesTitle") })}
         </Text>
       ) : null}
       <Stepper

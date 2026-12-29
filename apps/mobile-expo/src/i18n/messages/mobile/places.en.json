@@ -46,6 +46,9 @@
     "free": "({count} free)",
     "full": "(full)",
     "hint": "Puts the bottle here",
+    "chosen": "Shelf {row}, spot {col}: your bottle goes here",
+    "chosenOne": "Shelf {row}, spot {col}: bottle {n} of {count} goes here",
+    "notSelected": "Not selected",
     "choose": "Which place",
     "notPlaced": "Not placed yet"
   },
@@ -54,7 +57,7 @@
     "tapHint": "Tap a bottle to move it or to see the wine.",
     "empty": "Nothing in it yet. A bottle you place here shows on its spot.",
     "goneTitle": "This place is no longer there",
-    "goneBody": "It may have been deleted, here or on the web."
+    "goneBody": "It may have been deleted, here or on the web, or it belongs to another household than the one you have open."
   },
   "new": {
     "title": "New place",
@@ -111,6 +114,7 @@
     "hint": "Opens the zones, what they are set to and the number of shelves",
     "now": "{count, plural, =0 {None yet} one {# zone} other {# zones}}",
     "shelvesThere": "This wine fridge has zones, which divide its shelves. You change the number of shelves under “{zones}”.",
+    "shelvesUnread": "This place has zones that this version of the app can't show. They divide its shelves, so you can only change the number of shelves on the website.",
     "bottlesStay": "Your bottles stay on their spots. A shelf that comes under another zone takes its bottles along.",
     "preview": "“{name}” as it will be: {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
     "closed": "Changing the zones isn't switched on here yet. What you see is how they are now.",

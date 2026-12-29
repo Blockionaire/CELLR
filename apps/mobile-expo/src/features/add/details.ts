@@ -1,9 +1,9 @@
-import { MAX_BOTTLES_PER_ADD, parseMoneyToCents, todayLocal } from "@cellr/domain";
+import { latestVintage, MAX_BOTTLES_PER_ADD, parseMoneyToCents, todayLocal } from "@cellr/domain";
 
 /**
  * THE BOTTLES' DETAILS as the add-by-hand form holds them (text, as typed), and the checks before anything is sent:
  * the web's own rules (apps/web/src/features/cellar/bottle-details.tsx) on the domain's schema
- * (`AddBottlesSchema`): a vintage of 1800 to 2100 or NV, 1 to MAX_BOTTLES_PER_ADD bottles, a price per bottle that
+ * (`AddBottlesSchema`): a vintage from 1800 until now or NV, 1 to MAX_BOTTLES_PER_ADD bottles, a price per bottle that
  * reads as money (blank: none), a purchase date that is a real day and not in the future (blank: none).
  */
 
@@ -28,13 +28,30 @@ export type DetailsProblem = "year" | "quantity" | "price" | "date";
 
 export const EMPTY_DETAILS: DetailsText = { year: "", nv: false, quantity: 1, price: "", date: "" };
 
-/** The vintage typed: a year of 1800 to 2100, null for NV, undefined when it is neither (yet). */
+/** What was filled in before, as the form has it: the vintage is asked elsewhere (the review). */
+export const detailsOf = (known: Omit<Details, "year"> | undefined): DetailsText => ({
+  year: "",
+  nv: true,
+  quantity: known?.quantity ?? 1,
+  price: known?.priceCents == null ? "" : (known.priceCents / 100).toFixed(2),
+  date: known?.purchasedAt ?? "",
+});
+
+/** The vintage typed: a year from 1800 until now, null for NV, undefined when it is neither (yet). */
 export function parseYear(text: string, nv: boolean): number | null | undefined {
   if (nv) return null;
   const trimmed = text.trim();
   if (!/^\d{4}$/.test(trimmed)) return undefined;
   const year = Number(trimmed);
-  return year >= 1800 && year <= 2100 ? year : undefined;
+  return year >= 1800 && year <= latestVintage() ? year : undefined;
+}
+
+/** The vintage as far as it can be checked: one still to come as typed, so that it is said, else as `parseYear`. */
+export function typedYear(text: string, nv: boolean): number | null | undefined {
+  const typed = text.trim();
+  return !nv && /^\d{4}$/.test(typed) && Number(typed) > latestVintage()
+    ? Number(typed)
+    : parseYear(text, nv);
 }
 
 /** A purchase date: a real calendar day, not after `today`. Blank is none (null); anything else is undefined. */

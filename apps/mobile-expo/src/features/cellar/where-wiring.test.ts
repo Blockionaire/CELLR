@@ -66,7 +66,7 @@ describe("moving from the wine's page", () => {
 
   it("is told on the wine's page, with Undo, also when the person went back before the last one", () => {
     expect(moveMany).toMatch(
-      /write\.run\(async \(\) => \{ const run = await moveEach\(.*?movedNotes\.add\(scope\.key, vintageId, \{ steps: run\.moved, place \}\);/,
+      /write\.run\(async \(\) => \{ setGoing\(chosenOf\(steps, first\.bottle\.type, asked\.length\)\); const run = await moveEach\(.*?movedNotes\.add\(scope\.key, vintageId, \{ steps: run\.moved, place \}\);/,
     );
     expect(many).toContain(
       "return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes), setOpenMoves);",

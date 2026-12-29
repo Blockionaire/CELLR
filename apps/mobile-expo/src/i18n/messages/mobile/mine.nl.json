@@ -32,6 +32,7 @@
     "wineHint": "Opent de wijn",
     "valueHint": "Veeg omhoog of omlaag om door de maanden te gaan",
     "valueUnknown": "Geen waarde bekend",
+    "valueGap": "Waar de lijn stopt, was die maand geen waarde bekend.",
     "valueSlide": "Schuif over de lijn om een maand te lezen.",
     "figures": {
       "volume": "Liter",

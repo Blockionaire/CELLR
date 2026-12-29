@@ -7,9 +7,10 @@
     "choose": "Choose a wine"
   },
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
+  "nearTyped": "You have wines that look like what you filled in.",
   "fillIn": "Fill in the wine myself",
   "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
-  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. The wine you fill in stays in the scanner until you close the app; how many, the price and the place do not.",
+  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. What you fill in is kept on this iPhone.",
   "fillInBody": "Fill in the wine yourself, with your photo as a guide. The photo is not kept with the bottle.",
   "wish": {
     "action": "To wishlist",
@@ -35,10 +36,22 @@
     "keep": "Keep it",
     "discardConfirm": "Discard"
   },
-  "record": {
-    "differs": "{provider} says “{value}”. Check it.",
-    "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
-    "without": "Go on without {provider}"
+  "kept": {
+    "title": "You were adding a bottle",
+    "body": "The photo and what you filled in are still on this iPhone. Going on adds nothing by itself.",
+    "open": "Go on",
+    "delete": "Throw away",
+    "deleteTitle": "Throw this scan away?",
+    "deleteBody": "Its photo and what you filled in are deleted from this iPhone. If you had already tapped Add, check your cellar first.",
+    "keep": "Keep it",
+    "goneTitle": "Your unfinished scan",
+    "gone": {
+      "old": "The scan you did not finish was too old and has been deleted from this iPhone. If you had already tapped Add, check your cellar.",
+      "unreadable": "There was an unfinished scan on this iPhone that can't be opened any more, so it has been deleted. If you had already tapped Add, check your cellar.",
+      "replaced": "The scan you did not finish in this household made room for a new one in another household. You had already tapped Add for it, so the bottle may be in your cellar: look there before you add it again."
+    },
+    "interrupted": "{app} was closed before the label was read. Your photo is still here.",
+    "asking": "Checking whether the bottle was already added…"
   },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
@@ -60,6 +73,10 @@
     "placed": "Placed in {where}.",
     "reloaded": "The places were reloaded: pick another free spot.",
     "placeUncertain": "It may have been placed already. Tap the same spot again: placing a bottle twice is harmless."
+  },
+  "storage": {
+    "notice": "Your household's label photos use {percent}% of their 1 GB. When that is full, new photos can't be kept, but you can still add wines by hand.",
+    "full": "Your household's label photos have reached their limit of 1 GB, so new photos can't be kept. You can still add wines by hand. Need more room? Ask us through Support."
   },
   "limit": {
     "until": "That is a lot in a short time. You can try again at {time}. Nothing you did is lost.",

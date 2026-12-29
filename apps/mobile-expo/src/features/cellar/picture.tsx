@@ -5,6 +5,7 @@ import { View, type StyleProp, type ViewStyle } from "react-native";
 import { BottleGlyph, labelMark, useStage } from "../../ui/bottle";
 import { Glow } from "../../ui/glow";
 import { useReducedMotion } from "../../ui/motion";
+import { pictureLoaded } from "../../offline/picture-came";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { artWine, radii } from "../../ui/tokens";
 import { pictureSource, type PictureToken } from "./image-source";
@@ -134,7 +135,10 @@ export function WinePicture({
             setFailed(source.tried);
             if (art) setNoArt(source.tried);
           }}
-          onLoad={() => setLoaded(source.cacheKey)}
+          onLoad={(event) => {
+            setLoaded(source.cacheKey);
+            pictureLoaded(event);
+          }}
           recyclingKey={source.cacheKey}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
           style={[

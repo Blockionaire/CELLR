@@ -103,6 +103,11 @@ export interface BatchItem {
   saveAttempts: number;
   /** A save of it was sent and its answer lost: it may be in the cellar. Frozen until a retry tells. */
   mayHaveSaved: boolean;
+  /**
+   * When the last try to add it that got no answer ended here (by `sinceLaunch`, so not kept): for a while after that the
+   * server may still be busy with it. Absent: no such try.
+   */
+  addLostAt?: number | null;
   /** What the last save of it sent: sent again unchanged while that save may have gone through. */
   sent: SentAdd | null;
   saveError: unknown;
@@ -139,6 +144,8 @@ export type BatchStop =
   | { reason: "resumed" }
   /** This household may not scan a batch (the server refused the batch). */
   | { reason: "refused" }
+  /** The household's label photos are full (STORAGE_FULL): no photo can be kept, so none is read. */
+  | { reason: "storage" }
   /** The device could not note that a photo is being read (it is full), so it was not sent (scan/batch-kept.ts). */
   | { reason: "device" }
   /** The batch could not be started, or an answer was lost: the connection, probably. */

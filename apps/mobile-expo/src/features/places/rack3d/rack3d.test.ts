@@ -31,6 +31,7 @@ import {
   boardsOf,
   bottleBox,
   detailFor,
+  displayText,
   FULL_DETAIL_SPOTS,
   rackScene,
   type Board,
@@ -776,6 +777,54 @@ describe("a wine cooler built on the website, in 3D", () => {
     // the pane is in front of every bottle's neck
     const door = scene.boards.find((b) => b.material === "glass")!;
     expect(door.at[2] - door.size[2] / 2).toBeGreaterThan(rack3d.BOTTLE_LENGTH / 2);
+  });
+
+  it("each display says what its zone is set to, and nothing when that is not known", () => {
+    const [first, second] = cooler.zones;
+    const boards = (one: number | null, two: number | null) =>
+      rackScene(place, {
+        ...cooler,
+        zones: [
+          { ...first!, targetTempC: one },
+          { ...second!, targetTempC: two },
+        ],
+      }).boards;
+    const plates = boards(8, 12.5).filter((b) => b.material === "display");
+    // the head's is the upper zone's, the bar's the one below it
+    const on = (all: Board[], plate: Board) =>
+      all.filter(
+        (b) => b.material === "digit" && Math.abs(b.at[1] - plate.at[1]) < plate.size[1] / 2,
+      );
+    const [head, bar] = [...plates].sort((a, b) => b.at[1] - a.at[1]);
+    // within the head and within the bar: neither stands before a bottle
+    const behind = (plate: Board) =>
+      boards(8, 12.5).find(
+        (b) => b.material === "frame" && b.at[0] === 0 && b.at[1] === plate.at[1] && b.size[0] > 1,
+      )!;
+    for (const plate of [head!, bar!]) expect(plate.size[1]).toBeLessThan(behind(plate).size[1]);
+    // strokes: 8 has seven, ° four; 1 two, 2 five, the point one, 5 five, ° four
+    expect(on(boards(8, 12.5), head!)).toHaveLength(7 + 4);
+    expect(on(boards(8, 12.5), bar!)).toHaveLength(2 + 5 + 1 + 5 + 4);
+    expect(on(boards(null, 12.5), head!)).toEqual([]);
+    expect(on(boards(8, null), bar!)).toEqual([]);
+    expect(boards(null, null).filter((b) => b.material === "display")).toHaveLength(2);
+    // on the plate, just before it, and behind the glass of the door
+    const all = boards(8, 12.5);
+    const glass = all.find((b) => b.material === "glass")!;
+    for (const plate of [head!, bar!])
+      for (const b of on(all, plate)) {
+        expect(Math.abs(b.at[0] - plate.at[0]) + b.size[0] / 2).toBeLessThan(plate.size[0] / 2);
+        expect(Math.abs(b.at[1] - plate.at[1]) + b.size[1] / 2).toBeLessThan(plate.size[1] / 2);
+        expect(b.at[2] + b.size[2] / 2).toBeGreaterThan(plate.at[2] + plate.size[2] / 2);
+        expect(b.at[2] + b.size[2] / 2).toBeLessThan(glass.at[2]);
+      }
+    expect([12, 12.5, 7.24, null, Number.NaN].map(displayText)).toEqual([
+      "12°",
+      "12.5°",
+      "7°",
+      null,
+      null,
+    ]);
   });
 
   it("built in, stands under a stone worktop; unlit and with a solid door, it has neither light nor pane, and the door stands open", () => {

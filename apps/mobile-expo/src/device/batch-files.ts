@@ -15,9 +15,11 @@ import { BATCH_FOLDER } from "./photo-file-system";
  * How a file is replaced so that a kill never costs one: scan/batch-disk.ts.
  */
 const FOLDER = "BulkScan";
+/** One scan that is not saved yet, kept the same way (scan/kept-scan.ts). */
+export const ONE_SCAN_FOLDER = "SingleScan";
 
-export function batchFiles(environment: string): BatchFiles {
-  const folder = () => new Directory(Paths.document, FOLDER);
+export function batchFiles(environment: string, inFolder = FOLDER): BatchFiles {
+  const folder = () => new Directory(Paths.document, inFolder);
   const prefix = `${environment}.`;
   const fileOf = (name: string) => new File(folder(), `${prefix}${name}`);
   const disk: Disk = {
@@ -57,20 +59,20 @@ export function batchFiles(environment: string): BatchFiles {
 }
 
 /**
- * Puts a small picture of the kept batch in the cache, where the list can show it, and answers where. It is a photo file
+ * Puts a picture of the kept batch, or of the one kept scan, in the cache, where the screen can show it, and answers where. It is a photo file
  * like any other from then on (scan/photo-files.ts); one made while a wipe ran is nobody's, and goes at once.
  */
-export const showSmall =
+export const showPicture =
   (photos: Pick<PhotoFileRegistry, "add" | "forget" | "wipes">) =>
-  async (key: string, small: Uint8Array): Promise<string> => {
+  async (name: string, picture: Uint8Array): Promise<string> => {
     const wipes = photos.wipes();
     const dir = new Directory(Paths.cache, BATCH_FOLDER);
     if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-    const file = new File(dir, `${key}.jpg`);
+    const file = new File(dir, `${name}.jpg`);
     photos.add(file.uri);
     if (file.exists) file.delete();
     file.create();
-    file.write(small);
+    file.write(picture);
     if (photos.wipes() === wipes) return file.uri;
     await photos.forget([file.uri]);
     throw new Error("Everything was wiped meanwhile.");

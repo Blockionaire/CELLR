@@ -98,6 +98,7 @@
     "unreached": "{app} couldn't be reached. The photos still waiting stay here.",
     "offline": "There is no connection. The photos still waiting stay here, and are read by themselves when {app} is open and there is one again.",
     "resumed": "{app} was closed before every photo was read. Nothing is sent until you tap the button.",
+    "storage": "Your household's photos have reached their limit of 1 GB, so no more labels can be read. What was read is kept, and the photos still waiting stay here. You can still add wines without a photo. Need more room? Ask us through Support.",
     "device": "This iPhone couldn't save that a photo is being read, so it wasn't sent. It may be full: make some room, then go on."
   },
   "part": {
@@ -167,6 +168,7 @@
     "clashPhoto": "{where} is planned for photo {n}. Choose another spot.",
     "gone": "{place} no longer exists. Choose another place, or no place.",
     "spotGone": "{where} no longer exists. Choose another spot, or no place.",
+    "lost": "No longer exists",
     "change": "Change place",
     "changeHint": "Choose another place or spot for this bottle, or no place",
     "close": "Close",

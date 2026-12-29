@@ -7,9 +7,10 @@
     "choose": "Kies een wijn"
   },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "nearTyped": "Je hebt wijnen die lijken op wat je hebt ingevuld.",
   "fillIn": "Wijn zelf invullen",
   "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
-  "fillInOffline": "Je bent offline. Je kunt hem nu invullen; de fles toevoegen kan pas met een verbinding. De wijn die je invult blijft in de scanner tot je de app sluit; het aantal, de prijs en de plek niet.",
+  "fillInOffline": "Je bent offline. Je kunt de wijn nu invullen; voor het toevoegen van de fles is verbinding nodig. Wat je invult, blijft op deze iPhone bewaard.",
   "fillInBody": "Vul de wijn zelf in, met je foto als hulp. De foto wordt niet bij de fles bewaard.",
   "wish": {
     "action": "Naar verlanglijst",
@@ -35,10 +36,22 @@
     "keep": "Bewaren",
     "discardConfirm": "Weggooien"
   },
-  "record": {
-    "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
-    "nothing": "Hier is niets ingevuld uit {provider}: het stond al op het etiket of je vulde het zelf in. Zegt {provider} iets anders, dan zie je dat bij het veld.",
-    "without": "Ga verder zonder {provider}"
+  "kept": {
+    "title": "Je was een fles aan het toevoegen",
+    "body": "De foto en wat je invulde staan nog op deze iPhone. Verdergaan voegt niets vanzelf toe.",
+    "open": "Verdergaan",
+    "delete": "Weggooien",
+    "deleteTitle": "Deze scan weggooien?",
+    "deleteBody": "De foto en wat je invulde worden van deze iPhone verwijderd. Had je al op Toevoegen getikt, kijk dan eerst in je kelder.",
+    "keep": "Bewaren",
+    "goneTitle": "Je scan die niet af was",
+    "gone": {
+      "old": "De scan die je niet afmaakte was te oud en is van deze iPhone verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
+      "unreadable": "Er stond een scan op deze iPhone die niet af was en niet meer te openen is. Hij is verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
+      "replaced": "De scan die je in dit huishouden niet afmaakte, maakte plaats voor een nieuwe in een ander huishouden. Je had al op Toevoegen getikt, dus de fles kan in je kelder staan: kijk daar voordat je hem opnieuw toevoegt."
+    },
+    "interrupted": "{app} werd gesloten voordat het etiket was gelezen. Je foto is er nog.",
+    "asking": "Kijken of de fles al was toegevoegd…"
   },
   "read": {
     "uncertain": "De foto is misschien al bij {app} aangekomen. Opnieuw lezen kan als extra scan tellen en de foto twee keer bewaren.",
@@ -60,6 +73,10 @@
     "placed": "Neergezet in {where}.",
     "reloaded": "De plekken zijn opnieuw geladen: kies een andere vrije plek.",
     "placeUncertain": "Misschien staat hij er al. Tik nog eens op dezelfde plek: twee keer neerzetten kan geen kwaad."
+  },
+  "storage": {
+    "notice": "De etiketfoto's van je huishouden gebruiken {percent}% van hun 1 GB. Is dat vol, dan kunnen nieuwe foto's niet worden bewaard, maar je kunt wijnen dan nog wel met de hand toevoegen.",
+    "full": "De etiketfoto's van je huishouden hebben hun limiet van 1 GB bereikt, dus nieuwe foto's kunnen niet worden bewaard. Je kunt wijnen nog wel met de hand toevoegen. Meer ruimte nodig? Vraag het ons via Support."
   },
   "limit": {
     "until": "Dat is veel in korte tijd. Je kunt het om {time} opnieuw proberen. Er gaat niets verloren.",

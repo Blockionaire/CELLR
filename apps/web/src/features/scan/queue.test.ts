@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { addedWines, BatchEnrichment } from "./enrichment";
 import {
   MAX_BOTTLES_PER_ADD,
   type LabelFacts,
@@ -276,6 +277,50 @@ describe("the batch queue", () => {
     expect(q.resume()).toBe(2);
     expect(q.resumeAt).toBeNull();
     expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it("full photo storage half way: that photo fails with the reason, what was read stays, the rest waits", async () => {
+    const full = new Error("full");
+    const { q, read, pending } = queue({
+      storageFull: (e) => e === full,
+      describe: (e) => (e === full ? "Photos full" : "No connection"),
+    });
+    await q.add([photo(), photo(), photo(), photo()]);
+    pending[0]!.resolve(result());
+    await flush();
+    pending[1]!.resolve(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(4);
+    pending[2]!.reject(full);
+    await flush();
+    // every photo was already sent: none waits, but the queue is stopped for the full storage
+    expect(q.paused).toBe(false);
+    expect(q.storageFull).toBe(true);
+    expect(q.resumeAt).toBeNull();
+    // the fourth was already on its way: its answer still counts, but nothing new is sent
+    pending[3]!.resolve(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "failed", "ready"]);
+    expect(q.items[2]!.error).toBe("Photos full");
+    expect(q.items[2]!.file).not.toBeNull(); // kept, to read again once there is room
+    expect(q.items[0]!.result).not.toBeNull();
+    expect(q.retry(q.items[2]!.id)).toBe(true);
+    expect(q.storageFull).toBe(false);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
+  it("full photo storage pauses the photos still waiting, and resume reads them", async () => {
+    const full = new Error("full");
+    const { q, read, pending } = queue({ storageFull: (e) => e === full });
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.reject(full);
+    await flush();
+    expect(q.items.map((i) => i.status)).toEqual(["failed", "reading", "paused"]);
+    expect(q.storageFull).toBe(true);
+    expect(q.resume()).toBe(1);
+    expect(q.storageFull).toBe(false);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
   it("a photo the scan limit refused waits with the others and is read again on resume", async () => {
@@ -1104,6 +1149,38 @@ describe("snapshot and restore", () => {
     const blobs = new Map(q.items.filter((i) => i.file).map((i) => [i.id, i.file!]));
     return { ...made, blobs };
   }
+
+  it("a reload keeps whether the server profiles each added wine, and its profile queue pays for none of those unasked", async () => {
+    const { q } = await read([found(), found(), found()]);
+    const [a, b, c] = q.items;
+    // the adds' answers: the server profiles wine 1 itself (and its attempt failed: nothing to reuse below), not
+    // wine 2; wine 3's answer is not known (as for a recovered add)
+    q.finish(a!.id, "Added", added({ vintageId: "v-1", serverProfiles: true }));
+    q.finish(b!.id, "Added", added({ vintageId: "v-2", serverProfiles: false }));
+    q.finish(c!.id, "Added", added({ vintageId: "v-3" }));
+    const back = parseSnapshot(JSON.parse(JSON.stringify(q.snapshot())))!;
+    expect(back.items.map((i) => i.added?.serverProfiles)).toEqual([true, false, undefined]);
+    expect(back.items[2]!.added).not.toHaveProperty("serverProfiles");
+    // what is stored there and is not a boolean is "not known" too
+    const odd = JSON.parse(JSON.stringify(q.snapshot()));
+    odd.items[0].added.serverProfiles = "yes";
+    expect(parseSnapshot(odd)!.items[0]!.added).not.toHaveProperty("serverProfiles");
+
+    // the page after the reload: a new profile queue over the batch as read back
+    const paid: string[] = [];
+    const queue = new BatchEnrichment({
+      reuse: async () => ({ kind: "missing" }),
+      generate: async (vintageId) => {
+        paid.push(vintageId);
+        return { kind: "available" };
+      },
+      sleep: async () => {},
+    });
+    await queue.sync(addedWines(back.items));
+    expect(paid).toEqual(["v-2"]);
+    await queue.start();
+    expect(paid).toEqual(["v-2", "v-1", "v-3"]);
+  });
 
   it("is plain data: no photo, no local preview, and it survives JSON", async () => {
     const { q } = await everyStatus();

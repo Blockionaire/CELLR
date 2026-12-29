@@ -9,6 +9,7 @@ import {
   type PlaceFields,
 } from "@cellr/domain";
 import { Button } from "@/ui/button";
+import { goOnFrom } from "./go-on";
 
 /**
  * Under a wine's country, region and appellation: what does not fit together ("Alsace is in France"), with one tap to
@@ -32,7 +33,11 @@ export function PlaceCheck({
     // always there, so that a screen reader hears the message when it comes
     <div role="status" data-testid="place-check" className="empty:hidden">
       {issue && names && (
-        <div className="flex flex-col gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
+        <div
+          data-open-point
+          tabIndex={-1}
+          className="flex flex-col gap-3 rounded-card bg-accent/10 px-4 py-3 outline-none ring-1 ring-accent-fg/30 focus-visible:ring-2 focus-visible:ring-accent-fg"
+        >
           <p className="text-small text-ink">
             {t(placeSentence(issue), {
               name: issue.because,
@@ -46,7 +51,10 @@ export function PlaceCheck({
                 key={option}
                 type="button"
                 variant="secondary"
-                onClick={() => onChange({ [issue.field]: option })}
+                onClick={(e) => {
+                  goOnFrom(e.currentTarget);
+                  onChange({ [issue.field]: option });
+                }}
               >
                 {t("use", { value: names[i]! })}
               </Button>

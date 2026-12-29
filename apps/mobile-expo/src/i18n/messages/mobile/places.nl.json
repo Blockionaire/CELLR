@@ -46,6 +46,9 @@
     "free": "({count} vrij)",
     "full": "(vol)",
     "hint": "Zet de fles hier",
+    "chosen": "Plank {row}, plek {col}: hier komt je fles",
+    "chosenOne": "Plank {row}, plek {col}: hier komt fles {n} van {count}",
+    "notSelected": "Niet geselecteerd",
     "choose": "Welke plek",
     "notPlaced": "Nog geen plek"
   },
@@ -54,7 +57,7 @@
     "tapHint": "Tik op een fles om hem te verplaatsen of de wijn te bekijken.",
     "empty": "Er ligt nog niets in. Een fles die je hier neerlegt, zie je op zijn plek.",
     "goneTitle": "Deze plek is er niet meer",
-    "goneBody": "Misschien is hij verwijderd, hier of op het web."
+    "goneBody": "Misschien is hij verwijderd, hier of op het web, of hoort hij bij een ander huishouden dan het huishouden dat je open hebt."
   },
   "new": {
     "title": "Nieuwe plek",
@@ -111,6 +114,7 @@
     "hint": "Opent de zones, hun ingestelde temperatuur en het aantal planken",
     "now": "{count, plural, =0 {Nog geen} one {# zone} other {# zones}}",
     "shelvesThere": "Deze wijnkoelkast heeft zones, en die verdelen de planken. Het aantal planken verander je bij “{zones}”.",
+    "shelvesUnread": "Deze plek heeft zones die deze versie van de app niet kan laten zien. Ze verdelen de planken, dus het aantal planken kun je alleen op de website veranderen.",
     "bottlesStay": "Je flessen blijven op hun plek. Een plank die onder een andere zone komt, neemt zijn flessen mee.",
     "preview": "“{name}” zoals hij wordt: {rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# plek} other {# plekken}}",
     "closed": "Je kunt de zones hier nog niet veranderen. Je ziet hoe ze nu zijn.",

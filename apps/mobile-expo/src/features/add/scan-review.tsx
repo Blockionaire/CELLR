@@ -1,14 +1,14 @@
 import {
+  checkListOf,
   countryName,
-  placeLine,
+  inCellarOf,
   recordDifferences,
-  type ResolveReason,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
-import type { ReactNode } from "react";
-import { useDeferredValue, useMemo, useState } from "react";
-import { View } from "react-native";
+import type { ReactNode, RefObject } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { View, type TextInputInstance } from "react-native";
 import { useLocale } from "use-intl";
 import type { ScanFlow } from "../../scan/flow";
 import {
@@ -39,10 +39,19 @@ import { Reveal } from "../../ui/reveal";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { CheckList } from "./check-list";
 import { unreadText, type Translate } from "./copy";
-import { parseYear } from "./details";
-import { NewWineFields, WineOption, YearField } from "./fields";
+import { parseYear, typedYear } from "./details";
+import {
+  NewWineFields,
+  WineOption,
+  YearCheck,
+  yearErrorText,
+  YearField,
+  type GoTo,
+} from "./fields";
 import { useOwnCellar, type AddScope } from "./hooks";
+import { NearWines, wineDetail, wineLine } from "./near-wines";
 import { OwnWineSearch } from "./own-wine-search";
 import { fieldsAfterSearch, searchStart } from "./own-wines";
 import { RecordSuggestions, RecordUsed } from "./record-suggestions";
@@ -55,6 +64,9 @@ import { RecordSuggestions, RecordUsed } from "./record-suggestions";
  *
  * A wine the household has already stays one wine: every wine offered says how many there are in the cellar and why it
  * is offered; a new wine that is nearly one of theirs says so under its fields; and they can search their own wines.
+ *
+ * Above the wine stands what was checked of it (check-list.tsx), as soon as there is a wine: a line that asks for a look
+ * leads to its field. It is worked out from what is in the form, so there is nothing to wait for and nothing to skip.
  */
 
 /** What the review reads of a scan: the single scan's draft, or one photo of a batch. */
@@ -82,6 +94,7 @@ export function ScanReview({
   focus = null,
   wineLockedNote = null,
   made = NONE,
+  nonVintage,
 }: {
   draft: ReviewDraft;
   result: ScanResult;
@@ -99,6 +112,8 @@ export function ScanReview({
   wineLockedNote?: string | null;
   /** Wines this batch made: the household's too, also before the cellar was read again. */
   made?: readonly WineSummary[];
+  /** Whether no year means non-vintage; left out, the label says so. */
+  nonVintage?: boolean | undefined;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -112,9 +127,17 @@ export function ScanReview({
   const [searching, setSearching] = useState(false);
   // The vintage as typed: a year that is not one yet keeps the save off (the flow holds only a real year or NV).
   const [yearText, setYearText] = useState(() => (draft.year === null ? "" : String(draft.year)));
-  const [nv, setNv] = useState(() => draft.year === null && Boolean(result.facts?.nonVintage));
+  const [nv, setNv] = useState(
+    () => draft.year === null && (nonVintage ?? Boolean(result.facts?.nonVintage)),
+  );
   // As on the web: a vintage, or NV. A year the label did not give is typed or set to NV first.
   const vintageReady = parseYear(yearText, nv) !== undefined;
+  // a vintage that was hard to read is asked about until the person says it is right, or changes it
+  const [yearSure, setYearSure] = useState(() => vintageSource(result) !== "labelCheck");
+  // a label that was hard to read: until the person says they looked
+  const [labelSeen, setLabelSeen] = useState(false);
+  const [goTo, setGoTo] = useState<GoTo | null>(null);
+  const yearInput = useRef<TextInputInstance>(null);
   const locked = draft.busy !== null || draft.saved !== null;
   const wineLocked = locked || wineLockedNote !== null;
   const status = statusText(t, review, result);
@@ -123,51 +146,50 @@ export function ScanReview({
   const used = draft.record;
   const record = recordOf(result, used);
   const origins = newWineOrigins(review, draft.fields, used);
-  const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
-  // what it is; whether it is in the cellar already; and why it is offered
-  const detailOf = (w: WineSummary, why: ResolveReason[] = whyOf(result, w.id)) => {
-    const bottles = own.bottles.get(w.id) ?? 0;
-    return [
-      [t(`wineTypes.${w.type}`), placeLine(w.region, w.countryCode, locale)]
-        .filter(Boolean)
-        .join(" · "),
-      bottles > 0 ? t("addBottle.inCellar", { count: bottles }) : "",
-      why.map((reason) => t(`scan.why.${reason}`)).join(" · "),
-    ]
-      .filter(Boolean)
-      .join("\n");
-  };
+  const detailOf = (w: WineSummary) =>
+    wineDetail(w, {
+      why: whyOf(result, w.id),
+      bottles: own.bottles.get(w.id) ?? 0,
+      locale,
+      t,
+    });
   // compared with the whole cellar: after the key is drawn, never before it
   const typed = useDeferredValue(draft.fields);
   const near = useMemo(
     () => (draft.editingNew && !wineLocked ? nearlyOwn(typed, known, offeredBy(review)) : []),
     [draft.editingNew, known, review, typed, wineLocked],
   );
+  const lines =
+    chosen || draft.editingNew
+      ? checkListOf({
+          fields: draft.editingNew ? draft.fields : null,
+          label:
+            review.status === "unread"
+              ? "unread"
+              : review.hardToRead && !labelSeen
+                ? "hard"
+                : "read",
+          year: typedYear(yearText, nv),
+          yearUnsure: !yearSure,
+          inCellar: inCellarOf(
+            draft.editingNew ? draft.fields : chosen!,
+            { ...own, wines: known },
+            near.length,
+          ),
+        })
+      : [];
   // there as it opens (a photo's card led here for it): the first thing to answer. Otherwise it comes and goes with
   // what is typed, and stands under the fields, so that they do not move under the finger.
   const [nearFirst] = useState(near.length > 0);
-  const nearly =
-    near.length > 0 ? (
-      <View style={styles.list}>
-        <View style={styles.near}>
-          <Text accessibilityLiveRegion="polite" variant="title">
-            {t("scan.chooseTitle")}
-          </Text>
-          <Text tone="ink2" variant="small">
-            {t("scan.chooseBody")}
-          </Text>
-        </View>
-        {near.map(({ wine, reasons }) => (
-          <WineOption
-            detail={detailOf(wine, reasons)}
-            key={wine.id}
-            onPress={() => flow.choose({ kind: "existing", wine })}
-            selected={false}
-            title={wineLine(wine)}
-          />
-        ))}
-      </View>
-    ) : null;
+  const nearly = (
+    <NearWines
+      body={t("scan.chooseBody")}
+      bottles={own.bottles}
+      near={near}
+      onPick={(wine) => flow.choose({ kind: "existing", wine })}
+      t={t}
+    />
+  );
 
   return (
     <View style={styles.review}>
@@ -179,10 +201,30 @@ export function ScanReview({
               {status.title}
             </Text>
             <Text tone="ink2">{status.body}</Text>
-            {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
+            {review.hardToRead && lines.length === 0 ? (
+              <Text variant="small">{t("scan.hardToRead")}</Text>
+            ) : null}
           </View>
         </View>
       </Reveal>
+
+      {lines.length > 0 && draft.saved === null ? (
+        <Reveal index={1}>
+          <CheckList
+            disabled={locked}
+            fields={draft.editingNew ? draft.fields : null}
+            lines={lines}
+            onFix={(patch) => flow.editNew({ ...draft.fields, ...patch })}
+            onSeen={() => setLabelSeen(true)}
+            onGo={(field) => {
+              if (field === "year") yearInput.current?.focus();
+              else setGoTo((was) => ({ field, n: (was?.n ?? 0) + 1 }));
+            }}
+            t={t}
+            wineDisabled={wineLocked}
+          />
+        </Reveal>
+      ) : null}
 
       <Reveal index={1}>
         <Card>
@@ -258,8 +300,10 @@ export function ScanReview({
                 disabled={wineLocked}
                 fields={draft.fields}
                 focus={focus === "producer" || focus === "name" ? focus : null}
+                goTo={goTo}
                 onChange={(fields) => flow.editNew(fields)}
                 origins={origins}
+                producerDoubt={review.producerDoubt}
                 record={
                   record && used
                     ? {
@@ -332,12 +376,16 @@ export function ScanReview({
           autoFocus={focus === "year"}
           draft={draft}
           flow={flow}
+          inputRef={yearInput}
           nv={nv}
           onChange={(text, next) => {
             setYearText(text);
             setNv(next);
+            setYearSure(true);
           }}
+          onSure={() => setYearSure(true)}
           result={result}
+          sure={yearSure}
           t={t}
           text={yearText}
         />
@@ -447,9 +495,16 @@ function Vintage({
   text,
   nv,
   onChange,
+  onSure,
+  sure,
+  inputRef,
   autoFocus,
 }: {
   autoFocus: boolean;
+  inputRef: RefObject<TextInputInstance | null>;
+  /** Whether a vintage that was hard to read was said to be right. */
+  sure: boolean;
+  onSure: () => void;
   draft: ReviewDraft;
   result: ScanResult;
   flow: ReviewActions;
@@ -470,15 +525,19 @@ function Vintage({
     <YearField
       autoFocus={autoFocus}
       disabled={locked}
-      error={!nv && text.length === 4 && typed === undefined ? t("addBottle.yearError") : null}
+      error={yearErrorText(text, nv, t)}
+      inputRef={inputRef}
       nv={nv}
       onNv={(next) => changed(text, next)}
       onYear={(next) => changed(next, nv)}
       t={t}
       tag={
-        <Text tone={source === "labelCheck" ? "accent" : "ink3"} variant="caption">
-          {t(`scan.vintageSource.${source}`)}
-        </Text>
+        <>
+          <Text tone={source === "labelCheck" ? "accent" : "ink3"} variant="caption">
+            {t(`scan.vintageSource.${source}`)}
+          </Text>
+          <YearCheck disabled={locked} onSure={onSure} sure={sure} t={t} year={typed ?? null} />
+        </>
       }
       year={text}
     />
@@ -491,6 +550,5 @@ const useStyles = makeStyles(() => ({
   statusText: { flex: 1, gap: space.xs },
   list: { gap: space.md },
   chosen: { gap: space.xxs },
-  near: { gap: space.xxs },
   sources: { gap: space.xs },
 }));

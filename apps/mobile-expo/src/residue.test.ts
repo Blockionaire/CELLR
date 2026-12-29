@@ -94,6 +94,7 @@ import { ListWish } from "./features/onboarding/list-wish";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { createPriceRounds } from "./features/insights/price-rounds";
+import { createLanguage } from "./i18n/language";
 import { fingerprint } from "./features/import/overlap";
 import { importStatus, importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
@@ -112,7 +113,8 @@ import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createConnection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
-import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { createBatchKeep, keptBatchKey, keptScanKey, replacedScanKey } from "./scan/batch-keep";
+import { createKeptScans, oneScanKeep } from "./scan/kept-scan";
 import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
@@ -180,7 +182,9 @@ function launch(
   keychain: FakeStorage,
   disk = fakeFiles(),
   options: { consent?: boolean; production?: boolean } = {},
+  languageFile = fakeTextFile(),
 ) {
+  const language = createLanguage(languageFile, () => "en");
   const store = createTokenStore({
     storage: keychain,
     environment: "local",
@@ -216,6 +220,15 @@ function launch(
     files: disk.batch.batchFiles,
     cipher: nodeCipher,
   });
+  const keptScan = oneScanKeep(
+    createBatchKeep({
+      storage: keychain,
+      key: keptScanKey("local"),
+      files: disk.scan.batchFiles,
+      cipher: nodeCipher,
+    }),
+    { storage: keychain, key: replacedScanKey("local") },
+  );
   const session = createSessionManager({
     store,
     refresh,
@@ -238,8 +251,10 @@ function launch(
       turnHint: createHint(fakeHintMarker()),
       priceRounds,
       keptBatch,
+      keptScan,
       listWish: new ListWish(),
       review: { forget: () => undefined },
+      language,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -258,6 +273,7 @@ function launch(
     onHouseholdChanged: () => void recoverPerson.household(),
     mayWrite: () => !connection.readOnly(),
   });
+  language.connect({ api, client: queryClient, session });
   savedCopies = createSavedCopies({
     client: queryClient,
     session,
@@ -421,6 +437,9 @@ function launch(
     connection,
     savedCopies,
     keptBatch,
+    keptScan,
+    language,
+    languageFile,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -525,6 +544,40 @@ describe("after a restart (protocol T8)", () => {
     expect(server.requests.slice(before).every((r) => r.authorization === "Bearer access-2")).toBe(
       true,
     );
+  });
+});
+
+describe("the language of the account (i18n/language.ts)", () => {
+  it("comes back after a restart, and goes with the session: B on the same phone gets B's own", async () => {
+    const { server } = world();
+    for (const [userId, locale] of [
+      ["user-a", "nl"],
+      ["user-b", "en"],
+    ] as const) {
+      server.named(userId, userId);
+      server.locales.set(userId, locale);
+    }
+    const keychain = fakeStorage();
+    const first = launch(server, keychain);
+    await first.session.restore();
+    await first.session.adopt(tokens(1));
+    await first.openCellar("user-a");
+    expect(first.language.shown("user-a", "en")).toBe("nl");
+
+    const second = launch(server, keychain, fakeFiles(), {}, first.languageFile);
+    await second.session.restore();
+    expect(second.language.shown("user-a", "en")).toBe("nl");
+
+    await second.signOut();
+    expect(second.languageFile.text).toBeNull();
+    await second.session.adopt({ ...tokens(1), accessToken: "access-b", userId: "user-b" });
+    await second.openCellar("user-b");
+    expect(second.language.shown("user-b", "en")).toBe("en");
+    expect(second.languageFile.text).not.toContain("user-a");
+    expect([...server.locales]).toEqual([
+      ["user-a", "nl"],
+      ["user-b", "en"],
+    ]);
   });
 });
 
@@ -714,6 +767,29 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     // what was still at work for it writes nothing any more
     expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
     expect(app.disk.batch.files.size).toBe(0);
+  });
+
+  it("a scan kept on the device goes at sign-out, and B is offered nothing", async () => {
+    const { app, keychain } = await aWithEverything();
+    const kept = (userId: string, householdId: string) =>
+      createKeptScans({
+        keep: app.keptScan,
+        store: app.scans,
+        readFile: (uri) => app.photoFiles.read(uri),
+        show: async () => "file:///shown.jpg",
+        who: () => ({ userId, household: { id: householdId } }),
+      });
+    const ofA = kept("user-a", "household-a");
+    app.scans.start({ ...app.scans.get()!, householdId: "household-a", saved: null });
+    await ofA.written();
+    expect(keychain.items.has(keptScanKey("local"))).toBe(true);
+    keychain.items.set(replacedScanKey("local"), '{"userId":"user-a","households":["other"]}');
+    expect(app.disk.scan.files.size).toBeGreaterThan(1);
+    await app.signOut();
+    await ofA.written();
+    expect(keychain.items.size).toBe(0);
+    expect(app.disk.scan.files.size).toBe(0);
+    expect(await kept("user-b", "household-b").look()).toEqual({ status: "none" });
   });
 
   it("a kept batch whose photos could not be deleted keeps B out until they are", async () => {

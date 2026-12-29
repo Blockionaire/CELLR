@@ -303,11 +303,56 @@ describe("the kind, when the label does not name it (wine-type-hint)", () => {
     expect(review.start.type).toBe("white");
     expect(review.typeNote).toEqual({ kind: "suggested", type: "white", from: "grape" });
     const barolo = reviewOf(
-      result({ facts: facts({ type: null, grapes: [], region: null, appellation: "Barolo" }) }),
+      result({
+        facts: facts({
+          type: null,
+          grapes: [],
+          countryCode: "IT",
+          region: null,
+          appellation: "Barolo",
+        }),
+      }),
     );
     expect(barolo.start.type).toBe("red");
     expect(barolo.typeNote).toEqual({ kind: "suggested", type: "red", from: "appellation" });
     expect(newWineOrigins(review, review.start).type.source).toBe("suggested");
+    // the label says another country than Barolo's: its rules say nothing about this wine
+    const elsewhere = facts({
+      type: null,
+      grapes: [],
+      countryCode: "FR",
+      region: null,
+      appellation: "Barolo",
+    });
+    expect(reviewOf(result({ facts: elsewhere })).start.type).toBeNull();
+  });
+
+  it("a grape read as the producer is asked about, never filled in (ALSACE … GEWURZTRAMINER, no maker read)", () => {
+    const label = {
+      producer: "Gewurztraminer",
+      name: "Gewurztraminer",
+      type: null,
+      countryCode: "FR",
+      region: "Alsace",
+      appellation: "Alsace",
+      grapes: [],
+      year: null,
+    };
+    const review = reviewOf(result({ facts: facts(label) }));
+    expect(review.start).toMatchObject({
+      producer: "",
+      name: "Gewurztraminer",
+      type: "white",
+      grapes: "Gewurztraminer",
+    });
+    expect(review.producerDoubt).toEqual({ value: "Gewurztraminer", what: "grape" });
+    expect(newWineOrigins(review, review.start).grapes.source).toBe("suggested");
+    expect(fieldsProblem(review.start)).toBe("producer");
+    // read as the producer only, the word is the wine's name, and its grape still settles the kind
+    expect(reviewOf(result({ facts: facts({ ...label, name: null }) })).start).toMatchObject({
+      name: "Gewurztraminer",
+      type: "white",
+    });
   });
 
   it("once the person changes the suggestion, it is their own", () => {

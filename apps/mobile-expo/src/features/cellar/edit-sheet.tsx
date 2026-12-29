@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import type { Translate } from "../add/copy";
-import { GrapesField } from "../add/fields";
+import { GrapesField, PlaceCheck } from "../add/fields";
 import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
 import { grapesToTell, winePatch, wineFormOf, type WineForm } from "./forms";
@@ -120,6 +120,11 @@ export function EditSheet({
         label={tVintage("appellation")}
         onChange={(appellation) => setForm((f) => ({ ...f, appellation }))}
         value={form.appellation}
+      />
+      <PlaceCheck
+        onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+        t={tAll}
+        value={form}
       />
       {form.grapes === null ? null : (
         <GrapesField

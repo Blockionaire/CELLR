@@ -1,4 +1,12 @@
-import { type AddBottlesResult, type VintageDetail, type WishlistView } from "@cellr/domain";
+import {
+  checkListOf,
+  inCellarOf,
+  type AddBottlesResult,
+  type DraftFields,
+  type VintageDetail,
+  type WineSummary,
+  type WishlistView,
+} from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import {
@@ -8,11 +16,13 @@ import {
   useNavigation,
   useRouter,
 } from "expo-router";
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { Alert, View } from "react-native";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Alert, View, type TextInputInstance } from "react-native";
 import { useLocale } from "use-intl";
 import { wineKey, wishlistKey } from "../../api/keys";
 import { refreshAfterChange } from "../../api/query-cache";
+import { nearlyOwn } from "../../scan/review";
+import type { WineChoice } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
@@ -21,6 +31,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
+import { chosenFrom, spotGone } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import type { Target } from "../places/fill-spot";
 import { useRacks, useText } from "../places/hooks";
@@ -30,21 +41,31 @@ import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
 import { BoughtWish } from "../wishlist/bought";
 import { boughtTheWish } from "../wishlist/writes";
+import { CheckList } from "./check-list";
 import { addErrorText, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import {
   checkDetails,
   EMPTY_DETAILS,
   parseYear,
+  typedYear,
   type DetailsProblem,
   type DetailsText,
 } from "./details";
 import { AddedDone } from "./done";
-import { YearField } from "./fields";
-import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
+import { YearCheck, yearErrorText, YearField } from "./fields";
+import {
+  useAddScope,
+  useMounted,
+  useOwnCellar,
+  useStore,
+  type AddScope,
+  type OwnCellar,
+} from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow } from "./manual";
 import { nameOfAdd, originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { choose, LET_GO, lookUp, startWhere, type WhereChoice } from "./where";
+import { NearWines } from "./near-wines";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -165,6 +186,7 @@ function AddByHand({
   });
   const add = useStore(flow);
   const which = useWhichWine(scope, search);
+  const own = useOwnCellar(scope);
   const [step, setStep] = useState<Step>(start.wine ? "details" : "choose");
   const [details, setDetails] = useState<DetailsText>(start.details);
   /** The save that bought the wish: a later "Add another" is another wine's. */
@@ -234,11 +256,15 @@ function AddByHand({
         <DetailsStep
           currency={scope.household?.currency ?? "EUR"}
           details={details}
+          fields={add.wine.kind === "new" ? which.fields : null}
           onChange={(next) => {
             setDetails(next);
             setProblem(null);
           }}
+          onChangeField={() => setStep("new")}
+          onPick={(wine) => flow.chooseWine({ kind: "existing", wine })}
           onChangeWine={() => setStep("choose")}
+          own={own}
           onContinue={() => {
             const checked = checkDetails(details);
             if (!checked.ok) return setProblem(checked.problem);
@@ -246,7 +272,7 @@ function AddByHand({
           }}
           problem={problem}
           t={t}
-          wineLine={`${add.wine.wine.producer} · ${add.wine.wine.name}`}
+          wine={add.wine.wine}
         />
       ) : null}
       {step === "where" ? (
@@ -287,19 +313,30 @@ function AddByHand({
 // ---- How many, and what they cost ------------------------------------------------------------------------------
 
 function DetailsStep({
-  wineLine,
+  wine,
+  fields,
+  own,
   details,
   onChange,
+  onChangeField,
   onChangeWine,
+  onPick,
   onContinue,
   problem,
   currency,
   t,
 }: {
-  wineLine: string;
+  wine: WineChoice["wine"];
+  /** The new wine as it was typed; null for a wine that exists. */
+  fields: DraftFields | null;
+  own: OwnCellar;
   details: DetailsText;
   onChange: (details: DetailsText) => void;
+  /** Back to the new wine's fields, with what was typed. */
+  onChangeField: () => void;
   onChangeWine: () => void;
+  /** It is this wine of theirs after all, not a new one. */
+  onPick: (wine: WineSummary) => void;
   onContinue: () => void;
   problem: DetailsProblem | null;
   currency: string;
@@ -307,22 +344,38 @@ function DetailsStep({
 }) {
   const styles = useStyles();
   const set = (patch: Partial<DetailsText>) => onChange({ ...details, ...patch });
-  const yearTyped =
-    !details.nv && details.year.length === 4 && parseYear(details.year, false) === undefined;
+  const yearInput = useRef<TextInputInstance>(null);
+  const year = parseYear(details.year, details.nv);
+  const near = useMemo(
+    () => (fields ? nearlyOwn(fields, own.wines, NONE) : []),
+    [fields, own.wines],
+  );
+  // the checks are done here and now, on the phone: there is nothing to wait for, and nothing to skip
+  const lines = checkListOf({
+    fields,
+    label: null,
+    year: typedYear(details.year, details.nv),
+    inCellar: inCellarOf({ ...wine, ...("id" in wine ? { id: wine.id } : {}) }, own, near.length),
+  });
   return (
     <View style={styles.step}>
       <View style={styles.wine}>
         <Text style={styles.wineText} variant="title">
-          {wineLine}
+          {`${wine.producer} · ${wine.name}`}
         </Text>
         <Button kind="quiet" label={t("addBottle.change")} onPress={onChangeWine} />
       </View>
       <YearField
-        error={problem === "year" || yearTyped ? t("addBottle.yearError") : null}
+        error={
+          yearErrorText(details.year, details.nv, t) ??
+          (problem === "year" ? t("addBottle.yearError") : null)
+        }
+        inputRef={yearInput}
         nv={details.nv}
         onNv={(nv) => set({ nv })}
         onYear={(year) => set({ year })}
         t={t}
+        tag={<YearCheck t={t} year={year ?? null} />}
         year={details.year}
       />
       <CountPriceDate
@@ -332,10 +385,25 @@ function DetailsStep({
         problem={problem}
         t={t}
       />
+      <NearWines
+        body={t("mobile.add.nearTyped")}
+        bottles={own.bottles}
+        near={near}
+        onPick={onPick}
+        t={t}
+      />
+      <CheckList
+        fields={fields}
+        lines={lines}
+        onGo={(field) => (field === "year" ? yearInput.current?.focus() : onChangeField())}
+        t={t}
+      />
       <Button label={t("addBottle.continue")} onPress={onContinue} />
     </View>
   );
 }
+
+const NONE: readonly WineSummary[] = [];
 
 // ---- Where they go, and the save -------------------------------------------------------------------------------
 
@@ -392,6 +460,16 @@ function Where({
   const quantity = details.quantity;
   const units = racks.data?.units ?? [];
   const unit = place ? (units.find((u) => u.id === place.locationId) ?? null) : null;
+  const spot = place?.slot ? { locationId: place.locationId, ...place.slot } : null;
+  // The places as read now have something else there: the spot is let go, and that is said. Not once a save may have
+  // gone through: then it is this very bottle that lies there, and the same add is sent again.
+  const settled = add.busy || add.uncertain || add.saved !== null;
+  const gone = view !== undefined && !settled && spotGone(units, spot);
+  const [lost, setLost] = useState(false);
+  if (gone && !lost) setLost(true);
+  useEffect(() => {
+    if (gone) onChoice(LET_GO);
+  }, [gone, onChoice]);
 
   const refetch = racks.refetch;
 
@@ -428,6 +506,7 @@ function Where({
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
+        chosen={chosenFrom(units, spot, quantity, add.wine?.wine.type ?? null)}
         onPick={(spot, label) =>
           onChoice(
             choose({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label }),
@@ -447,7 +526,12 @@ function Where({
         />
       ) : null}
       <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
-      {place !== undefined ? (
+      {lost && place === undefined && !(add.error && reloaded) ? (
+        <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
+          {t("mobile.add.where.reloaded")}
+        </Text>
+      ) : null}
+      {place !== undefined && !gone ? (
         <View style={styles.chosen}>
           <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {

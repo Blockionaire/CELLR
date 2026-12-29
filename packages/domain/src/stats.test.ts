@@ -6,6 +6,7 @@ import {
   pressingWindows,
   ringSegments,
   stageCounts,
+  valueKnown,
   valueLineShape,
   valueOverTime,
   windowAxis,
@@ -447,6 +448,32 @@ describe("how the numbers are shown", () => {
     const flat = valueLineShape([100, 100], { width: 100, height: 50, pad: 5 });
     expect(flat.points.map((p) => p.y)).toEqual([25, 25]);
     expect(valueLineShape([]).points).toEqual([]);
+  });
+
+  it("tells a month without a known value from an empty cellar, which was worth nothing", () => {
+    expect(valueKnown({ bottles: 3, valued: 0 })).toBe(false);
+    expect(valueKnown({ bottles: 3, valued: 1 })).toBe(true);
+    expect(valueKnown({ bottles: 0, valued: 0 })).toBe(true);
+  });
+
+  it("breaks the line where an amount is not known: no zero, and no line across it", () => {
+    const box = { width: 100, height: 50, pad: 5 };
+    const gap = valueLineShape([100, 300, null, 200, null], box);
+    expect(gap.points).toEqual([
+      { x: 5, y: 45 },
+      { x: 27.5, y: 5 },
+      { x: 50, y: null },
+      { x: 72.5, y: 25 },
+      { x: 95, y: null },
+    ]);
+    expect(gap.line).toBe("M5.0,45.0 L27.5,5.0 M72.5,25.0");
+    expect(gap.area).toBe("M5.0,45.0 L27.5,5.0 L27.5,50 L5.0,50 Z M72.5,25.0 L72.5,50 L72.5,50 Z");
+    // a month with nothing on either side is a dot; the lowest amount is one that is known
+    expect(gap.alone).toEqual([{ x: 72.5, y: 25 }]);
+    expect(gap).toMatchObject({ min: 100, max: 300 });
+    expect(valueLineShape([null, null], box)).toMatchObject({ line: "", area: "", alone: [] });
+    // a cellar that was worth nothing is known, and drawn
+    expect(valueLineShape([0, 100], box).line).toBe("M5.0,45.0 L95.0,5.0");
   });
 
   it("splits a ring by share, with a gap between the parts and none for a single one", () => {

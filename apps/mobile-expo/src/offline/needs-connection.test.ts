@@ -122,25 +122,33 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
   "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
   // puts the country or region it names in the field, nothing more
-  "add/fields.tsx": ['t("addBottle.placeCheck.use", { value: names[i]! })'],
+  "add/fields.tsx": [
+    't("addBottle.fieldCheck.yearKeep", { year: String(year) })',
+    't("addBottle.placeCheck.use", { value: names[i]! })',
+    't("addBottle.fieldCheck.makerKeep")',
+  ],
+  // what one tap puts right in a field of the form; and a label the person looked at, said on the phone only
+  "add/check-list.tsx": ["fix", 't("bottleCheck.labelSeen")'],
   "add/kept-batch.tsx": [
     't("mobile.batch.kept.notNow")',
     't("mobile.batch.kept.open")',
     't("mobile.batch.kept.delete")',
     't("mobile.batch.kept.read")',
     't("mobile.batch.kept.startNew")',
+    't("mobile.add.kept.open")',
+    't("mobile.add.kept.delete")',
   ],
   "add/kept-question.tsx": [
     't("mobile.batch.kept.read")',
-    't("mobile.batch.kept.open")',
-    't("mobile.batch.kept.delete")',
+    't(ofScan ? "mobile.add.kept.open" : "mobile.batch.kept.open")',
+    't(ofScan ? "mobile.add.kept.delete" : "mobile.batch.kept.delete")',
     't("mobile.batch.kept.notNow")',
   ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
   // fill in, keep or take back the fields of this form, on the phone only; and open the licence's own page
   "add/record-suggestions.tsx": [
     "`${hit.producer} · ${hit.name}`",
-    't("mobile.add.record.without", { provider: provider.name })',
+    't("bottleCheck.record.without", { provider: provider.name })',
     't("addBottle.placeCheck.use", { value: said })',
     't("scan.records.licenseLink", { license: provider.license })',
   ],
@@ -413,7 +421,9 @@ describe("a press on a page that waits in silence", () => {
 
   it("ends with the session and when the app leaves the front", () => {
     const runtime = read("runtime.ts");
-    expect(runtime).toContain("watchPhone(connection, savedCopies, kept, batch, heldPress);");
+    expect(runtime).toContain(
+      "watchPhone(connection, savedCopies, everythingKept, batch, heldPress);",
+    );
     expect(runtime).toContain("dropPress: () => heldPress.drop(),");
   });
 
@@ -553,7 +563,7 @@ describe("the shell", () => {
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
     expect(read("runtime.ts")).toContain(
-      "watchPhone(connection, savedCopies, kept, batch, heldPress)",
+      "watchPhone(connection, savedCopies, everythingKept, batch, heldPress)",
     );
   });
 });

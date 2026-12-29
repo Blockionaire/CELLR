@@ -338,6 +338,8 @@ export function applyRecovery(
       placeLabel: r.placeLabel,
       unplaced: r.unplaced,
       photos: photosOf(rows, rows[index]!),
+      // `serverProfiles` is left out: whether the server profiled this add is not known here, so the batch's
+      // profile queue treats it as yes and pays for nothing unasked
     };
     return {
       ...item,
@@ -1213,6 +1215,8 @@ export interface BulkSessionApi extends BulkSessionState {
   paused: boolean;
   /** When an hourly limit stopped the batch and the server said when it ends: that moment (ms); else null. */
   resumeAt: number | null;
+  /** The household's photos are full: that, not a limit, stopped the batch. */
+  storageFull: boolean;
   /** `reason: "not-writer"`: nothing was added, this tab only shows the batch (offer `takeOver`). */
   add: (
     files: readonly File[],
@@ -1289,6 +1293,7 @@ export function useBulkSession({
     summary: summarize(items),
     paused: session.queue.paused,
     resumeAt: session.queue.resumeAt,
+    storageFull: session.queue.storageFull,
     add,
     setDefaultPlaceId,
     setServerSessionId,

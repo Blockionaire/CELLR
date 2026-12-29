@@ -23,11 +23,11 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       appellation: "",
       grapes: "",
     });
-    // nothing read: an empty form (red preselected, as the manual add flow always did)
+    // nothing read: an empty form, with no kind chosen for them (as in the app)
     expect(fieldsOfDraft(undefined, "Typed")).toEqual({
       producer: "",
       name: "Typed",
-      type: "red",
+      type: null,
       countryCode: "",
       region: "",
       appellation: "",

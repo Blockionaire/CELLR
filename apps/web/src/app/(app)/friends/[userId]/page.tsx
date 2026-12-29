@@ -25,7 +25,7 @@ export default async function FriendPage({ params }: { params: Promise<{ userId:
     });
   if (!view) notFound();
   return (
-    <ClientMessages namespaces={["safety"]}>
+    <ClientMessages namespaces={["friends", "safety"]}>
       <FriendScreen initial={view} />
     </ClientMessages>
   );

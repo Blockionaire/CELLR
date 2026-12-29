@@ -6,6 +6,7 @@ import { SignedOutError } from "../../auth/tokens";
 import { catalog } from "../../i18n/catalog";
 import type { Locale } from "../../i18n/locale";
 import {
+  chosenLabel,
   errorText,
   fridgeNotes,
   problemText,
@@ -96,6 +97,23 @@ describe("how far several came, in words", () => {
   });
 });
 
+describe("a bottle whose answer was lost, looked at again", () => {
+  it("says what was seen just then, not that it is so", () => {
+    const stays = (t: Translate) => t("mobile.cellar.many.stays");
+    expect(stays(en)).toBe("We just looked: the bottle was still in your cellar.");
+    expect(stays(nl)).toBe("We keken net: de fles stond nog in je kelder.");
+    const notMoved = (t: Translate, count: number) => t("mobile.cellar.many.notMoved", { count });
+    expect([1, 2].map((n) => notMoved(en, n))).toEqual([
+      "We just looked: the bottle was not in the new place.",
+      "We just looked: 2 bottles were not in the new place.",
+    ]);
+    expect([1, 2].map((n) => notMoved(nl, n))).toEqual([
+      "We keken net: de fles lag niet op de nieuwe plek.",
+      "We keken net: 2 flessen lagen niet op de nieuwe plek.",
+    ]);
+  });
+});
+
 describe("what VoiceOver reads for a spot", () => {
   it("says the shelf, the spot and whether it is free, in English and Dutch", () => {
     expect(spotLabel(en, { row: 2, col: 5, bottle: null })).toBe("Shelf 2, spot 5: free");
@@ -116,6 +134,14 @@ describe("what VoiceOver reads for a spot", () => {
       "Shelf 2, spot 5: this bottle, now",
     );
     expect(spotLabel(en, { row: 2, col: 5, bottle }, "other")).toContain("Cuvée Alpha");
+  });
+
+  it("says that the bottle being placed goes to a chosen spot, and which one of several", () => {
+    const at = { row: 2, col: 5 };
+    expect(chosenLabel(en, at, 1, 1)).toBe("Shelf 2, spot 5: your bottle goes here");
+    expect(chosenLabel(en, at, 2, 3)).toBe("Shelf 2, spot 5: bottle 2 of 3 goes here");
+    expect(chosenLabel(nl, at, 1, 1)).toBe("Plank 2, plek 5: hier komt je fles");
+    expect(chosenLabel(nl, at, 2, 3)).toBe("Plank 2, plek 5: hier komt fles 2 van 3");
   });
 
   it("says where a bottle is, or that it has no place", () => {

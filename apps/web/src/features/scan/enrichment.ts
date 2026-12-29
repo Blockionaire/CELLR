@@ -1,4 +1,9 @@
-import type { AiSharePeriod } from "@cellr/domain";
+import {
+  SERVER_PROFILE_WAIT_MS,
+  serverProfileAwaited,
+  serverProfileWaitMs,
+  type AiSharePeriod,
+} from "@cellr/domain";
 import type { AddedSummary, QueueItem } from "./queue";
 
 /**
@@ -17,6 +22,16 @@ import type { AddedSummary, QueueItem } from "./queue";
  *   again before it can be paid for again: an answer that was lost on the way back is found, not bought twice.
  * - THE START POLICY (`AUTO_ENRICH_MAX`). Up to that many profiles per batch are written without being asked;
  *   beyond it the queue waits for the person ("Write N profiles").
+ * - NEVER UNASKED FOR A WINE THE SERVER PROFILES ITSELF (CELLR_AUTO_PROFILE). Each added wine carries what its add's
+ *   answer said (`serverProfiles`), also across a reload; a wine for which that is not known (a recovered add, a
+ *   batch kept before this was stored) counts as one the server profiles. Such a wine is only paid for when the
+ *   person asks, also when the server's own attempt failed.
+ * - WHILE THE SERVER WRITES IT, NOT EVEN THEN. A wine for which the server really started a run (its add answered
+ *   `profileWriting`; at most five per person and ten minutes) is "being written" for `SERVER_PROFILE_WAIT_MS` after
+ *   it joined the queue (kept across a reload): it is not in "Write N profiles", nothing is paid for it, and only it
+ *   is checked again for free on the shared schedule (`recheck`, `nextRecheckMs`) while the screen is open. After
+ *   that it is like any other wine without a profile. Every other wine the server decides about is offered in
+ *   "Write N profiles" at once.
  * - IT STOPS BY ITSELF when the hourly allowance says no (`limit`), when the AI does not answer twice in a row
  *   (`unavailable`: also what a used-up platform budget looks like from here), when profiles are switched off
  *   (`ai-off`), when the person has not allowed the AI to write them (`consent`: nothing was sent, the wines wait,
@@ -94,7 +109,10 @@ export type Outcome =
   | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
 
 /** What the batch added, as far as this queue needs it. */
-export type AddedWine = Pick<AddedSummary, "vintageId" | "wine" | "year">;
+export type AddedWine = Pick<
+  AddedSummary,
+  "vintageId" | "wine" | "year" | "serverProfiles" | "serverWriting"
+>;
 
 export interface EnrichmentEntry {
   vintageId: string;
@@ -103,6 +121,8 @@ export interface EnrichmentEntry {
   state: EnrichState;
   /** Only while `failed`. */
   reason: FailReason | null;
+  /** The server is writing its profile now (see `SERVER_PROFILE_WAIT_MS`): it waits for that, not for the person. */
+  server?: true;
 }
 
 /** What is kept on the device between visits: ids and states, never a name or a photo. */
@@ -117,6 +137,8 @@ export interface PersistedEnrichment {
     vintageId: string;
     state: Exclude<EnrichState, "working">;
     reason: FailReason | null;
+    /** When a wine the server profiles joined the queue (ms since 1970): its wait goes on across a reload. */
+    serverSince?: number;
   }>;
 }
 
@@ -135,9 +157,11 @@ export interface EnrichmentDeps {
   exclusive?: (body: () => Promise<void>) => Promise<"ran" | "busy">;
   /** After a run in which at least one profile was written or reused (to refresh what shows them). */
   onSettled?: () => void;
-  /** See `AUTO_ENRICH_MAX`; asked at every run when a function (0 while the server writes profiles itself). */
+  /** See `AUTO_ENRICH_MAX`; asked at every run when a function. */
   autoMax?: number | (() => number);
   pauseMs?: number;
+  /** The clock, for the wait on a profile the server writes. */
+  now?: () => number;
 }
 
 export interface EnrichmentView {
@@ -148,8 +172,10 @@ export interface EnrichmentView {
   halt: HaltReason | null;
   total: number;
   available: number;
-  /** Without a profile and not failed: waiting, or left for later by the person. */
+  /** Without a profile and not failed: waiting, or left for later by the person. Never one the server is writing. */
   missing: number;
+  /** Being written by the server itself right now (`EnrichmentEntry.server`): not the person's to ask for yet. */
+  serverWriting: number;
   failed: number;
   /** Another tab of this browser is writing these profiles right now. */
   elsewhere: boolean;
@@ -158,7 +184,14 @@ export interface EnrichmentView {
 interface Entry extends EnrichmentEntry {
   /** The free check answered "nothing to reuse" and no paid call was made since: only then may one be paid for. */
   checked: boolean;
+  /** The server profiles this wine itself, or may (not known): never paid for here unless the person asks. */
+  byServer: boolean;
+  /** When it joined as one the server profiles, if that is known; from then on its profile is waited for a while. */
+  serverSince: number | null;
 }
+
+/** Only an add whose answer said the server does NOT profile it may be paid for unasked; unknown is "it does". */
+const serverProfiles = (a: AddedWine): boolean => a.serverProfiles !== false;
 
 const EMPTY: EnrichmentView = {
   entries: [],
@@ -167,6 +200,7 @@ const EMPTY: EnrichmentView = {
   total: 0,
   available: 0,
   missing: 0,
+  serverWriting: 0,
   failed: 0,
   elsewhere: false,
 };
@@ -174,9 +208,19 @@ const EMPTY: EnrichmentView = {
 /** One entry per vintage, in the order the batch added them; the first name seen is the one shown. */
 export function distinctWines(added: readonly AddedWine[]): AddedWine[] {
   const seen = new Map<string, AddedWine>();
-  for (const a of added)
-    if (!seen.has(a.vintageId))
-      seen.set(a.vintageId, { vintageId: a.vintageId, wine: a.wine, year: a.year });
+  for (const a of added) {
+    const first = seen.get(a.vintageId);
+    // the server profiles the vintage if any of its adds says so (or does not say)
+    const byServer = serverProfiles(a) || (first !== undefined && serverProfiles(first));
+    const writing = a.serverWriting === true || first?.serverWriting === true;
+    seen.set(a.vintageId, {
+      vintageId: a.vintageId,
+      wine: first?.wine ?? a.wine,
+      year: first ? first.year : a.year,
+      serverProfiles: byServer,
+      ...(writing ? { serverWriting: true } : {}),
+    });
+  }
   return [...seen.values()];
 }
 
@@ -194,6 +238,8 @@ export class BatchEnrichment {
   private autoPaid = 0;
   /** The person asked for the paid calls (in this visit): they go on without the start policy's bound. */
   private consent = false;
+  /** When the person last asked: a wine whose wait on the server ended after that was not in what they asked for. */
+  private askedAt = Number.NEGATIVE_INFINITY;
   private restored = false;
   private running = false;
   private again = false;
@@ -225,6 +271,7 @@ export class BatchEnrichment {
     if (wanted.length === 0) return Promise.resolve();
     const kept = this.restored ? null : this.read();
     this.restored = true;
+    const now = this.now();
     const before = new Map(this.entries.map((e) => [e.vintageId, e]));
     const stored = new Map((kept?.entries ?? []).map((e) => [e.vintageId, e]));
     const continued = wanted.some((w) => before.has(w.vintageId) || stored.has(w.vintageId));
@@ -241,15 +288,26 @@ export class BatchEnrichment {
     }
     this.entries = wanted.map((w) => {
       const have = before.get(w.vintageId);
-      if (have) return Object.assign(have, { wine: w.wine, year: w.year });
+      if (have)
+        return Object.assign(have, {
+          wine: w.wine,
+          year: w.year,
+          byServer: have.byServer || serverProfiles(w),
+          serverSince: have.serverSince ?? (w.serverWriting === true ? now : null),
+        });
       const was = stored.get(w.vintageId);
       // A wine that joins after the person said "not now" is left for later too.
       const state = was?.state ?? (continued && this.declined ? "skipped" : "pending");
       return {
-        ...w,
+        vintageId: w.vintageId,
+        wine: w.wine,
+        year: w.year,
         state,
         reason: state === "failed" ? (was?.reason ?? "error") : null,
         checked: false,
+        byServer: serverProfiles(w),
+        // a run really started: its profile is being written from now; one kept from before keeps its own time
+        serverSince: was ? (was.serverSince ?? null) : w.serverWriting === true ? now : null,
       };
     });
     this.changed();
@@ -292,6 +350,42 @@ export class BatchEnrichment {
   }
 
   /**
+   * The free checks once more for the wines the server profiles, to find what it wrote meanwhile (and, once its wait
+   * is over, to offer what it did not). Free; never a reason to pay for anything that was not already allowed.
+   */
+  recheck(): Promise<void> {
+    const now = this.now();
+    const shown = new Set(this.view.entries.filter((e) => e.server).map((e) => e.vintageId));
+    let any = false;
+    // only the wines waited for (at most five), never the whole batch
+    for (const e of this.entries)
+      if (this.awaited(e, now) || (shown.has(e.vintageId) && e.state !== "available")) {
+        e.checked = false;
+        any = true;
+      }
+    // what the clock changed is shown at once, also when a check that is still on its way never answers
+    this.publish();
+    if (!any) return Promise.resolve();
+    return this.run();
+  }
+
+  /**
+   * When to `recheck` next (ms from now), while a profile the server writes is waited for or still shown as such;
+   * null when none is. The last one falls just after the wait is over, so what was not written is offered then.
+   */
+  nextRecheckMs(): number | null {
+    const now = this.now();
+    const shown = new Set(this.view.entries.filter((e) => e.server).map((e) => e.vintageId));
+    let next: number | null = null;
+    for (const e of this.entries) {
+      if (e.serverSince === null || !(this.awaited(e, now) || shown.has(e.vintageId))) continue;
+      const wait = serverProfileWaitMs(now - e.serverSince) ?? 0;
+      next = next === null ? wait : Math.min(next, wait);
+    }
+    return next;
+  }
+
+  /**
    * Another tab changed what is kept: take its states over (a profile it wrote is a profile here too). Never while
    * this one is working, and never a reason to start anything.
    */
@@ -328,8 +422,31 @@ export class BatchEnrichment {
     this.declined = false;
     this.halt = null;
     this.consent = true;
+    this.askedAt = this.now();
     this.changed();
     return this.run();
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  /** A wine whose profile the server is writing right now: not the person's to ask for yet, and never paid for. */
+  private awaited(e: Entry, now: number = this.now()): boolean {
+    return (
+      e.byServer &&
+      e.serverSince !== null &&
+      (e.state === "pending" || e.state === "skipped") &&
+      serverProfileAwaited(now - e.serverSince)
+    );
+  }
+
+  /**
+   * Whether the person's last ask covered this wine: always, unless the server was writing it then ("Write N"
+   * did not count it). Once its wait is over it needs an ask of its own.
+   */
+  private wasAskedFor(e: Entry): boolean {
+    return e.serverSince === null || this.askedAt >= e.serverSince + SERVER_PROFILE_WAIT_MS;
   }
 
   private read(): PersistedEnrichment | null {
@@ -352,6 +469,7 @@ export class BatchEnrichment {
           // A call in flight is not an answer: after a reload it is checked (for free) like any other.
           state: e.state === "working" ? "pending" : e.state,
           reason: e.reason,
+          ...(e.serverSince !== null ? { serverSince: e.serverSince } : {}),
         })),
       });
     } catch {
@@ -361,15 +479,17 @@ export class BatchEnrichment {
   }
 
   private publish(): void {
-    const entries = this.entries.map(({ vintageId, wine, year, state, reason }) => ({
-      vintageId,
-      wine,
-      year,
-      state,
-      reason,
+    const now = this.now();
+    const entries: EnrichmentEntry[] = this.entries.map((e) => ({
+      vintageId: e.vintageId,
+      wine: e.wine,
+      year: e.year,
+      state: e.state,
+      reason: e.reason,
+      ...(this.awaited(e, now) ? { server: true as const } : {}),
     }));
     const count = (...states: EnrichState[]) =>
-      entries.filter((e) => states.includes(e.state)).length;
+      entries.filter((e) => states.includes(e.state) && !e.server).length;
     this.view = {
       entries,
       phase: this.phase,
@@ -377,6 +497,7 @@ export class BatchEnrichment {
       total: entries.length,
       available: count("available"),
       missing: count("pending", "skipped"),
+      serverWriting: entries.filter((e) => e.server).length,
       failed: count("failed"),
       elsewhere: this.elsewhere,
     };
@@ -472,10 +593,19 @@ export class BatchEnrichment {
       this.changed();
     }
 
-    // 2. The paid calls: only what the free check just found missing, and only within the start policy.
-    const missing = this.entries.filter((e) => e.state === "pending" && e.checked);
-    if (missing.length === 0 || this.halt !== null) return;
+    // 2. The paid calls: only what the free check just found missing, and only within the start policy. Unasked,
+    // never a wine the server profiles itself; asked, not while the server is still writing it.
     const byItself = !this.consent;
+    const now = this.now();
+    const missing = this.entries.filter(
+      (e) =>
+        e.state === "pending" &&
+        e.checked &&
+        !(byItself && e.byServer) &&
+        !this.awaited(e, now) &&
+        this.wasAskedFor(e),
+    );
+    if (missing.length === 0 || this.halt !== null) return;
     const autoMax =
       typeof this.deps.autoMax === "function"
         ? this.deps.autoMax()
@@ -490,7 +620,14 @@ export class BatchEnrichment {
       if (!first) await sleep(this.deps.pauseMs ?? PAUSE_MS);
       first = false;
       if (this.stopping) return;
-      if (!this.entries.includes(e) || e.state !== "pending" || !e.checked) continue;
+      if (
+        !this.entries.includes(e) ||
+        e.state !== "pending" ||
+        !e.checked ||
+        this.awaited(e) ||
+        !this.wasAskedFor(e)
+      )
+        continue;
       e.state = "working";
       if (byItself) this.autoPaid += 1;
       this.changed();

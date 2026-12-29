@@ -10,6 +10,7 @@ import { Entrances } from "../features/home/tonight-motion";
 import { ListWish } from "../features/onboarding/list-wish";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
+import { createLanguage } from "../i18n/language";
 import { createBatchStore } from "../scan/batch";
 import { fakePhone } from "./fake-batch";
 import { MovedNotes } from "../features/places/moved";
@@ -124,7 +125,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs, copy: fakeCopyFiles(), batch: fakePhone() };
+  return { files, failing, fs, copy: fakeCopyFiles(), batch: fakePhone(), scan: fakePhone() };
 }
 
 /** A small text file of the app's own (device/price-rounds-file.ts), in memory. */
@@ -175,8 +176,10 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
+    keptScan: { wipe: async () => undefined },
     listWish: new ListWish(),
     review,
+    language: createLanguage(fakeTextFile(), () => "en"),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy, review };
 }

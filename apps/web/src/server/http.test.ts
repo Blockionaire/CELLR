@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { DomainError, ERROR_MESSAGES } from "@cellr/domain";
+import {
+  BottleYearSchema,
+  DomainError,
+  ERROR_MESSAGES,
+  FUTURE_VINTAGE,
+  latestVintage,
+} from "@cellr/domain";
 
 // Stands in for resolveSession: a well-formed bearer is resolved by the token, anything else by the cookie session
 // (x-test-via forces the answer, to test what authed does if that ever stops being true).
@@ -232,6 +238,16 @@ describe("readJson", () => {
   it("rejects schema violations", async () => {
     await expect(readJson(post({ n: "five" }), schema)).rejects.toMatchObject({
       code: "VALIDATION",
+    });
+  });
+  it("says of a vintage that is still to come that it is the year", async () => {
+    const bottle = z.object({ year: BottleYearSchema });
+    await expect(readJson(post({ year: latestVintage() + 1 }), bottle)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: FUTURE_VINTAGE,
+    });
+    await expect(readJson(post({ year: 1700 }), bottle)).rejects.toMatchObject({
+      message: ERROR_MESSAGES.VALIDATION,
     });
   });
   it("rejects oversized bodies, declared or actual", async () => {

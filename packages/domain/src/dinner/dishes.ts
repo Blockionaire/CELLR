@@ -1,4 +1,5 @@
 import { normalizeText } from "../cellar";
+import { LOCALES, type Locale } from "../languages";
 import { DISHES, DISH_GROUPS, type Dish, type DishGroup, type DishId } from "../pairing";
 
 /**
@@ -8,8 +9,8 @@ import { DISHES, DISH_GROUPS, type Dish, type DishGroup, type DishId } from "../
  * The advice is about taste. It says nothing about health, allergies or how much to drink.
  */
 
-export const DINNER_LANGUAGES = ["en", "nl"] as const;
-export type DinnerLanguage = (typeof DINNER_LANGUAGES)[number];
+export const DINNER_LANGUAGES = LOCALES;
+export type DinnerLanguage = Locale;
 
 interface Words {
   name: string;

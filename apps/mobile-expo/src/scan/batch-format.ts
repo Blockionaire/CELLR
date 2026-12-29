@@ -169,6 +169,7 @@ function stopOf(value: unknown): BatchStop | null {
     case "device":
     case "refused":
     case "resumed":
+    case "storage":
     case "unchecked":
     case "unreached":
       return withRest(raw, { reason: raw.reason });
@@ -197,10 +198,11 @@ export function readHead(json: string): Read<KeptHead> | typeof NEWER | null {
 // ---- A photo -----------------------------------------------------------------------------------------------------
 
 /**
- * What of a photo is not in its record: its files are named apart, `saving` is said by what was sent, and a value being
- * typed is gone with the editor (the last one that read stays, as when the editor is closed).
+ * What of a photo is not in its record: its files are named apart, `saving` is said by what was sent, a value being
+ * typed is gone with the editor (the last one that read stays, as when the editor is closed), and `addLostAt` is counted
+ * from the start of the app again.
  */
-type NotKept = "photo" | "thumbUri" | "saving" | "detailsHeld";
+type NotKept = "photo" | "thumbUri" | "saving" | "detailsHeld" | "addLostAt";
 type ItemRecord = Record<Exclude<keyof BatchItem, NotKept>, unknown> & { photos: unknown };
 
 /** An error as far as the screen and the rules tell errors apart: the server's (or its absence), or any other. */

@@ -216,6 +216,9 @@ function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Materia
       });
     case "display":
       return new THREE.MeshBasicMaterial({ color: "#0d0f11" });
+    case "digit":
+      // the website's display light (storage3d/palette.ts)
+      return new THREE.MeshBasicMaterial({ color: "#9fdcff" });
     case "stone":
       return new THREE.MeshStandardMaterial({ color: "#8f8a83", roughness: 0.6, metalness: 0 });
   }

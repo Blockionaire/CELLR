@@ -146,6 +146,13 @@ new one added by hand (`app/features/places/fill-spot-sheet.tsx`). Open in it, n
   for a vintage in several sizes, from that wine's page: ten pages at most, the rest says "Size not known". To be removed
   once no such answer is left.
 
+Also done: one scan that is not saved goes on after the app was closed, as a batch does
+([KEPT-BATCH.md](KEPT-BATCH.md), "One scan"), and a link to a place that starts the app opens that place, over the list of
+places, also when sign-in comes first (`app/features/places/place-link.ts`). Open in them, neither blocking: what was read
+of a label while the app was closed cannot be asked back for a single scan, so it is read again only after a confirmation
+(R-NAT-6); and add by hand still lives in memory only. The steps on a phone: [PHONE-TESTS.md](PHONE-TESTS.md), tests 2
+and 5.
+
 Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
 iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
 

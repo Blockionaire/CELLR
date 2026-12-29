@@ -1,6 +1,6 @@
 import {
   countryName,
-  placeIssue,
+  readGrapes,
   shareWord,
   type RackUnit,
   type RackView,
@@ -40,6 +40,7 @@ import {
   stateOf,
   summaryOf,
   workedOutOf,
+  checksOf,
   type AddResult,
   type Batch,
   type BatchItem,
@@ -70,6 +71,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useNow } from "../home/hooks";
+import { chosenFrom } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
@@ -86,8 +88,9 @@ import {
   type Translate,
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
-import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
-import { placeIssueText, SourceTag } from "./fields";
+import { checkDetails, detailsOf, type DetailsProblem, type DetailsText } from "./details";
+import { fieldCheckText } from "./check-list";
+import { SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
 import { NotKept } from "./kept-batch";
 import { ScanConsent } from "./scan-consent";
@@ -144,8 +147,8 @@ export function BatchList({
   const racks = useRacks(scope);
   // without a place the server said is gone, whatever the places read before that still show
   const units = useMemo(
-    () => placesLeft(racks.data?.units ?? [], batch.lost),
-    [racks.data, batch.lost],
+    () => placesLeft(racks.data?.units ?? [], batch.lost, racks.dataUpdatedAt),
+    [racks.data, racks.dataUpdatedAt, batch.lost],
   );
   const planItems = useMemo(
     () => planItemsOf(batch, units, racks.data?.unplaced ?? []),
@@ -292,7 +295,7 @@ export function BatchList({
           racksError={racks.error}
           onRetryRacks={() => void racks.refetch()}
           onSave={async () => {
-            await flow.save(racks.data ?? units);
+            await flow.save(racks.data ?? units, racks.dataUpdatedAt);
             if (mounted()) setRuns((n) => n + 1);
             // a spot taken meanwhile, a place that filled: the plan is made again over the places as they are now
             void racks.refetch();
@@ -309,8 +312,10 @@ export function BatchList({
           plan={plan}
           planItems={planItems}
           racks={racks.data}
+          readAt={racks.dataUpdatedAt}
           scope={scope}
           t={t}
+          units={units}
         />
       ) : null}
       {batch.items.length > 0 ? (
@@ -579,11 +584,18 @@ function Row({
   const changeable = editable(item);
   const derived = workedOutOf(item);
   const workedOut = [
+    derived.type && t(`wineTypes.${derived.type}`),
+    derived.grapes,
     derived.region,
     derived.countryCode && (countryName(derived.countryCode, locale) ?? derived.countryCode),
   ]
     .filter(Boolean)
     .join(" · ");
+  // a grape we do not know is not saved with the wine: said on the card, as nothing else shows it before one tap adds it
+  const unknownGrapes =
+    quick.wine?.choice.kind === "new" && !item.saved && !item.mergedInto
+      ? readGrapes(item.fields.grapes ?? "").unknown
+      : [];
   return (
     <Card>
       <View style={styles.row}>
@@ -623,6 +635,14 @@ function Row({
               <Text variant="small">{workedOut}</Text>
               <SourceTag source="suggested" t={t} />
             </>
+          ) : null}
+          {unknownGrapes.length > 0 ? (
+            <Text variant="small">
+              {t("addBottle.grapesUnknown", {
+                names: unknownGrapes.join(", "),
+                count: unknownGrapes.length,
+              })}
+            </Text>
           ) : null}
           {item.saved && replayText(t, item.saved) ? (
             <Text variant="small">{replayText(t, item.saved)}</Text>
@@ -786,8 +806,6 @@ function Row({
   );
 }
 
-const priceText = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
-
 /** A photo's review (the single scan's own, scan-review.tsx) and its bottles' count, price and date. */
 function Editor({
   batch,
@@ -806,13 +824,7 @@ function Editor({
 }) {
   const styles = useStyles();
   const flow = scope.runtime.batch;
-  const [details, setDetails] = useState<DetailsText>(() => ({
-    year: "",
-    nv: true,
-    quantity: item.quantity,
-    price: priceText(item.priceCents),
-    date: item.purchasedAt ?? "",
-  }));
+  const [details, setDetails] = useState<DetailsText>(() => detailsOf(item));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   const made = useMemo(() => madeIn(batch), [batch]);
   /** The count, price and date read; the vintage as typed reads (ScanReview's `vintageReady`). */
@@ -955,7 +967,9 @@ function QuickConfirm({
       .join(" · ");
   const facts = item.result?.facts ?? null;
   const hardToRead = facts !== null && Object.values(facts.confidence).includes("low");
-  const place = wine?.choice.kind === "new" ? placeIssue(wine.choice.wine) : null;
+  const checks = wine
+    ? checksOf(item, wine.choice).filter((c) => c.kind !== "place" || c.issue.kind === "differs")
+    : [];
   // what the label itself reads, always: a match is never shown without what it was matched from
   const reads = facts
     ? [facts.producer, facts.name, facts.appellation ?? facts.region, facts.year]
@@ -994,9 +1008,11 @@ function QuickConfirm({
           </Text>
         ) : null}
         {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
-        {place?.kind === "differs" ? (
-          <Text variant="small">{placeIssueText(place, locale, t)}</Text>
-        ) : null}
+        {checks.map((check) => (
+          <Text key={"written" in check ? check.written : check.kind} variant="small">
+            {fieldCheckText(check, item.fields, locale, t)}
+          </Text>
+        ))}
         {near > 0 ? <Text>{t("scan.chooseBody")}</Text> : null}
         {quick.vintageMissing ? <Text>{t("mobile.batch.quick.noYear")}</Text> : null}
       </View>
@@ -1156,12 +1172,18 @@ function PlaceLine({
   const { text, problem } = placeText(t, planned, item.quantity);
   const choose = (place: PlaceChoice) => {
     flow.setPlaceFor(item.key, place);
-    setOpen(false);
+    // a spot that was tapped is seen where it is, and can still be changed; the other choices are said above
+    if (place.kind !== "spot") setOpen(false);
   };
   const place = item.place;
   // the spots planned for the other photos read as taken ("Photo 2"), and the free counts leave them out
-  const picking = unitsForPicking(units, plan, planItems, item.key, (n) =>
-    t("mobile.batch.place.plannedFor", { n }),
+  const picking = unitsForPicking(
+    units,
+    plan,
+    planItems,
+    item.key,
+    (n) => t("mobile.batch.place.plannedFor", { n }),
+    t("mobile.batch.place.lost"),
   );
   return (
     <View style={styles.place}>
@@ -1210,6 +1232,17 @@ function PlaceLine({
             <>
               <Text weight="medium">{t("mobile.batch.place.spotsTitle")}</Text>
               <PlacePicker
+                // where the plan puts its bottles, also when the app chose it
+                chosen={
+                  planned.kind === "placed"
+                    ? {
+                        locationId: planned.locationId,
+                        type: item.choice?.wine.type ?? item.fields.type,
+                        slots: planned.slots,
+                        of: planned.slots.length + planned.unplaced,
+                      }
+                    : null
+                }
                 disabled={batch.saving}
                 onPick={(spot, label) =>
                   choose({
@@ -1535,6 +1568,8 @@ function Summary({
   plan,
   planItems,
   racks,
+  readAt,
+  units,
   scope,
   onCellar,
   onRefresh,
@@ -1546,6 +1581,9 @@ function Summary({
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
   racks: RackView | undefined;
+  /** Which read of the places `racks` is, and its places without what the server said is gone since. */
+  readAt: number;
+  units: readonly RackUnit[];
   scope: AddScope;
   onCellar: () => void;
   /** Reads the places again: before a spot is picked, and after a placement (one taken meanwhile shows as taken). */
@@ -1592,11 +1630,15 @@ function Summary({
       .map((id) => ({ item, id })),
   );
   // the spots planned for photos not added yet read as taken here too, so placing a bottle never takes one
-  const picking = racks
-    ? unitsForPicking(racks.units, plan, planItems, "", (n) =>
-        t("mobile.batch.place.plannedFor", { n }),
-      )
-    : [];
+  // (`units`: without a place or spot the server said is gone, which the places as read may still show)
+  const picking = unitsForPicking(
+    units,
+    plan,
+    planItems,
+    "",
+    (n) => t("mobile.batch.place.plannedFor", { n }),
+    t("mobile.batch.place.lost"),
+  );
   return (
     <Card>
       <View accessible>
@@ -1621,6 +1663,7 @@ function Summary({
               onRefresh={onRefresh}
               picking={picking}
               racks={racks}
+              readAt={readAt}
               scope={scope}
               t={t}
             />
@@ -1647,6 +1690,7 @@ function Unplaced({
   bottleId,
   picking,
   racks,
+  readAt,
   scope,
   onRefresh,
   t,
@@ -1656,6 +1700,8 @@ function Unplaced({
   /** The places to pick from: as read, with the spots planned for photos not added yet taken. */
   picking: readonly RackUnit[];
   racks: RackView;
+  /** Which read of the places `racks` is. */
+  readAt: number;
   scope: AddScope;
   onRefresh: () => void;
   t: Translate;
@@ -1721,11 +1767,17 @@ function Unplaced({
       ) : null}
       {open && !placed ? (
         <PlacePicker
+          // lit while it is on its way; it closes once the bottle is placed, and stays for another choice when not
+          chosen={chosenFrom(
+            picking,
+            move?.status === "moving" ? move.spot : null,
+            1,
+            item.saved?.wine.type ?? null,
+          )}
           currentBottleId={bottleId}
           disabled={move?.status === "moving"}
           onPick={(spot) => {
-            setOpen(false);
-            void flow.placeBottle(item.key, bottleId, spot).then(onRefresh);
+            void flow.placeBottle(item.key, bottleId, spot, readAt).then(onRefresh);
           }}
           units={picking}
         />

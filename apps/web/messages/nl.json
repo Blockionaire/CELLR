@@ -226,7 +226,8 @@
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
       "skipPhoto": "Deze foto overslaan",
-      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder.",
+      "pausedStorage": "Lezen gestopt: de foto’s van je huishouden hebben hun limiet van 1 GB bereikt, dus er kunnen geen foto’s meer worden bewaard. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en er is niets gerekend. Wat al gelezen is blijft staan. Je kunt wijnen nog wel zonder foto toevoegen; meer ruimte nodig? Vraag het ons via Support."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -406,6 +407,8 @@
       "confirmLast": "Bevestigen & afronden",
       "photoLost": "Deze foto staat niet meer op deze telefoon. Maak hem opnieuw of laat hem weg.",
       "offline": "Je bent offline. Je foto’s blijven op deze telefoon; ze worden gelezen zodra je weer online bent en op ‘Probeer opnieuw’ tikt.",
+      "storageNotice": "De etiketfoto’s van je huishouden gebruiken {percent}% van hun 1 GB. Is dat vol, dan kunnen nieuwe foto’s niet worden bewaard, maar je kunt wijnen dan nog wel zonder foto toevoegen.",
+      "storageFull": "De etiketfoto’s van je huishouden hebben hun limiet van 1 GB bereikt, dus nieuwe foto’s kunnen niet worden bewaard. Je kunt wijnen nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",
       "restored": "Je batch is terug: {count, plural, one {# foto} other {# foto’s}}. Er is niets dubbel toegevoegd.",
       "restoredOk": "OK",
       "resume": "Verder",
@@ -999,6 +1002,7 @@
     "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "ACCOUNT_NOT_DELETED": "Je account bestaat nog: verwijderen lukte deze keer niet. Probeer het opnieuw.",
     "HOUSEHOLD_CHANGED": "Je actieve huishouden is gewisseld, dus dit is daarin niet opgeslagen: kijk of je in het goede zit.",
+    "STORAGE_FULL": "De foto's van je huishouden hebben hun limiet van 1 GB bereikt, dus deze foto is niet bewaard. Je kunt de wijn nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de hele code uit je e-mail in.",
@@ -1048,6 +1052,7 @@
       "catalogueWine": "Die wijn komt uit de gedeelde catalogus en kan daarom niet worden aangepast.",
       "grapeUnknown": "We kennen een van die druiven nog niet, dus er is niets veranderd. Haal hem weg, of probeer het na een update opnieuw.",
       "tooManyGrapes": "Bij een wijn passen hoogstens 20 druiven. Haal er eerst een weg.",
+      "vintageToCome": "Dat jaar moet nog komen. Controleer het jaartal.",
       "onWishlist": "Die wijn staat al op je verlanglijst.",
       "stillBottles": "Er liggen nog flessen in. Haal ze er eerst uit.",
       "stillBottlesPart": "Er liggen nog flessen in het deel dat je weghaalt. Verplaats ze eerst.",
@@ -1201,13 +1206,29 @@
       "itself": "{name} is zelf een wijnstreek. Controleer de regio.",
       "use": "Kies {value}"
     },
+    "fieldCheck": {
+      "makerGrape": "“{name}” is een druif. Wie heeft de wijn gemaakt?",
+      "makerPlace": "“{name}” is een plaats. Is dat ook de producent?",
+      "makerType": "“{name}” is een soort wijn. Wie heeft de wijn gemaakt?",
+      "makerKeep": "Zo heet de producent",
+      "toGrapes": "Zet het bij Druiven",
+      "toRegion": "Zet het bij Regio",
+      "takeOut": "Haal het weg",
+      "typePlace": "{name} is meestal een ander soort wijn. Is deze {type}?",
+      "typeGrape": "{count, plural, one {{name} is een witte druif.} other {{name} zijn witte druiven.}} Is deze wijn rood?",
+      "slip": "“{written}”: bedoel je {name}?",
+      "yearFuture": "{year} moet nog komen. Controleer het jaartal.",
+      "yearOld": "{year} is een heel oud jaar. Klopt dat?",
+      "yearHard": "Het jaartal is slecht te lezen op het etiket. Is het {year}?",
+      "yearKeep": "Ja, {year}"
+    },
     "continue": "Verder",
     "detailsTitle": "Hoeveel, en waar?",
     "change": "Wijzig",
     "yearLabel": "Jaargang",
     "yearPlaceholder": "2019",
     "nv": "NV",
-    "yearError": "Vul een jaar tussen 1800 en 2100 in, of kies NV.",
+    "yearError": "Vul een jaar in van 1800 tot nu, of kies NV.",
     "quantityLabel": "Hoeveel flessen?",
     "whereLabel": "Waar komt hij te liggen?",
     "notPlaced": "Nog geen plek",
@@ -1246,6 +1267,44 @@
     "firstAt": "De eerste staat op {spot}.",
     "recordNotice": "Deze gegevens komen van {provider}, een externe bron die CELLR niet heeft geverifieerd. Controleer ze voordat je verdergaat; de wijn wordt als je eigen wijn toegevoegd.",
     "spotChoose": "Kies een exacte plek"
+  },
+  "bottleCheck": {
+    "title": "Voor je nagekeken",
+    "summary": "{count, plural, =0 {Er valt niets op.} one {# ding om naar te kijken.} other {# dingen om naar te kijken.}}",
+    "labelRead": "Etiket gelezen",
+    "labelHard": "Een deel van het etiket was slecht te lezen",
+    "labelSeen": "Ik heb het bekeken",
+    "labelUnread": "Het etiket is niet gelezen: je vult het zelf in",
+    "makerOk": "Producent en naam ingevuld",
+    "makerMissing": "Wie heeft de wijn gemaakt?",
+    "nameMissing": "Hoe heet de wijn?",
+    "typeOk": "Het soort wijn past",
+    "typeMissing": "Wat voor wijn is het?",
+    "placeOk": "Land en regio horen bij elkaar",
+    "placeNone": "Geen land of regio om na te kijken",
+    "placeUnknown": "We kennen deze regio niet, dus die is niet nagekeken",
+    "grapesOk": "{count, plural, one {Druif bekend} other {Druiven bekend}}",
+    "grapesNone": "Geen druif om na te kijken",
+    "yearOk": "{year} kan kloppen",
+    "yearNone": "Zonder jaartal (NV)",
+    "yearMissing": "Vul het jaartal in, of kies NV",
+    "cellarNew": "Nog niet in je kelder",
+    "cellarHas": "{count, plural, one {Je hebt # fles van deze wijn} other {Je hebt # flessen van deze wijn}}",
+    "cellarNear": "Hij lijkt op een wijn die je hebt",
+    "cellarThis": "Het is deze",
+    "cellarOther": "Het is een andere wijn",
+    "cellarUnknown": "Niet vergeleken met je kelder: die is niet geladen",
+    "state": {
+      "ok": "in orde",
+      "check": "controleer dit",
+      "unknown": "niet nagekeken",
+      "impossible": "kan niet kloppen"
+    },
+    "record": {
+      "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
+      "nothing": "Hier is niets ingevuld uit {provider}: het stond al op het etiket of je vulde het zelf in. Zegt {provider} iets anders, dan zie je dat bij het veld.",
+      "without": "Ga verder zonder {provider}"
+    }
   },
   "newPlace": {
     "title": "Een plek voor je flessen",
@@ -1811,6 +1870,7 @@
     "intro": "Vraag een AI wat die van deze wijn weet: hoe hij smaakt, wat je erbij eet, hoe hij kan rijpen. Het wordt één keer geschreven en blijft zo staan.",
     "ask": "Vertel me over deze wijn",
     "thinking": "Even opzoeken…",
+    "serverWriting": "De analyse wordt geschreven. Dat kan een paar minuten duren; verschijnt ze niet, dan kun je ze hier aanvragen.",
     "refresh": "Opnieuw schrijven",
     "notReady": "Hiervoor is nog één databasestap nodig. Al het andere werkt.",
     "style": "Stijl",
@@ -1910,6 +1970,11 @@
     "valueSources": "Bronnen",
     "valueAsOf": "Opgezocht op {day}",
     "valueLookup": "Zoek de waarde op",
+    "valueAnyway": "Toch opzoeken",
+    "valueNoYear": "Deze wijn heeft geen jaargang, dus de gevonden prijs kan van een ander jaar zijn.",
+    "valueNoMaker": "Is dat niet de producent, dan kan de gevonden prijs van een andere wijn zijn. Staat de juiste wijn ook bij je wijnen, dan kun je de flessen daarheen verplaatsen.",
+    "valueFillYear": "Vul de jaargang in",
+    "valueFillMaker": "Kies de juiste wijn",
     "valueLooking": "Prijzen opzoeken…",
     "valueAgain": "Opnieuw opzoeken",
     "valueAgainFrom": "Opnieuw opzoeken kan vanaf {day}",
@@ -2006,7 +2071,9 @@
     "windowsNote": "{count, plural, one {# wijn, meest urgent eerst} other {# wijnen, meest urgent eerst}}",
     "inWindow": "In hun venster",
     "valueOverTime": "In de tijd",
-    "valueOverTimeNote": "Per maand: de flessen die je toen had, tegen de waarde die toen bekend was (hooguit 1× per maand opgezocht, met bronnen). Vóór de eerste schatting telt de eerste."
+    "valueOverTimeNote": "Per maand: de flessen die je toen had, tegen de waarde die toen bekend was (hooguit 1× per maand opgezocht, met bronnen). Vóór de eerste schatting telt de eerste.",
+    "valueUnknown": "Geen waarde bekend",
+    "valueGap": "Waar de lijn stopt, was die maand geen waarde bekend."
   },
   "bulk": {
     "select": "Flessen selecteren",
@@ -3520,6 +3587,7 @@
     "retry": "Probeer opnieuw",
     "later": "Een profiel laten schrijven kan altijd later, op de pagina van de wijn.",
     "elsewhere": "Deze profielen worden in een ander tabblad geschreven.",
+    "serverWriting": "{count, plural, one {# profiel wordt geschreven. Dat kan een paar minuten duren; verschijnt het niet, dan kun je het hier aanvragen.} other {# profielen worden geschreven. Dat kan een paar minuten duren; wat niet verschijnt, kun je hier aanvragen.}}",
     "halt": {
       "limit": "Je limiet voor profielen is voor dit uur bereikt. De rest kan later.",
       "shareDay": "Je AI-limiet van vandaag is hiervoor bereikt. Morgenochtend werkt het weer. De rest kan dan.",
@@ -3535,6 +3603,7 @@
       "pending": "Wacht",
       "working": "Bezig…",
       "skipped": "Later",
+      "server": "Kan een paar minuten duren",
       "failed": {
         "limit": "Limiet bereikt",
         "unavailable": "Geen antwoord",
@@ -3641,7 +3710,7 @@
       },
       "iphone": {
         "title": "De CELLR-app voor iPhone",
-        "body": "De iPhone-app gebruikt hetzelfde account, dezelfde server en dezelfde diensten als CELLR in de browser. De rest van deze pagina geldt dus ook voor de app. Dit is er anders.\n\nWat op je iPhone blijft:\n- Je inlog: de sleutels waarmee je ingelogd blijft, wanneer ze verlopen en je account-ID. Ze staan in de sleutelhanger van de iPhone, zijn alleen te lezen als de telefoon ontgrendeld is en gaan niet mee naar een ander apparaat, ook niet via een reservekopie.\n- Een aantekening in de sleutelhanger als je je toestemming voor etiketten lezen introk en er geen antwoord kwam, zodat er geen etiketfoto wordt verstuurd tot dat zeker is.\n- Kopieën van wijn- en etiketfoto’s: die de app heeft laten zien, zodat ze sneller verschijnen, en kleine etiketfoto’s van al je wijnen, zodat je ze zonder internet ziet.\n- Een kopie van je kelder, in versies van de app die hem zonder internet laten zien: je flessen en plekken en de pagina’s van al je wijnen, ook van wijnen die je niet opende, met prijzen, de scores en notities die jij en anderen in je huishouden eraan gaven, met voornamen, en van wie je een fles kreeg, en je naam en die van je huishouden. De app haalt die pagina’s en etiketfoto’s zelf op terwijl hij openstaat, de foto’s alleen via wifi. De kopie is versleuteld, is alleen op deze telefoon te lezen als die ontgrendeld is, en gaat niet mee in een reservekopie. Heeft de app verbinding, dan verwijdert hij de pagina van een wijn uit de kopie zodra je flessenlijst laat zien dat de notities, score, foto of naam van die wijn of de waarde die je hem gaf zijn veranderd, en elke pagina die hij 7 dagen niet opnieuw ophaalde, of hooguit 14 dagen als de telefoon geen verbinding had. Zonder verbinding kan de app niet weten wat er is veranderd of teruggenomen, en verwijdert hij om die reden dus niets. De app verwijdert de kopie als je van huishouden wisselt en als hij merkt dat je er niet meer bij hoort. Wat er langer dan 30 dagen geleden voor is opgehaald, wordt niet getoond, met of zonder verbinding, en een kopie die zo oud is, wordt verwijderd zodra de app er weer naar kijkt.\n- Een foto die je maakt of kiest, in de eigen tijdelijke map van de app, tot hij is bewaard of weggegooid. Wordt de app eerder gesloten, dan wordt hij verwijderd als de app weer start.\n- Laat je CELLR ontbrekende prijzen opzoeken: een klein bestand waarin staat welke wijnen nog moeten en voor welke niets is gevonden.\n- Een reeks scans die je nog niet afmaakte, in versies van de app die hem bewaren als je de app sluit: de foto’s die nog gelezen moeten worden, kleine kopieën van de andere, wat er van de etiketten is gelezen, en wat je invulde, zoals het aantal flessen, de prijs en de plek. De reeks is versleuteld, met een sleutel in de sleutelhanger die deze telefoon niet verlaat; bij die sleutel staan je account-ID, het ID van je huishouden en wanneer je aan de reeks begon. Ga je ermee verder, dan staan kleine kopieën van de foto’s ook in de tijdelijke map van de app, tot je de reeks beëindigt of de app weer start. De reeks wordt verwijderd als je hem beëindigt, als alles erin is toegevoegd en de app weer start, als je er 7 dagen niets mee deed, en uiterlijk 14 dagen nadat je eraan begon, of zodra de app daarna weer start. Moest de app hem verwijderen, dan blijft er in de sleutelhanger een aantekening met alleen je account-ID en de reden, tot je het in de app hebt gelezen en op OK hebt getikt. Wissel je in de app van huishouden, of verlaat je het huishouden waar de reeks bij hoort, dan waarschuwt de app je eerst en verwijdert daarna de reeks. Is er ergens anders gewisseld, dan zegt de app dat er nog een reeks van het andere huishouden is, laat daar niet zien wat erin zit, en verwijdert hem als je daarvoor kiest. Een reservekopie van je iPhone, in iCloud of op een computer, kan deze bestanden bevatten, ook nog een tijd nadat de app ze verwijderde. Zonder de sleutel, die niet in de reservekopie zit, kan niemand ze lezen.\n\nDe app onthoudt je e-mailadres niet voor de volgende keer inloggen.\n\nUitloggen verwijdert dit allemaal van de telefoon. Verwijder je de app zonder eerst uit te loggen, dan kan de iPhone bewaren wat in de sleutelhanger staat: je inlog en, als ze er zijn, de aantekening over je toestemming en de sleutels van de kopie van je kelder en van een reeks scans die niet af is, met wat bij die laatste sleutel staat, of de aantekening dat de reeks is verwijderd. De kopie en de reeks zelf verdwijnen met de app. De app verwijdert wat er in de sleutelhanger achterbleef zodra hij na een nieuwe installatie voor het eerst start.\n\nCamera en foto’s: de app vraagt om de camera, alleen om etiketten te fotograferen en, als je dat wilt, je profielfoto te maken. De app vraagt geen toegang tot je fotobibliotheek: je kiest een foto in de fotokiezer van de iPhone zelf, en de app krijgt alleen die foto. De app vraagt niet om je locatie, je contacten of de microfoon.\n\nPincode: een pincode die je typt, wordt naar CELLR gestuurd om hem te controleren of in te stellen, en blijft nooit op de telefoon staan.\n\nDe AI: de app vraagt het je voordat de eerste etiketfoto naar de AI gaat. De keuze staat in Profiel, bij “Etiketten lezen”, en geldt ook voor wijnprofielen en waardeschattingen. De app leest de tekst van een etiket niet op de telefoon zelf, en heeft de Sommelier niet.\n\nGeen tracking: de app heeft geen analyse en geen advertenties, en CELLR plaatst er geen cookies in. De app stuurt niet door welke functies je gebruikt. De gegevens over AI-taken en de tellingen tegen misbruik worden ook voor de app bewaard, omdat onze server die maakt. De app stuurt geen meldingen.\n\nDe robotcontrole: als die aanstaat, toont de app een kleine pagina van CELLR wanneer je om een inlogcode vraagt. Daarin controleert Cloudflare of je een mens bent, zoals beschreven bij “Wie je gegevens nog meer krijgt”. Cloudflare kan daarvoor iets van zichzelf op de telefoon bewaren; daar staat niets over je kelder in, het blijft als je uitlogt en verdwijnt als je de app verwijdert.\n\nPagina’s buiten de app: de bronnen, licenties en winkelpagina’s waarop je tikt, openen in de in-app-browser van de iPhone. Die site ziet een gewoon bezoek en kan eigen cookies plaatsen; CELLR voegt niets over jou toe aan het adres. Ook de eigen pagina’s van CELLR, zoals deze, openen daar.\n\n“Download mijn gegevens” maakt een bestand voor het deelmenu van de iPhone, waar jij kiest waar het heen gaat. De app verwijdert zijn eigen kopie als het deelmenu sluit."
+        "body": "De iPhone-app gebruikt hetzelfde account, dezelfde server en dezelfde diensten als CELLR in de browser. De rest van deze pagina geldt dus ook voor de app. Dit is er anders.\n\nWat op je iPhone blijft:\n- Je inlog: de sleutels waarmee je ingelogd blijft, wanneer ze verlopen en je account-ID. Ze staan in de sleutelhanger van de iPhone, zijn alleen te lezen als de telefoon ontgrendeld is en gaan niet mee naar een ander apparaat, ook niet via een reservekopie.\n- Een aantekening in de sleutelhanger als je je toestemming voor etiketten lezen introk en er geen antwoord kwam, zodat er geen etiketfoto wordt verstuurd tot dat zeker is.\n- Kopieën van wijn- en etiketfoto’s: die de app heeft laten zien, zodat ze sneller verschijnen, en kleine etiketfoto’s van al je wijnen en de flesfoto’s die de gedeelde lijst van CELLR ervan heeft, zodat je ze zonder internet ziet.\n- Een kopie van je kelder, in versies van de app die hem zonder internet laten zien: je flessen en plekken en de pagina’s van al je wijnen, ook van wijnen die je niet opende, met prijzen, de scores en notities die jij en anderen in je huishouden eraan gaven, met voornamen, en van wie je een fles kreeg, en je naam en die van je huishouden. De app haalt die pagina’s en foto’s zelf op terwijl hij openstaat, de foto’s alleen via wifi. De kopie is versleuteld, is alleen op deze telefoon te lezen als die ontgrendeld is, en gaat niet mee in een reservekopie. Heeft de app verbinding, dan verwijdert hij de pagina van een wijn uit de kopie zodra je flessenlijst laat zien dat de notities, score, foto of naam van die wijn of de waarde die je hem gaf zijn veranderd, en elke pagina die hij 7 dagen niet opnieuw ophaalde, of hooguit 14 dagen als de telefoon geen verbinding had. Zonder verbinding kan de app niet weten wat er is veranderd of teruggenomen, en verwijdert hij om die reden dus niets. De app verwijdert de kopie als je van huishouden wisselt en als hij merkt dat je er niet meer bij hoort. Wat er langer dan 30 dagen geleden voor is opgehaald, wordt niet getoond, met of zonder verbinding, en een kopie die zo oud is, wordt verwijderd zodra de app er weer naar kijkt.\n- Een foto die je maakt of kiest, in de eigen tijdelijke map van de app, tot hij is bewaard of weggegooid. Wordt de app eerder gesloten, dan wordt de kopie daar verwijderd als de app weer start.\n- Eén scan die je nog niet afmaakte, in versies van de app die hem bewaren als je de app sluit: de foto, wat er van het etiket is gelezen en wat je invulde, zoals het aantal flessen, de prijs en de plek, en of je al had geprobeerd hem toe te voegen. Hij wordt bewaard zoals een reeks scans die niet af is, hieronder beschreven: versleuteld, met een sleutel en dezelfde gegevens in de sleutelhanger, verwijderd als je er 7 dagen niets mee deed en uiterlijk 14 dagen nadat je de foto maakte, of zodra de app daarna weer start, met dezelfde aantekening als de app hem moest verwijderen. Ga je ermee verder, dan staan de foto en een kleine kopie ook in de tijdelijke map van de app, tot je klaar bent of de app weer start. Hij wordt verwijderd als je hem bewaart, op je verlanglijst zet of weggooit, en als je in de app het huishouden verlaat of verwijdert waar hij bij hoort. Wissel je van huishouden, dan blijft hij staan, is hij in het andere huishouden niet te zien, en wordt hij verwijderd als je daar een nieuwe scan begint. Had je al geprobeerd hem toe te voegen, dan blijft er in de sleutelhanger een aantekening met alleen je account-ID en het ID van dat huishouden, tot je het in de app hebt gelezen, uitlogt of dat huishouden verlaat. Een reservekopie kan hem bevatten, net als een reeks.\n- Laat je CELLR ontbrekende prijzen opzoeken: een klein bestand waarin staat welke wijnen nog moeten en voor welke niets is gevonden.\n- Een reeks scans die je nog niet afmaakte, in versies van de app die hem bewaren als je de app sluit: de foto’s die nog gelezen moeten worden, kleine kopieën van de andere, wat er van de etiketten is gelezen, en wat je invulde, zoals het aantal flessen, de prijs en de plek. De reeks is versleuteld, met een sleutel in de sleutelhanger die deze telefoon niet verlaat; bij die sleutel staan je account-ID, het ID van je huishouden en wanneer je aan de reeks begon. Ga je ermee verder, dan staan kleine kopieën van de foto’s ook in de tijdelijke map van de app, tot je de reeks beëindigt of de app weer start. De reeks wordt verwijderd als je hem beëindigt, als alles erin is toegevoegd en de app weer start, als je er 7 dagen niets mee deed, en uiterlijk 14 dagen nadat je eraan begon, of zodra de app daarna weer start. Moest de app hem verwijderen, dan blijft er in de sleutelhanger een aantekening met alleen je account-ID en de reden, tot je het in de app hebt gelezen en op OK hebt getikt. Wissel je in de app van huishouden, of verlaat je het huishouden waar de reeks bij hoort, dan waarschuwt de app je eerst en verwijdert daarna de reeks. Is er ergens anders gewisseld, dan zegt de app dat er nog een reeks van het andere huishouden is, laat daar niet zien wat erin zit, en verwijdert hem als je daarvoor kiest. Een reservekopie van je iPhone, in iCloud of op een computer, kan deze bestanden bevatten, ook nog een tijd nadat de app ze verwijderde. Zonder de sleutel, die niet in de reservekopie zit, kan niemand ze lezen.\n\nDe app onthoudt je e-mailadres niet voor de volgende keer inloggen.\n\nUitloggen verwijdert dit allemaal van de telefoon. Verwijder je de app zonder eerst uit te loggen, dan kan de iPhone bewaren wat in de sleutelhanger staat: je inlog en, als ze er zijn, de aantekening over je toestemming en de sleutels van de kopie van je kelder, van een reeks scans die niet af is en van een losse scan die niet af is, met wat bij die laatste twee sleutels staat, of de aantekening dat de reeks of de scan is verwijderd. De kopie, de reeks en de scan zelf verdwijnen met de app. De app verwijdert wat er in de sleutelhanger achterbleef zodra hij na een nieuwe installatie voor het eerst start.\n\nCamera en foto’s: de app vraagt om de camera, alleen om etiketten te fotograferen en, als je dat wilt, je profielfoto te maken. De app vraagt geen toegang tot je fotobibliotheek: je kiest een foto in de fotokiezer van de iPhone zelf, en de app krijgt alleen die foto. De app vraagt niet om je locatie, je contacten of de microfoon.\n\nPincode: een pincode die je typt, wordt naar CELLR gestuurd om hem te controleren of in te stellen, en blijft nooit op de telefoon staan.\n\nDe AI: de app vraagt het je voordat de eerste etiketfoto naar de AI gaat. De keuze staat in Profiel, bij “Etiketten lezen”, en geldt ook voor wijnprofielen en waardeschattingen. De app leest de tekst van een etiket niet op de telefoon zelf, en heeft de Sommelier niet.\n\nGeen tracking: de app heeft geen analyse en geen advertenties, en CELLR plaatst er geen cookies in. De app stuurt niet door welke functies je gebruikt. De gegevens over AI-taken en de tellingen tegen misbruik worden ook voor de app bewaard, omdat onze server die maakt. De app stuurt geen meldingen.\n\nDe robotcontrole: als die aanstaat, toont de app een kleine pagina van CELLR wanneer je om een inlogcode vraagt. Daarin controleert Cloudflare of je een mens bent, zoals beschreven bij “Wie je gegevens nog meer krijgt”. Cloudflare kan daarvoor iets van zichzelf op de telefoon bewaren; daar staat niets over je kelder in, het blijft als je uitlogt en verdwijnt als je de app verwijdert.\n\nPagina’s buiten de app: de bronnen, licenties en winkelpagina’s waarop je tikt, openen in de in-app-browser van de iPhone. Die site ziet een gewoon bezoek en kan eigen cookies plaatsen; CELLR voegt niets over jou toe aan het adres. Ook de eigen pagina’s van CELLR, zoals deze, openen daar.\n\n“Download mijn gegevens” maakt een bestand voor het deelmenu van de iPhone, waar jij kiest waar het heen gaat. De app verwijdert zijn eigen kopie als het deelmenu sluit."
       },
       "retention": {
         "title": "Hoe lang we het bewaren",

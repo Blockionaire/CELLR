@@ -7,7 +7,8 @@ import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
 import type { WriteFaults } from "../../api/faults";
-import { scanAccessKey } from "../../api/keys";
+import { photoStorageKey, scanAccessKey } from "../../api/keys";
+import { fetchPhotoStorage, usedPercent } from "../../api/photos";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
@@ -33,6 +34,7 @@ import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { ContributionNote } from "../account/contribution-note";
 import { useNow } from "../home/hooks";
+import { chosenFrom, spotGone } from "../places/chosen";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
@@ -42,11 +44,12 @@ import { LoadFailed, useOffline } from "../places/states";
 import { AddNotice, asksFirst, BatchAbout, BatchList, stopText } from "./batch-screen";
 import { addErrorText, cameraDenied, leaveLabel, startNotice, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
-import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } from "./details";
+import { checkDetails, detailsOf, type DetailsProblem, type DetailsText } from "./details";
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
-import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
+import { KeptBatchCard, KeptScanCard, NotKept, useKept } from "./kept-batch";
+import { useRefreshPhotoStorage } from "./photo-storage";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -131,8 +134,30 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     enabled: householdId !== null && mode === "bulk",
   });
 
+  // The household's label photos: a line from 80%, and when they are full (the server checks every photo itself).
+  const photoStorage = useQuery({
+    queryKey: photoStorageKey(userId, householdId ?? "none"),
+    queryFn: ({ signal }) => fetchPhotoStorage(scope.api, signal),
+    enabled: householdId !== null && !readOnly,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  // Photos were kept (a scan read, a batch photo read): the line asks for a fresh count, throttled.
+  const refreshPhotoStorage = useRefreshPhotoStorage(userId, householdId);
+  const keptInBatch = open.filter((i) => i.read === "read").length;
+  const keptAlone = draft?.result ? draft.id : null;
+  useEffect(() => {
+    if (keptInBatch > 0 || keptAlone !== null) refreshPhotoStorage();
+  }, [keptInBatch, keptAlone, refreshPhotoStorage]);
+  const storageLine =
+    photoStorage.data?.state === "full" || batch?.stop?.reason === "storage"
+      ? t("mobile.add.storage.full")
+      : photoStorage.data?.state === "notice" && usedPercent(photoStorage.data) !== null
+        ? t("mobile.add.storage.notice", { percent: usedPercent(photoStorage.data)! })
+        : null;
+
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
-  const kept = useKeptBatch(runtime, scope.me.data !== undefined, readOnly);
+  const kept = useKept(runtime.batch, scope.me.data !== undefined, readOnly);
   const found = open.length === 0 && kept.answer?.status !== "none" ? kept.answer : null;
   const goOn = async () => {
     if (!(await kept.open()) || !mounted()) return;
@@ -147,6 +172,24 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     checked.current = true;
     if (runtime.batchStart.mayOpen(userId, kept.answer)) queueMicrotask(() => void goOn());
   });
+
+  // The same for one scan that was not saved when the app was closed.
+  const keptScan = useKept(runtime.scan, scope.me.data !== undefined, readOnly);
+  const goOnWithScan = async () => {
+    setNotice(null);
+    if ((await keptScan.open()) && mounted()) setMode("single");
+  };
+  const scanChecked = useRef(false);
+  useEffect(() => {
+    if (scanChecked.current || keptScan.answer === null) return;
+    scanChecked.current = true;
+    if (runtime.scanStart.mayOpen(userId, keptScan.answer))
+      queueMicrotask(() => void goOnWithScan());
+  });
+  const keptScanCard =
+    keptScan.answer?.status === "kept" || keptScan.answer?.status === "gone" ? (
+      <KeptScanCard kept={keptScan} onOpen={() => void goOnWithScan()} t={t} />
+    ) : null;
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
@@ -262,7 +305,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       ) : (
         <Loading label={t("common.loading")} />
       )
-    ) : !bulk || open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
+    ) : !bulk ? (
+      keptScan.answer === null ? (
+        <Loading label={t("common.loading")} />
+      ) : (
+        keptScanCard
+      )
+    ) : open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
       <Loading label={t("common.loading")} />
     ) : keptCard ? (
       keptCard
@@ -314,10 +363,20 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         keyboardShouldPersistTaps="handled"
       >
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
+        {storageLine && !(listed && batch?.stop?.reason === "storage") ? (
+          <Text accessibilityLiveRegion="polite" tone="ink2">
+            {storageLine}
+          </Text>
+        ) : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
         {/* said by whichever way the scanner was opened, until it was read */}
         {!bulk && found?.status === "gone" ? keptCard : null}
+        {!bulk && !draft && keptScan.damaged > 0 ? (
+          <Text accessibilityLiveRegion="polite" tone="danger">
+            {t("mobile.add.kept.gone.unreadable")}
+          </Text>
+        ) : null}
         {bulk && kept.damaged > 0 ? (
           <Text accessibilityLiveRegion="polite" tone="danger">
             {t("mobile.batch.kept.damaged", { count: kept.damaged })}
@@ -537,10 +596,11 @@ function Draft(props: {
   const flow = scope.runtime.scan;
   const { result } = draft;
   // How many, their price and date, and where: chosen before the save, as add by hand has them (V1-GAPS item 2).
-  const [details, setDetails] = useState<DetailsText>(EMPTY_DETAILS);
+  // What reads is the draft's, so that it is kept with it (scan/kept-scan.ts); the text as typed is this screen's.
+  const [details, setDetails] = useState<DetailsText>(() => detailsOf(draft.bottles));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** undefined: not chosen yet; null: not placed yet. */
-  const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
+  const { place } = draft;
   // A new place made on the way, as in add by hand: a page over the scanner would be a second sheet, and end on the
   // new place instead of on this scan. The next tap is a spot in it.
   const [madeId, setMadeId] = useState<string | null>(null);
@@ -548,7 +608,7 @@ function Draft(props: {
     scope,
     ({ id }) => {
       setMadeId(id);
-      setPlace(undefined);
+      flow.setPlace(undefined);
     },
     { again: true },
   );
@@ -581,6 +641,8 @@ function Draft(props: {
       />
     );
 
+  if (draft.busy === "asking") return <Loading label={t("mobile.add.kept.asking")} shape="lines" />;
+
   if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;
 
   const review = (
@@ -605,10 +667,10 @@ function Draft(props: {
         />
       ) : null}
 
-      {!result && !draft.busy && draft.error ? (
+      {!result && !draft.busy && (draft.error || draft.interrupted) ? (
         <Card>
           <Text accessibilityLiveRegion="assertive" tone="danger">
-            {errorOf(draft.error)}
+            {draft.error ? errorOf(draft.error) : t("mobile.add.kept.interrupted")}
           </Text>
           {draft.readUncertain ? (
             <>
@@ -661,6 +723,10 @@ function Draft(props: {
                 onChange={(next) => {
                   setDetails(next);
                   setProblem(null);
+                  const checked = checkDetails({ ...next, year: "", nv: true });
+                  if (!checked.ok) return;
+                  const { quantity, priceCents, purchasedAt } = checked.details;
+                  flow.setBottles({ quantity, priceCents, purchasedAt });
                 }}
                 problem={problem}
                 t={t}
@@ -669,7 +735,7 @@ function Draft(props: {
                 draft={draft}
                 madeId={madeId}
                 newPlace={newPlace}
-                onPlace={setPlace}
+                onPlace={flow.setPlace}
                 place={place}
                 quantity={details.quantity}
                 scope={scope}
@@ -697,11 +763,13 @@ function Draft(props: {
                   {t("scan.review.pickFirst")}
                 </Text>
               ) : null}
-              {draft.error && draft.attempts > 0 && draft.busy === null ? (
+              {draft.attempts > 0 && draft.busy === null ? (
                 <View accessible style={styles.section}>
-                  <Text accessibilityLiveRegion="assertive" tone="danger">
-                    {errorOf(draft.error)}
-                  </Text>
+                  {draft.error ? (
+                    <Text accessibilityLiveRegion="assertive" tone="danger">
+                      {errorOf(draft.error)}
+                    </Text>
+                  ) : null}
                   <Text tone="ink2" variant="small">
                     {t("mobile.add.saveRetryNote")}
                   </Text>
@@ -721,6 +789,7 @@ function Draft(props: {
             </View>
           )}
           key={draft.id}
+          nonVintage={draft.vintageSet}
           result={result}
           scope={scope}
           t={t}
@@ -742,7 +811,7 @@ function Draft(props: {
 /**
  * Before the save: where the bottles go, on the real PlacePicker (the first on the spot tapped, the others on the
  * place's next free spots), or "Not placed yet", with "New place" under it. A spot taken meanwhile (409), or a place that
- * is gone: this try added nothing; the places are reloaded and the spot let go, so another is picked.
+ * is gone: this try added nothing; the places are reloaded and the flow let the spot go, so another is picked.
  */
 function SpotChoice({
   draft,
@@ -775,12 +844,6 @@ function SpotChoice({
     setMaking(false);
   }
   const taken = draft.error !== null && draft.busy === null && spotTaken(draft.error);
-  const [seenTaken, setSeenTaken] = useState<unknown>(null);
-  if (taken && draft.error !== seenTaken) {
-    // Adjusted while rendering (React's pattern for state that follows a change), once per refusal.
-    setSeenTaken(draft.error);
-    onPlace(undefined);
-  }
   const refetch = racks.refetch;
   useEffect(() => {
     if (taken) void refetch();
@@ -788,6 +851,18 @@ function SpotChoice({
 
   const units: RackView["units"] = racks.data?.units ?? [];
   const unit = place ? (units.find((u) => u.id === place.spot.locationId) ?? null) : null;
+  // The places as read now have something else there: the spot is let go, and that is said. Not once a save may have
+  // gone through (`placeOpen`): then it is this very bottle that lies there, and the same add is sent again.
+  const gone =
+    racks.data !== undefined &&
+    placeOpen(draft) &&
+    draft.saved === null &&
+    spotGone(units, place?.spot);
+  const [lost, setLost] = useState(false);
+  if (gone && !lost) setLost(true);
+  useEffect(() => {
+    if (gone) onPlace(undefined);
+  }, [gone, onPlace]);
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" variant="title">
@@ -812,6 +887,12 @@ function SpotChoice({
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
+        chosen={chosenFrom(
+          units,
+          place?.spot,
+          quantity,
+          draft.choice?.wine.type ?? draft.fields.type,
+        )}
         onPick={(spot, label) => onPlace({ spot, label })}
         turnTo={madeId}
         units={units}
@@ -827,7 +908,7 @@ function SpotChoice({
         />
       ) : null}
       <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
-      {place !== undefined ? (
+      {place !== undefined && !gone ? (
         <View style={styles.saved}>
           <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {
@@ -848,8 +929,8 @@ function SpotChoice({
           ) : null}
         </View>
       ) : null}
-      {taken ? (
-        <Text tone="ink2" variant="small">
+      {taken || (lost && place === undefined) ? (
+        <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
           {t("mobile.add.where.reloaded")}
         </Text>
       ) : null}

@@ -32,9 +32,12 @@ import {
   NOT_AGAIN_MS,
   PAUSE_MS,
   PICTURE_RENEW_MS,
+  RENEW_AT_ONCE,
+  RENEW_NEXT_TO,
   RENEW_AFTER_MS,
   WINES_AT_ONCE,
   type LabelPictures,
+  type PictureRef,
 } from "./filler";
 import { INDEX, parseShelf, readWine } from "./pages";
 import { createProgress } from "./progress";
@@ -180,6 +183,7 @@ function launch(
     },
   } as unknown as ApiClient;
   const progress = createProgress();
+  let came = () => undefined as void;
   const copies = createSavedCopies({
     client,
     session,
@@ -191,6 +195,7 @@ function launch(
     ...(options.busy && { busy: options.busy }),
     ...(options.dropPress && { dropPress: options.dropPress }),
     ...(options.pictures && { labelPictures: options.pictures }),
+    onPicture: (listener) => (came = listener),
   });
   const watch = (queryKey: readonly unknown[], queryFn: () => Promise<unknown>) => {
     const observer = new QueryObserver(client, { queryKey, queryFn });
@@ -201,6 +206,8 @@ function launch(
     connection,
     copies,
     progress,
+    /** A screen fetched a picture. */
+    pictureCame: () => came(),
     /** The root layout and the cellar's screens. */
     signIn(userId = A) {
       become({ status: "signedIn", userId });
@@ -2229,16 +2236,19 @@ describe("the pages of every wine", () => {
       on.server.answers["/cellar"] = view;
       const cache = new Map<string, number>();
       const calls: string[] = [];
+      /** What was to be kept, each time the cache was brought within its bound. */
+      const rooms: string[][] = [];
       const pictures: LabelPictures = {
-        find: async (id) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
-        download: async (id) => void calls.push(`get ${id}`),
-        store: async (id) => (cache.set(id, Date.now()), 30_000),
-        renew: async (id) => {
+        find: async ({ id }) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
+        download: async ({ id }) => void calls.push(`get ${id}`),
+        store: async ({ id }) => (cache.set(id, Date.now()), 30_000),
+        renew: async ({ id }) => {
           calls.push(`renew ${id}`);
           cache.set(id, Date.now());
         },
+        makeRoom: async (keep) => void rooms.push(keep.map(({ id }) => id)),
       };
-      return { on, cache, calls, pictures };
+      return { on, cache, calls, rooms, pictures, items: view.items };
     };
 
     it("come after the pages, on Wi-Fi only, once, and are put there again before iOS drops them", async () => {
@@ -2258,6 +2268,169 @@ describe("the pages of every wine", () => {
       next.signIn();
       await pass(FIRST + 60_000);
       expect(calls).toEqual([0, 1, 2, 3].map((i) => `renew photo-${i}`));
+    });
+
+    it("are put there again without Wi-Fi too, many in one go; what is missing waits for Wi-Fi", async () => {
+      const { on, cache, calls, pictures } = labelled(30);
+      for (let i = 0; i < 30; i += 1) if (i !== 3) cache.set(`photo-${i}`, Date.now());
+      await pass(PICTURE_RENEW_MS + 1000);
+      const moments = new Set<number>();
+      const renew: LabelPictures["renew"] = (one) => {
+        moments.add(Date.now());
+        return pictures.renew(one);
+      };
+      const app = launch(on, { pictures: { ...pictures, renew } });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(calls).toHaveLength(29);
+      expect(moments.size).toBe(Math.ceil(29 / RENEW_AT_ONCE));
+      expect(calls.every((call) => call.startsWith("renew"))).toBe(true);
+      calls.length = 0;
+      await pass(DAY / 24);
+      expect(calls).toEqual([]);
+      app.connection.setWifi(true);
+      await pass(60_000);
+      expect(calls).toEqual(["get photo-3"]);
+    });
+
+    it("are put back for a whole month without internet, however old the pages, also when the app stays in memory", async () => {
+      const { on, cache, calls, pictures } = labelled(3);
+      launch(on, { wifi: true, pictures }).signIn();
+      await pass(FIRST + 60_000);
+      expect(cache.size).toBe(3);
+      const { at } = (await on.saved())!.me;
+      noServer(on);
+      const app = launch(on, { offline: true, pictures });
+      app.signIn();
+      await pass();
+      expect(app.connection.get().copy).toBe("shown");
+      calls.length = 0;
+      // someone looks once in two days; iOS drops what is a week old each time the app goes to the background
+      while (Date.now() < at + 28 * DAY) {
+        await app.copies.leaving();
+        for (const [id, put] of cache) if (Date.now() - put > 7 * DAY) cache.delete(id);
+        expect(cache.size).toBe(3);
+        await pass(2 * DAY - 5000);
+        app.copies.askAgain();
+        await pass(5000);
+      }
+      expect(calls.every((call) => call.startsWith("renew"))).toBe(true);
+      expect(calls.length).toBeGreaterThanOrEqual(3 * 6);
+    });
+
+    it("are put back when the connection went while the app was open, and next to a scan that stays open, fewer at once", async () => {
+      const { on, cache, calls, pictures } = labelled(10);
+      const app = launch(on, {
+        wifi: true,
+        busy: { now: () => true, subscribe: () => () => undefined },
+        pictures,
+      });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(calls).toEqual([]); // nothing is fetched next to a scan
+      for (let i = 0; i < 10; i += 1) cache.set(`photo-${i}`, Date.now() - PICTURE_RENEW_MS);
+      await app.copies.leaving();
+      await pass(DAY);
+      const moments = new Map<number, number>();
+      app.connection.setPhoneOffline(true);
+      const { renew } = pictures;
+      pictures.renew = (one) => {
+        moments.set(Date.now(), (moments.get(Date.now()) ?? 0) + 1);
+        return renew(one);
+      };
+      app.copies.askAgain();
+      await pass(60_000);
+      expect(calls).toHaveLength(10);
+      expect([...moments.values()]).toEqual([RENEW_NEXT_TO, RENEW_NEXT_TO, 2]);
+    });
+
+    it("do not wait for a page that keeps failing, and one the phone cannot put back does not stop the others", async () => {
+      const { on, cache, calls, pictures } = labelled(3);
+      on.server.answerPages = async () => {
+        throw NOT_REACHED;
+      };
+      for (let i = 0; i < 3; i += 1) cache.set(`photo-${i}`, Date.now() - PICTURE_RENEW_MS);
+      let failed = 0;
+      const { renew } = pictures;
+      pictures.renew = (one) => {
+        if (one.id !== "photo-0") return renew(one);
+        failed += 1;
+        return Promise.reject(new Error("the disk"));
+      };
+      launch(on, { pictures }).signIn();
+      await pass(FIRST + 60_000);
+      expect([calls, failed]).toEqual([["renew photo-1", "renew photo-2"], 1]);
+      await pass(DAY / 24);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("make room after ten that a screen fetched too", async () => {
+      const { on, rooms, pictures } = labelled(1);
+      const app = launch(on, { pictures });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(rooms).toHaveLength(1);
+      for (let i = 0; i < 10; i += 1) app.pictureCame();
+      await pass(60_000);
+      expect(rooms).toHaveLength(1);
+      app.pictureCame();
+      await pass(60_000);
+      expect(rooms).toHaveLength(2);
+    });
+
+    it("make room at a start, after much that is new and after a while away, labels named first", async () => {
+      const { on, rooms, pictures, items } = labelled(2);
+      items[0]!.art = { id: "bottle-0", width: 300, height: 900, shared: true };
+      const app = launch(on, {
+        wifi: true,
+        pictures: {
+          ...pictures,
+          store: async (one) => (await pictures.store(one), 11 * 1024 * 1024),
+        },
+      });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      // at the start, and after each of the three
+      expect(rooms).toHaveLength(4);
+      expect(rooms[0]).toEqual(["photo-0", "photo-1", "bottle-0"]);
+      await pass(DAY / 24);
+      expect(rooms).toHaveLength(4); // at rest it does nothing
+      await app.copies.leaving();
+      app.copies.askAgain();
+      await pass(60_000);
+      expect(rooms).toHaveLength(5);
+    });
+
+    it("then the shared library's bottle pictures, each once; never one that is only the household's own", async () => {
+      const { on, calls, pictures, items } = labelled(5);
+      const art = (id: string, shared?: boolean) => ({
+        id,
+        width: 300,
+        height: 900,
+        ...(shared !== undefined && { shared }),
+      });
+      items[0]!.art = art("bottle-a", true);
+      items[1]!.art = art("bottle-a", true); // another vintage with the same picture
+      items[2]!.art = art("own", false);
+      items[3]!.art = art("unsaid");
+      items[4]!.art = art("bottle-b", true);
+      items[4]!.image = null;
+      const kinds = new Set<string>();
+      const seen: LabelPictures = {
+        ...pictures,
+        download: (one, signal) => {
+          kinds.add(`${one.kind} ${one.id}`);
+          return pictures.download(one, signal);
+        },
+      };
+      launch(on, { wifi: true, pictures: seen }).signIn();
+      await pass(DAY / 24);
+      expect(calls).toEqual([
+        ...[0, 1, 2, 3].map((i) => `get photo-${i}`),
+        "get bottle-a",
+        "get bottle-b",
+      ]);
+      expect([...kinds].slice(-2)).toEqual(["bottle bottle-a", "bottle bottle-b"]);
     });
 
     it("go with a copy that is too old, at a start and while it is on screen, and come again with the next one", async () => {
@@ -2305,15 +2478,17 @@ describe("the pages of every wine", () => {
       expect(calls).toEqual(["get photo-0", "get photo-1"]);
     });
 
-    it("stay below their limit", async () => {
-      const { on, cache, pictures } = labelled(10);
+    it("stay below their limit, labels and bottles together", async () => {
+      const { on, cache, pictures, items } = labelled(2);
+      for (const [i, item] of items.entries())
+        item.art = { id: `bottle-${i}`, width: 300, height: 900, shared: true };
       const large = {
         ...pictures,
-        store: async (id: string) => (cache.set(id, 0), 25 * 1024 * 1024),
+        store: async ({ id }: PictureRef) => (cache.set(id, 0), 25 * 1024 * 1024),
       };
       launch(on, { wifi: true, pictures: large }).signIn();
       await pass(DAY / 24);
-      expect(cache.size).toBe(3);
+      expect([...cache.keys()]).toEqual(["photo-0", "photo-1", "bottle-0"]);
     });
 
     it("one being stored at sign-out goes too, and none is stored after it", async () => {
@@ -2321,7 +2496,7 @@ describe("the pages of every wine", () => {
       let store!: () => void;
       const slow: LabelPictures = {
         ...pictures,
-        store: (id) =>
+        store: ({ id }) =>
           new Promise((resolve) => {
             store = () => resolve((cache.set(id, 0), 1));
           }),
@@ -2345,7 +2520,7 @@ describe("the pages of every wine", () => {
       let store!: () => void;
       const slow: LabelPictures = {
         ...pictures,
-        store: (id) => new Promise((resolve) => (store = () => resolve((cache.set(id, 0), 1)))),
+        store: ({ id }) => new Promise((resolve) => (store = () => resolve((cache.set(id, 0), 1)))),
       };
       const app = launch(on, { wifi: true, pictures: slow });
       app.signIn();

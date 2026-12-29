@@ -10,6 +10,7 @@ import {
   extrasInputOf,
   formatVintage,
   hasExtrasDraft,
+  latestVintage,
   MAX_BOTTLES_PER_ADD,
   parseMoneyToCents,
   placeLine,
@@ -20,6 +21,7 @@ import {
   type StorageUnitView,
   type VintageDetail,
   type WineSummary,
+  vintageCheck,
 } from "@cellr/domain";
 import { ApiError, checkMessage, errorMessage } from "@/lib/api";
 import { Skeleton } from "@/ui/skeleton";
@@ -33,6 +35,7 @@ import { CheckIcon, PlusIcon } from "@/ui/icons";
 import { Stepper } from "@/ui/stepper";
 import { cn } from "@/ui/cn";
 import type { PreferredSpot } from "./add-spot";
+import { FieldNote, FieldNotes } from "./field-checks";
 import { useAddBottles, useRefreshCellar, useStorage } from "./hooks";
 import { NewPlaceSheet } from "./new-place-sheet";
 import { SpotPickerSheet } from "./spot-picker-sheet";
@@ -99,8 +102,20 @@ interface BottleDetailsProps {
    * one created from the fields beside it). Null: not ready, the caller has said why; nothing is saved.
    */
   resolveWine?: (() => Promise<WineSummary | null>) | undefined;
-  /** The vintage as it stands (a year, null for NV, undefined while not given), for the caller to show. */
-  onYearChange?: ((year: number | null | undefined) => void) | undefined;
+  /**
+   * The vintage as it stands (a year, null for NV, undefined while not given), for the caller to show; and as typed
+   * (`typed`: also one that is still to come), with whether one that was hard to read is confirmed (`sure`).
+   */
+  onYearChange?:
+    | ((
+        year: number | null | undefined,
+        look: { typed: number | null | undefined; sure: boolean },
+      ) => void)
+    | undefined;
+  /** The vintage it starts with was hard to read: asked about until the person confirms or changes it. */
+  yearUnsure?: boolean | undefined;
+  /** What was checked of the bottle (check-list.tsx), above the vintage. */
+  checks?: ReactNode;
   /** Where the vintage it starts with comes from (the scan's review), shown under it until it is changed. */
   yearSource?: ReactNode;
   /** The vintage field takes the cursor (the add flow); the scan's review leaves the keyboard closed. */
@@ -151,6 +166,8 @@ export function BottleDetails({
   onYearChange,
   autoFocusYear = true,
   yearSource,
+  yearUnsure = false,
+  checks,
   onDone,
 }: BottleDetailsProps) {
   const t = useTranslations("addBottle");
@@ -165,6 +182,7 @@ export function BottleDetails({
     typeof initialYear === "number" ? String(initialYear) : "",
   );
   const [nv, setNv] = useState(initialYear === null);
+  const [yearSure, setYearSure] = useState(!yearUnsure);
   const [quantity, setQuantityState] = useState(initialQuantity);
   const setQuantity = (next: number) => {
     setQuantityState(next);
@@ -227,11 +245,17 @@ export function BottleDetails({
   const recentYears = Array.from({ length: 6 }, (_, i) => thisYear - 1 - i);
   const year: number | null | undefined = nv
     ? null
-    : /^\d{4}$/.test(yearText) && Number(yearText) >= 1800 && Number(yearText) <= 2100
+    : /^\d{4}$/.test(yearText) && Number(yearText) >= 1800 && Number(yearText) <= latestVintage()
       ? Number(yearText)
       : undefined;
-  // the caller passes a stable setter (a state's): it hears each change of the vintage once
-  useEffect(() => onYearChange?.(year), [year, onYearChange]);
+  const typedYear = !nv && /^\d{4}$/.test(yearText) ? Number(yearText) : year;
+  const yearCheck = vintageCheck(typedYear);
+  const look = yearCheck?.kind === "future" ? typedYear : year;
+  // the caller passes a stable function: it hears each change of the vintage once
+  useEffect(
+    () => onYearChange?.(year, { typed: look, sure: yearSure }),
+    [year, look, yearSure, onYearChange],
+  );
   const priceCents = parseMoneyToCents(priceText);
   const symbol = currencySymbol(currency, locale);
 
@@ -379,9 +403,12 @@ export function BottleDetails({
 
         {labels}
 
+        {checks}
+
         <section className={cn(SECTION, "flex flex-col gap-3")}>
           <Field
             label={t("yearLabel")}
+            data-check="year"
             inputMode="numeric"
             maxLength={4}
             autoFocus={autoFocusYear}
@@ -390,11 +417,38 @@ export function BottleDetails({
             hint={year === initialYear ? yearSource : undefined}
             disabled={nv}
             value={nv ? "" : yearText}
-            error={submitted && year === undefined ? t("yearError") : null}
-            onChange={(e) => setYearText(e.target.value.replace(/\D/g, ""))}
+            error={
+              yearCheck?.kind === "future"
+                ? t("fieldCheck.yearFuture", { year: String(yearCheck.year) })
+                : submitted && year === undefined
+                  ? t("yearError")
+                  : null
+            }
+            onChange={(e) => {
+              setYearSure(true);
+              setYearText(e.target.value.replace(/\D/g, ""));
+            }}
           />
+          <FieldNotes>
+            {yearCheck?.kind === "old" && year !== undefined && (
+              <FieldNote text={t("fieldCheck.yearOld", { year: String(year) })} />
+            )}
+            {!yearSure && typeof year === "number" && (
+              <FieldNote
+                text={t("fieldCheck.yearHard", { year: String(year) })}
+                action={t("fieldCheck.yearKeep", { year: String(year) })}
+                onAction={() => setYearSure(true)}
+              />
+            )}
+          </FieldNotes>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
-            <Chip selected={nv} onClick={() => setNv(!nv)}>
+            <Chip
+              selected={nv}
+              onClick={() => {
+                setYearSure(true);
+                setNv(!nv);
+              }}
+            >
               {t("nv")}
             </Chip>
             {recentYears.map((y) => (
@@ -402,6 +456,7 @@ export function BottleDetails({
                 key={y}
                 selected={!nv && yearText === String(y)}
                 onClick={() => {
+                  setYearSure(true);
                   setNv(false);
                   setYearText(String(y));
                 }}

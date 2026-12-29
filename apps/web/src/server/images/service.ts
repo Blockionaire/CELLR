@@ -3,13 +3,18 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   BlurColorSchema,
   DomainError,
+  HOUSEHOLD_PHOTO_STORAGE,
   IMAGE_LIMITS,
+  photoFits,
+  photoStorageState,
   sanitizeJpeg,
   textureRevision,
   type ImageRef,
   type ImageSide,
+  type PhotoStorageState,
 } from "@cellr/domain";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import { logError } from "@/server/log";
 import type { CacheResult, ImageRepository, TextMeasure } from "./types";
 
 export interface PreparedPhoto {
@@ -39,10 +44,48 @@ const refused = (reason: string) =>
       : "We couldn't use that photo. Try another one.",
   );
 
+/** How full the active household's photo storage is, for the notice at 80% (GET /api/v1/images/storage). */
+export interface PhotoStorage {
+  /** `unknown`: it could not be read (before migration 0095, or the database did not answer). */
+  state: PhotoStorageState | "unknown";
+  usedBytes: number | null;
+  limitBytes: number;
+}
+
+/** How long an upload waits for the household's count before it goes through without it. */
+export const PHOTO_USE_WAIT_MS = 2500;
+
 export function createImageService(
   repo: ImageRepository,
   household: () => Promise<ActiveHousehold>,
 ) {
+  /**
+   * What the household keeps now, in bytes; null when that cannot be read. A photo is never refused for that: the
+   * hourly upload limit still bounds what one person can add. Before migration 0095 it is simply not known; a database
+   * that does not answer, or not within PHOTO_USE_WAIT_MS, is logged and the photo goes through. (Giving up here does
+   * not stop the query in the database at once; it is a read of one household's folder.)
+   */
+  async function usedBytes(householdId: string): Promise<number | null> {
+    try {
+      const use = await repo.photoUse(householdId, AbortSignal.timeout(PHOTO_USE_WAIT_MS));
+      return typeof use === "object" && use !== null ? use.bytes : null;
+    } catch (error) {
+      logError("photo_storage_unreadable", error);
+      return null;
+    }
+  }
+
+  /**
+   * Refuses, before anything is stored or read, a photo that does not fit in the household's storage
+   * (HOUSEHOLD_PHOTO_STORAGE). This is a soft limit, on purpose: nothing is reserved, so uploads at the same moment
+   * (a batch reads two photos at a time, and a household has several members and devices) can each pass the last free
+   * room, and the household ends a few photos over. A count that cannot be read lets the photo through too.
+   */
+  async function ensureRoom(householdId: string, addingBytes: number): Promise<void> {
+    const used = await usedBytes(householdId);
+    if (used !== null && !photoFits(used, addingBytes)) throw new DomainError("STORAGE_FULL");
+  }
+
   /**
    * Checks and cleans a label photo without keeping it yet: metadata removed, both copies validated. The
    * fingerprint is the SHA-256 of the cleaned photo, so the very same image always gives the same one.
@@ -75,6 +118,7 @@ export function createImageService(
     text: TextMeasure | null = null,
   ): Promise<{ image: ImageRef & { side: ImageSide }; photo: Uint8Array }> {
     const { id: householdId } = await household();
+    await ensureRoom(householdId, prepared.photo.length + (prepared.thumb?.length ?? 0));
     // A fresh folder per photo: nothing is ever overwritten, and no name comes from the client.
     const folder = `${householdId}/${randomUUID()}`;
     const photoPath = `${folder}/photo.jpg`;
@@ -130,6 +174,13 @@ export function createImageService(
       if (!image) throw new DomainError("NOT_FOUND");
       const clean = sanitizeJpeg(bytes, IMAGE_LIMITS.photoBytes);
       if (!clean.ok) throw refused(clean.reason);
+      // Counted in the photo's own household (a person can open a photo of a household of theirs that is not the active
+      // one). A first texture takes its whole size. One that replaces the photo's earlier texture takes that one's place
+      // (the old file is removed below): only what it adds is checked, so one of the same size or smaller always goes. If
+      // Storage does not say how big the old one is, the new one is checked whole.
+      const earlier = image.texturePath ? ((await repo.fileSize(image.texturePath)) ?? 0) : 0;
+      const growth = clean.bytes.length - earlier;
+      if (growth > 0) await ensureRoom(image.householdId, growth);
       const path = `${folderOf(image.photoPath)}/texture-${randomUUID()}.jpg`;
       await repo.upload(path, clean.bytes);
       try {
@@ -157,6 +208,16 @@ export function createImageService(
       if (!image.texturePath) return;
       await repo.setTexturePath(imageId, null);
       await repo.remove([image.texturePath]).catch(() => {});
+    },
+
+    /** How full the active household's photo storage is. */
+    async storage(): Promise<PhotoStorage> {
+      const used = await usedBytes((await household()).id);
+      return {
+        state: used === null ? "unknown" : photoStorageState(used),
+        usedBytes: used,
+        limitBytes: HOUSEHOLD_PHOTO_STORAGE.bytes,
+      };
     },
 
     async upload(input: UploadInput): Promise<ImageRef & { side: ImageSide }> {

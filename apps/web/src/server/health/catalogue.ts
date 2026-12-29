@@ -32,6 +32,11 @@ export const EXPECTED_CRON_JOBS = [
     purpose: "Deletes PIN budget counts a day old, past days' salts and expired proofs",
   },
   {
+    name: "rate-events-purge",
+    purpose:
+      "Deletes rate-limit events older than 48 hours (no limit looks back further than a day)",
+  },
+  {
     name: "scan-sessions-purge",
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },
