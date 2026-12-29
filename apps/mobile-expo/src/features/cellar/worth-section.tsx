@@ -29,6 +29,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useText } from "../places/hooks";
+import { UntilFetched } from "../../ui/until-fetched";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
@@ -45,6 +46,7 @@ export function WorthSection({
   vintageId,
   title,
   view,
+  fetching,
   averageCents,
   onSaid,
   headingRef,
@@ -54,6 +56,8 @@ export function WorthSection({
   /** The wine and its vintage, over the sheets. */
   title: string;
   view: VintageInsightView | undefined;
+  /** Whether that is being fetched. */
+  fetching: boolean;
   /** What the household paid per bottle on average. */
   averageCents: number | null;
   onSaid: (message: string) => void;
@@ -89,12 +93,17 @@ export function WorthSection({
         </Text>
       )}
       <AskOutcome ask={ask} context={context} />
-      <Button
-        needsConnection
-        kind="secondary"
-        label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
-        onPress={() => setSheet("own")}
-      />
+      <UntilFetched fetching={fetching} part="insight" vintageId={vintageId}>
+        {(off) => (
+          <Button
+            needsConnection
+            disabled={off}
+            kind="secondary"
+            label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
+            onPress={() => setSheet("own")}
+          />
+        )}
+      </UntilFetched>
       {sheet === "own" ? (
         <OwnValueSheet
           context={context}

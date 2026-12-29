@@ -25,6 +25,7 @@ export * from "./scan-provenance";
 export * from "./wine-type-hint";
 export * from "./scan-plan";
 export * from "./label-text";
+export * from "./label-mark";
 export * from "./catalog-learning";
 export * from "./sommelier";
 export * from "./sommelier-conversation";

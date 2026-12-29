@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { contrast } from "../features/cellar/bottle-drawing";
+import { over } from "../ui/page-light-model";
+import { maison, MIN_TOUCH, noir, space, typeScale } from "../ui/tokens";
 
 /**
  * WITHOUT A CONNECTION NOTHING CAN BE CHANGED (docs/mobile/SAVED-CELLAR.md), read from the source: every button of the
@@ -257,10 +260,21 @@ describe("the buttons", () => {
 
   it("are off with the reason in words, also for VoiceOver", () => {
     const button = read("ui", "button.tsx");
-    expect(button).toContain("useOffReason(true)");
+    expect(button).toMatch(/useConnected\(\{\s+needsConnection: true,/);
     for (const file of ["ui/list-row.tsx", "ui/floating.tsx", "features/cellar/wine-bar.tsx"])
-      expect(read(file), file).toContain("useOffReason(needsConnection");
-    expect(read("ui", "use-connection.ts")).toContain('t("needsConnection")');
+      expect(read(file), file).toMatch(/useConnected\(\{\s+needsConnection,/);
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('t("needsConnection")');
+    expect(hooks).toContain("const reason = useOffReason(needsConnection);");
+  });
+
+  it("keep their height when the reason comes, so nothing under a finger moves", () => {
+    for (const file of ["ui/button.tsx", "ui/list-row.tsx"])
+      expect(read(file), file).toContain("twoLines: { paddingVertical: space.xxs },");
+    // the label and the reason in the height of the label alone, at the usual text size
+    const lines = typeScale.body.lineHeight + typeScale.small.lineHeight + 2 * space.xxs;
+    expect(lines).toBeLessThanOrEqual(48);
+    expect(lines + space.xxs).toBeLessThanOrEqual(MIN_TOUCH + 8);
   });
 });
 
@@ -269,6 +283,7 @@ describe("what is not a plain button", () => {
     const of = (file: string) => read("features", file);
     expect(of("cellar/cellar-screen.tsx")).toContain("const offline = useOffline();");
     expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
+    expect(of("cellar/count-row.tsx").match(/needsConnection: true/g)).toHaveLength(2);
     expect(of("places/list-screen.tsx").match(/disabled=\{reason !== null\}/g)).toHaveLength(2);
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/move-many-screen.tsx")).toContain("disabled={write.busy || offline}");
@@ -320,10 +335,138 @@ describe("one answer to whether there is a connection", () => {
 
   it("says that it is a saved copy and from when, on the banner and on a wine's page", () => {
     expect(read("ui", "offline-banner.tsx")).toContain('tShell("savedCopy", { when: savedWhen(');
-    expect(read("ui", "states.tsx")).toContain('tShell("savedPage", { when: savedWhen(');
+    // on a wine's page the one line says that page's own time, not the list's as well
+    const banner = read("ui", "offline-banner.tsx");
+    expect(banner).toMatch(/page !== undefined\s+\? tShell\("savedPage"/);
+    expect(read("ui", "states.tsx")).not.toContain("savedPage");
+    expect(read("features", "cellar", "wine-bar.tsx")).toContain(
+      "<OfflineBanner page={savedAt} />",
+    );
+    expect(read("features", "cellar", "wine-screen.tsx")).toContain(
+      "<WineBar onHeight={setBarHeight} savedAt={savedAt}>",
+    );
     expect(read("features", "cellar", "wine-screen.tsx")).toContain(
       "savedAt={readOnly ? wine.dataUpdatedAt : undefined}",
     );
+  });
+});
+
+describe("a wine's page that is shown before the server answered", () => {
+  it("is read only with everything on it once it says so, and nothing else is", () => {
+    expect(read("features", "cellar", "wine-screen.tsx")).toMatch(
+      /const ahead = usePageAhead\(vintageId\);[\s\S]*?<PageAhead\.Provider value=\{ahead\}>\s+<Wine\s/,
+    );
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('return useContext(PageAhead) === "said" || all;');
+    expect(hooks).toContain(
+      'return said.includes(vintageId) ? "said" : ahead.includes(vintageId) ? "quiet" : "no";',
+    );
+    expect(read("offline", "connection.ts")).toContain(
+      'readOnly: () => state.phoneOffline || state.copy === "shown",',
+    );
+  });
+});
+
+describe("a press on a page that waits in silence", () => {
+  it("waits for the answer, on every button that changes something, and shows it", () => {
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain('const held = needsConnection && stage === "quiet";');
+    expect(hooks).toContain("press: held ? () => heldPress.hold(by, what) : onPress");
+    for (const file of [
+      "ui/button.tsx",
+      "ui/list-row.tsx",
+      "ui/floating.tsx",
+      "features/cellar/wine-bar.tsx",
+      "features/cellar/count-row.tsx",
+    ]) {
+      expect(read(file), file).toMatch(/useConnected\(/);
+      expect(read(file), file).toContain("<ActivityIndicator");
+      expect(read(file), file).toMatch(/busy: (?:busy \|\| )?waits|\|\| waits;/);
+    }
+  });
+
+  it("a form filled from a part of the page waits until that part itself was fetched again", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(wine).toMatch(
+      /<UntilFetched\s+fetching=\{extras\.isFetching\}\s+part="extras"[\s\S]{0,200}?\{\(off\) => \(\s+<Button\s+needsConnection[\s\S]{0,400}?disabled=\{off\}[\s\S]{0,200}?setAbout\(bottle\)/,
+    );
+    expect(wine.match(/setAbout\(bottle\)/g)).toHaveLength(1);
+    expect(wine).toContain("fetching={insight.isFetching}");
+    expect(read("features", "cellar", "worth-section.tsx")).toMatch(
+      /<UntilFetched fetching=\{fetching\} part="insight" [\s\S]{0,120}?disabled=\{off\}[\s\S]{0,200}?setSheet\("own"\)/,
+    );
+  });
+
+  it("ends with the session and when the app leaves the front", () => {
+    const runtime = read("runtime.ts");
+    expect(runtime).toContain("watchPhone(connection, savedCopies, kept, heldPress);");
+    expect(runtime).toContain("dropPress: () => heldPress.drop(),");
+  });
+
+  it("stops with another press, and when the page is left", () => {
+    expect(read("ui", "press.tsx")).toContain("heldPress.drop();");
+    expect(read("ui", "list-row.tsx")).toContain("heldPress.drop();");
+    expect(read("ui", "use-connection.ts")).toContain(
+      "useEffect(() => () => heldPress.drop(by), [by]);",
+    );
+    expect(read("features", "cellar", "wine-screen.tsx")).toContain(
+      "if (!inView) heldPress.drop();",
+    );
+  });
+});
+
+describe("the offline line", () => {
+  const banner = read("ui", "offline-banner.tsx");
+  it("has one voice, however many of it are on screen", () => {
+    expect(banner.match(/announceForAccessibility/g)).toHaveLength(1);
+    expect(banner).toContain("useEffect(() => voice.words(line, words), [line, words]);");
+  });
+
+  it("is solid and readable in light and dark, whatever scrolls under it", () => {
+    expect(banner).toContain("backgroundColor: over(colors.peakBg, colors.canvas),");
+    for (const colors of [maison, noir]) {
+      const under = over(colors.peakBg, colors.canvas);
+      expect(under).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(colors.peakInk, under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("stands once on a place, a new place and managing one, which lie over the tabs and their line", () => {
+    for (const [file, page] of [
+      ["place-screen", "Place"],
+      ["new-screen", "NewPlace"],
+      ["edit-screen", "EditPlace"],
+    ] as const) {
+      const source = read("features", "places", `${file}.tsx`);
+      expect(source, file).toMatch(new RegExp(`<UnderOfflineLine>\\s+<${page} `));
+      expect(source.match(/<UnderOfflineLine>/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/<OfflineBanner|lookOnly/);
+    }
+    // a refresh that failed is the same news a second time
+    expect(read("features", "places", "place-screen.tsx")).toContain(
+      "{racks.error && !offline ? <StaleNote",
+    );
+    // moving says it in the page itself, above its button, and has no second line
+    for (const file of ["move-screen.tsx", "move-many-screen.tsx"]) {
+      const source = read("features", "places", file);
+      expect(source.match(/mobile\.shell\.lookOnly/g), file).toHaveLength(1);
+      expect(source, file).not.toMatch(/OfflineBanner|UnderOfflineLine/);
+    }
+  });
+
+  it("stands at the foot of a wine's page, over its buttons: coming or going it moves nothing on the page", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(read("ui", "floating.tsx")).not.toContain("<OfflineBanner");
+    // pinned to the foot: it grows upwards, its buttons below the line stay where they are
+    const bar = read("features", "cellar", "wine-bar.tsx");
+    expect(bar).toMatch(/<OfflineBanner page=\{savedAt\} \/>\s+<View style=\{styles\.row\}>/);
+    expect(bar).toMatch(/bar: \{\s+position: "absolute",\s+left: 0,\s+right: 0,\s+bottom: 0,/);
+    // the page's top knows nothing of it, and its end has room for all of the bar
+    expect(wine).toContain(
+      "{ paddingTop: insets.top + spacing.gutter, paddingBottom: space.xxl + barHeight }",
+    );
+    // still loading, or not on this phone: there is no such bar, so it stands at the foot by itself
+    expect(wine.match(/<OfflineFoot \/>\s+\{landing\}/g)).toHaveLength(2);
   });
 });
 
@@ -395,6 +538,6 @@ describe("the shell", () => {
   });
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
-    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept)");
+    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept, heldPress)");
   });
 });
