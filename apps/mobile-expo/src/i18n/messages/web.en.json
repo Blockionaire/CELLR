@@ -1080,7 +1080,7 @@
     "intro": "Ask an AI what it knows about this wine: how it tastes, what to eat with it, how it may age. It is written once and stays as it is.",
     "ask": "Tell me about this wine",
     "thinking": "Reading up on it…",
-    "serverWriting": "The analysis is being written and appears here by itself, usually within a few minutes.",
+    "serverWriting": "The analysis is being written. This may take a few minutes; if it does not appear, you can ask for it here.",
     "refresh": "Write it again",
     "notReady": "This needs one more database step before it works. Everything else is fine.",
     "style": "Style",

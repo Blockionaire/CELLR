@@ -131,6 +131,11 @@ export interface AddedSummary {
    * the batch's profile queue treats it as `true` and pays for nothing unasked (enrichment.ts).
    */
   serverProfiles?: boolean;
+  /**
+   * The add's answer said the server really started writing this wine's profile (`profileWriting`): the batch
+   * shows it as being written for a while. Absent: not started, or not known.
+   */
+  serverWriting?: boolean;
 }
 
 /** The queue as plain data (no `File`, no object URL): what is kept on the device to resume a batch. */
@@ -501,8 +506,18 @@ function parseResult(v: unknown): ScanResult | null {
 
 function parseAdded(v: unknown): AddedSummary | null {
   if (!isObject(v)) return null;
-  const { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos, serverProfiles } =
-    v;
+  const {
+    wineId,
+    vintageId,
+    wine,
+    year,
+    bottles,
+    placeLabel,
+    unplaced,
+    photos,
+    serverProfiles,
+    serverWriting,
+  } = v;
   if (typeof wineId !== "string" || typeof vintageId !== "string" || typeof wine !== "string")
     return null;
   if (year !== null && typeof year !== "number") return null;
@@ -520,6 +535,7 @@ function parseAdded(v: unknown): AddedSummary | null {
   };
   // anything but a stored true or false is "not known" (treated as true by the profile queue)
   if (typeof serverProfiles === "boolean") summary.serverProfiles = serverProfiles;
+  if (serverWriting === true) summary.serverWriting = true;
   return summary;
 }
 

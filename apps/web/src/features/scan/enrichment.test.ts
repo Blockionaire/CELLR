@@ -206,22 +206,58 @@ describe("the start policy", () => {
     await w.queue.sync(byServer);
     expect(w.log.filter((l) => l.startsWith("free"))).toEqual(["free 1", "free 2", "free 3"]);
     expect(w.paid()).toEqual(["paid 3"]);
-    // while the server is writing them they are not the person's to ask for
-    expect(w.queue.getView()).toMatchObject({ missing: 0, serverWriting: 2 });
-    // once its wait is over, what it did not write can be asked for
-    w.later(SERVER_PROFILE_WAIT_MS);
-    await w.queue.recheck();
+    // no run was started for them (not first, a replay, past the ceiling): offered at once, paid only when asked
     expect(w.queue.getView()).toMatchObject({ missing: 2, serverWriting: 0 });
-    expect(w.paid()).toEqual(["paid 3"]);
     await w.queue.start();
     expect(w.paid()).toEqual(["paid 3", "paid 1", "paid 2"]);
+  });
+
+  it("a wine whose run was really started waits; once the wait is over, it can be asked for", async () => {
+    const w = world();
+    await w.queue.sync(wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })));
+    expect(w.queue.getView()).toMatchObject({ missing: 0, serverWriting: 2 });
+    await w.queue.start();
+    expect(w.paid()).toEqual([]);
+    w.later(SERVER_PROFILE_WAIT_MS);
+    await w.queue.recheck();
+    // the earlier tap did not cover them: they are offered, not paid for
+    expect(w.queue.getView()).toMatchObject({ missing: 2, serverWriting: 0 });
+    expect(w.paid()).toEqual([]);
+    await w.queue.start();
+    expect(w.paid()).toEqual(["paid 1", "paid 2"]);
+  });
+
+  it("a batch of 150 with five started: five wait, 145 are in the button, and only the five are read again", async () => {
+    const w = world({ autoMax: 5 });
+    const batch = wines(...Array.from({ length: 150 }, (_, i) => i + 1)).map((x, i) => ({
+      ...x,
+      serverProfiles: true,
+      ...(i < 5 ? { serverWriting: true } : {}),
+    }));
+    await w.queue.sync(batch);
+    expect(w.paid()).toEqual([]);
+    expect(w.queue.getView()).toMatchObject({ total: 150, serverWriting: 5, missing: 145 });
+    const before = w.log.length;
+    await w.queue.recheck();
+    expect(w.log.slice(before)).toEqual(["free 1", "free 2", "free 3", "free 4", "free 5"]);
+    expect(w.paid()).toEqual([]);
+    // the tap pays for the 145, never for the five being written
+    await w.queue.start();
+    expect(w.paid()).toHaveLength(145);
+    expect(w.paid()).not.toContain("paid 1");
+    expect(w.queue.getView()).toMatchObject({ serverWriting: 5, missing: 0 });
+    // the wait ends: the five the server did not write are offered, and that tap did not pay for them
+    w.later(SERVER_PROFILE_WAIT_MS);
+    await w.queue.recheck();
+    expect(w.paid()).toHaveLength(145);
+    expect(w.queue.getView()).toMatchObject({ serverWriting: 0, missing: 5 });
   });
 
   it("'Write N profiles' leaves out the wines the server is writing, and pays nothing for them while it does", async () => {
     const w = world({ autoMax: 0 });
     await w.queue.sync([
       ...wines(1, 2),
-      ...wines(3, 4).map((x) => ({ ...x, serverProfiles: true })),
+      ...wines(3, 4).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })),
     ]);
     expect(w.paid()).toEqual([]);
     const view = w.queue.getView();
@@ -234,7 +270,7 @@ describe("the start policy", () => {
 
   it("a profile the server wrote is found by the free re-check, on the shared schedule, and it ends", async () => {
     const w = world({ free: { 1: [{ kind: "missing" }, { kind: "available" }] } });
-    await w.queue.sync(wines(1, 2).map((x) => ({ ...x, serverProfiles: true })));
+    await w.queue.sync(wines(1, 2).map((x) => ({ ...x, serverProfiles: true, serverWriting: true })));
     // every few seconds in the first minute, calmer after it
     expect(w.queue.nextRecheckMs()).toBe(3_000);
     w.later(60_000);
@@ -253,12 +289,13 @@ describe("the start policy", () => {
 
   it("the wait goes on across a reload, and a batch kept from before has none", async () => {
     const w = world();
-    await w.queue.sync(wines(1).map((x) => ({ ...x, serverProfiles: true })));
+    const started = wines(1).map((x) => ({ ...x, serverProfiles: true, serverWriting: true }));
+    await w.queue.sync(started);
     const kept = w.kept()!;
     expect(kept.entries[0]).toMatchObject({ serverSince: 1_000_000 });
     // a reload two minutes on: still waited for
     const reloaded = world({ kept, now: () => 1_000_000 + 120_000 });
-    await reloaded.queue.sync(wines(1).map((x) => ({ ...x, serverProfiles: true })));
+    await reloaded.queue.sync(started);
     expect(reloaded.queue.getView()).toMatchObject({ serverWriting: 1, missing: 0 });
     // kept before this was stored: no time, so nothing is waited for; asked only, as before
     const older = world({
@@ -267,7 +304,7 @@ describe("the start policy", () => {
         entries: kept.entries.map(({ vintageId, state, reason }) => ({ vintageId, state, reason })),
       },
     });
-    await older.queue.sync(wines(1).map((x) => ({ ...x, serverProfiles: true })));
+    await older.queue.sync(started);
     expect(older.queue.getView()).toMatchObject({ serverWriting: 0, missing: 1 });
     expect(older.paid()).toEqual([]);
   });

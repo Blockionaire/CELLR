@@ -194,7 +194,10 @@ export function useBatchEnrichment({
 
   // The batch as far as the queue cares: which vintages, under which names, and whether the server profiles them.
   const signature = added
-    .map((a) => `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}\u0000${a.serverProfiles ?? ""}`)
+    .map(
+      (a) =>
+        `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}\u0000${a.serverProfiles ?? ""}\u0000${a.serverWriting ?? ""}`,
+    )
     .join("\n");
   useEffect(() => {
     void queue.sync(added);
@@ -226,7 +229,11 @@ export function useBatchEnrichment({
     const next = () => {
       const wait = queue.nextRecheckMs();
       if (!live || wait === null) return;
-      timer = setTimeout(() => void queue.recheck().finally(() => live && next()), wait);
+      // the next read is planned whether or not this one has answered: a read that hangs never keeps the wait open
+      timer = setTimeout(() => {
+        void queue.recheck();
+        next();
+      }, wait);
     };
     next();
     return () => {

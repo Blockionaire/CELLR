@@ -61,12 +61,16 @@ describe("the profiles of a finished batch", () => {
         { ...entry(3, "pending"), server: true },
       ]),
     );
-    expect(html).toContain("2 profiles are being written for you and appear by themselves.");
-    expect(count(html, "Being written…")).toBe(2);
+    expect(html).toContain(
+      "2 profiles are being written. This may take a few minutes; any that do not appear can be asked for here.",
+    );
+    expect(count(html, "May take a few minutes")).toBe(2);
     expect(html).toContain("Write 1 profile");
     // only the server's: nothing to write, nothing to put off
     const only = draw(view([{ ...entry(2, "pending"), server: true }]), "nl");
-    expect(only).toContain("1 profiel wordt voor je geschreven en verschijnt vanzelf.");
+    expect(only).toContain(
+      "1 profiel wordt geschreven. Dat kan een paar minuten duren; verschijnt het niet, dan kun je het hier aanvragen.",
+    );
     for (const id of ["write", "not-now", "ask"])
       expect(has(only, `bulk-profiles-${id}`), id).toBe(false);
   });

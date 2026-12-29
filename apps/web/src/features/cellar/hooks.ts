@@ -95,8 +95,11 @@ export async function profileInBackground(
   queryClient: QueryClient,
   vintageId: string,
   onWritten: () => void,
-  /** The server writes the profile itself (CELLR_AUTO_PROFILE): this browser does not ask for one as well. */
-  serverWrites = false,
+  /**
+   * The server decides about the profile itself (CELLR_AUTO_PROFILE): this browser does not ask for one as well.
+   * `"writing"`: it really started one (`profileWriting`), and the cards say it is being written.
+   */
+  serverWrites: boolean | "writing" = false,
   calls: ProfileCalls = api,
 ) {
   if (profiling.has(vintageId)) return;
@@ -112,7 +115,7 @@ export async function profileInBackground(
       // looked up for a wine that has its profile; the wine page offers both). The cards say it is being written
       // and read it again for a while (useServerWriting), instead of offering the button at once.
       if (serverWrites) {
-        queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
+        if (serverWrites === "writing") queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
         return;
       }
       view = await calls.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
@@ -188,7 +191,7 @@ export function useAddBottles({
           queryClient,
           result.vintageId,
           () => router.refresh(),
-          result.autoProfile === true,
+          result.profileWriting === true ? "writing" : result.autoProfile === true,
         );
     },
   });

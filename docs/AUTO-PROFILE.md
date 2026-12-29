@@ -4,26 +4,58 @@ The AI wine profile can be written by itself after a wine is added, instead of o
 server switch, **`CELLR_AUTO_PROFILE`**. It is off unless the value is exactly `on` (no spaces around it: `on` is
 off), and `CELLR_FEATURES=all` never turns it on.
 
-**The switch stays off until the follow-up "before the switch may go on" (register 1.140.0) is merged and reviewed,**
+**The switch stays off until the follow-up "before the switch may go on" (register 1.147.0) is merged and reviewed,**
 then until the check list below is done, and then until the owner decides. That follow-up closes six findings of the
 money review of #443: each added wine of a Bulk Scan keeps the server's flag across a reload; no value is looked up
 without a profile; the ceiling of five counts over all the person's households; a hold that arrives after the 5 s
 timer is given back (kept alive past the answer by the platform's `after`); the household, and that the wine still
 has a bottle, are checked before every paid call; and the deadline counts from the route's entry, with nothing sent
-once it has passed. Its review added: `autoProfile: true` only when the server can really do it, and the web's
-"being written" state while it does.
+once it has passed. Its two review rounds added: `autoProfile` only when the server can really do it and the person
+allows the AI for wine information; `profileWriting` only when a run was really started; and the clients' bounded
+"being written" state for exactly those wines.
 
-## Before switching it on
+## Switching it on, in this order
 
-1. Both budgets are set: the person's share (`AI_BUDGET_PERSON_DAILY_USD` or `AI_BUDGET_PERSON_MONTHLY_USD`) and the
-   total (`AI_BUDGET_DAILY_USD` or `AI_BUDGET_MONTHLY_USD`). Without them the add never answers `autoProfile: true`,
-   and the log says once which is missing (`auto_profile_cannot_run`).
-2. Migration 0092 (`ai_budget_hold_for`) is in the database. Without it every automatic call is refused.
-3. One test add of a wine new to the household: the answer has `autoProfile: true`, the "added" card says the
-   analysis is being written, and the profile appears by itself within a few minutes.
-4. The log of that add has no `ai_budget_unguarded` and no `auto_profile_stopped`.
+1. **Both budgets are set**: the person's share (`AI_BUDGET_PERSON_DAILY_USD` or `AI_BUDGET_PERSON_MONTHLY_USD`) and
+   the total (`AI_BUDGET_DAILY_USD` or `AI_BUDGET_MONTHLY_USD`). A share of `0`, empty or not a number means **no
+   limit** of that kind for a tap; for the automatic profile it counts as not set. Without both, the add never
+   answers `autoProfile`, and the log says once which names are missing (`auto_profile_cannot_run`).
+2. **Migration 0092** (`ai_budget_hold_for`) is in the database. Without it every automatic call is refused.
+3. **The switch**: `CELLR_AUTO_PROFILE=on` (exactly), then a new deployment so the server reads it.
+4. **One test add** of a wine new to the household, by a person who allows the AI for wine information: the answer
+   has `autoProfile: true` and `profileWriting: true`, the "added" card says the analysis is being written, and the
+   profile appears by itself within a few minutes. A bottle more of the same wine answers `autoProfile: true`
+   without `profileWriting`, and the card offers its button.
+5. **Watch the first hour** (below). Anything unexpected: switch it off.
 
-Code: `apps/web/src/server/insights/auto-profile.ts` (`addThenProfile`, `profileAfterAdd`), `server/cellar/arrivals.ts`,
+## What to watch in the first hour
+
+Log lines (codes and task names only, never a wine, a person or an amount):
+
+- `auto_profile_cannot_run`: the switch is on but the server cannot profile; names what is missing.
+- `ai_budget_unguarded`: a call the budget did not guard. Expected: none.
+- `auto_profile_stopped` with its `reason` code: what stopped a run (`CONSENT_REQUIRED`, `RATE_LIMITED`,
+  `AI_UNAVAILABLE`, `CONFLICT`, `NOT_FOUND`, `error`). A few are normal; many of one code are not.
+- `ai_budget_hold_late`: the budget took longer than 5 s to answer; the late hold was given back.
+- `ai_budget_release_failed`: a hold could not be given back (it then settles as charged).
+- `ai_budget_exhausted`: the total budget or a share is used up; calls are refused, as intended.
+
+And in the database and the platform's dashboard:
+
+- **Open holds back to zero**: rows in `ai_budget_holds` without a settled usage go back to none a few minutes after
+  the last add. Holds that stay are calls that never settled.
+- **Route durations**: POST `/api/v1/bottles` answers about as fast as before (the decision waits at most
+  `AUTO_PROFILE.planMs`); its function may run on for minutes after the answer (the run, within `maxDuration`).
+  GET `/api/v1/cellar/:id/insight` is read every few seconds by a card that waits, for at most five minutes.
+
+## Switching it off
+
+Remove `CELLR_AUTO_PROFILE` (or set it to anything but `on`) and deploy. New adds answer without `autoProfile` at
+once and the web asks for profiles as before; runs already started end within their route's limit. Nothing in the
+database needs undoing.
+
+Code: `apps/web/src/server/insights/auto-profile.ts` (`addThenProfile`, `planAutoProfile`, `runAutoProfile`),
+`server/cellar/arrivals.ts`,
 the `automatic` mode of `insights.generate` and `insights.reuse`, `requireHold` in `server/ai/budget.ts`, and
 `app/api/v1/bottles/route.ts`. Tests: `server/insights/auto-profile.test.ts`, `server/privileged/ai-budget.test.ts`,
 `server/ai/openai.test.ts` (the deadline), `features/scan/enrichment.test.ts` and `features/scan/queue.test.ts` (the flag
@@ -31,10 +63,20 @@ per wine, also across a reload), `features/cellar/profile-in-background.test.ts`
 
 ## What it does
 
-POST `/api/v1/bottles` adds the bottles and answers first. With the switch on, the answer carries
-`autoProfile: true`, and `after()` runs `profileAfterAdd`. Only when the server can really do it
-(`autoProfileCanRun` in `server/env.ts`): the switch, the AI key, the person's share and the total budget. Otherwise
-the answer has no `autoProfile`, nothing runs after the add, and the web asks for the profile as before:
+POST `/api/v1/bottles` adds the bottles, decides (`planAutoProfile`: the steps below up to the ceiling and turn, the consent included, at most
+`AUTO_PROFILE.planMs`) and answers; `after()` then runs what was decided (`runAutoProfile`: free first, the wait,
+the paid call). Only when the server can really do it (`autoProfileCanRun` in `server/env.ts`: the switch, the AI
+key, the person's share and the total budget). The answer:
+
+- no `autoProfile`: the switch is off, the server cannot profile, or the person has not allowed the AI for wine
+  information. The web asks for the profile as before; without consent that is refused for free and the consent
+  question is asked there;
+- `autoProfile: true`: the client never pays unasked for this wine and offers the button at once (a bottle more of a
+  wine already there, a replay, past the ceiling, a decision that took too long);
+- `autoProfile: true, profileWriting: true`: a run was really started. It can still stop at the budget, the person's
+  share or the hourly limit, which cannot be known yet; so the clients say it "may take a few minutes".
+
+The steps:
 
 1. **Switch off**: nothing is read, nothing runs after the add, and the answer has no `autoProfile`.
 2. **Replay**: a retry of the same add (same idempotency key) starts nothing.
@@ -50,7 +92,9 @@ the answer has no `autoProfile`, nothing runs after the add, and the web asks fo
    - a wine drunk years ago and bought again;
    - every wine a Wijnkelder import brought in. The import has its own route (`import_wijnkelder_once`) and never
      calls POST `/bottles`.
-5. **Free first**: the household's own profile, or the shared profile of the same vintage (`insights.reuse`).
+5. **Consent, then free first**: the person must allow the AI for wine information, checked before the answer
+   (otherwise the answer has no `autoProfile`). After the answer, what exists is taken first: the household's own
+   profile, or the shared profile of the same vintage (`insights.reuse`).
 6. **Ceiling and turn**: see "Calm and bounded" below.
 7. **Paid, more strictly than a tap**: `insights.generate(id, { automatic, householdId, deadline })`. It uses the same
    consent check, household claim (0087) and hourly profile limit (`insights`) as a tap. No limit is new and none is
@@ -101,14 +145,17 @@ one that starts it:
   after a reload). The queue never pays unasked for a wine the server profiles, also when the server's own attempt
   failed. A wine for which that is not known (a recovered add, a batch stored before this) counts as one the server
   profiles;
-- while the server may still be writing it (`SERVER_PROFILE_WAIT_MS`, five minutes from the add's answer, in
-  `@cellr/domain`), the "added" card and the wine's page say the analysis is being written instead of offering the
-  button, and read the profile again while they are on screen: every few seconds in the first minute, every ten
-  seconds after it (`serverProfileWaitMs`). The iPhone wine page does the same for an add made in the app
-  (`api/server-profiles.ts`). After that the button is back;
-- in a Bulk Scan, such a wine is "being written" for that time: it is not in "Write N profiles", nothing is paid for
-  it even when the person asks, and it is checked again for free on the same schedule. After it, what the server did
-  not write (past the ceiling, or stopped) can be asked for;
+- only for a wine whose run was really started (`profileWriting`), and for at most `SERVER_PROFILE_WAIT_MS` (five
+  minutes from the add's answer, in `@cellr/domain`): the "added" card and the wine's page say it is being written
+  ("this may take a few minutes; if it does not appear, you can ask for it here") instead of offering the button,
+  and read the profile again while they are on screen, every few seconds in the first minute and every ten seconds
+  after it (`serverProfileWaitMs`), each read with its own time limit. After the five minutes the button is back,
+  whatever the reads did. The iPhone wine page re-reads the same way for an add made in the app
+  (`api/server-profiles.ts`);
+- in a Bulk Scan, only those wines (at most five per person and ten minutes) are "being written" for that time: not
+  in "Write N profiles", not paid for even when the person asks, and the only ones checked again for free. Every
+  other wine is offered in "Write N profiles" at once, and nothing is paid without the tap. A wine whose wait ends
+  after the tap was not in it, and needs a tap of its own;
 - the person can still tap, or ask for "Write N profiles". With the switch off, the web behaves as before.
 
 The claim (0087) only stops two requests paying for one wine at the same time. It is given back after a call whose

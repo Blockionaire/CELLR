@@ -527,10 +527,17 @@ export interface AddBottlesResult {
    */
   replayedDifferent?: boolean;
   /**
-   * The server asks for this wine's AI profile by itself after the add (CELLR_AUTO_PROFILE, docs/AUTO-PROFILE.md):
-   * the client then does not ask too. Absent: the client decides, as before.
+   * The server decides about this wine's AI profile itself (CELLR_AUTO_PROFILE, docs/AUTO-PROFILE.md): the client
+   * never pays for one unasked; it offers the button. Absent: the client decides, as before.
    */
   autoProfile?: boolean;
+  /**
+   * Only with `autoProfile`: the server really started writing this wine's profile after the add. The client says it
+   * is being written and reads it again for a while (`serverProfileWaitMs`); it may still not come (the budget,
+   * the person's share), and then the button is back. Absent: nothing was started (not the wine's first bottles, a
+   * replay, past the ceiling).
+   */
+  profileWriting?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------

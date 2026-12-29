@@ -1,4 +1,9 @@
-import { serverProfileAwaited, serverProfileWaitMs, type AiSharePeriod } from "@cellr/domain";
+import {
+  SERVER_PROFILE_WAIT_MS,
+  serverProfileAwaited,
+  serverProfileWaitMs,
+  type AiSharePeriod,
+} from "@cellr/domain";
 import type { AddedSummary, QueueItem } from "./queue";
 
 /**
@@ -21,10 +26,12 @@ import type { AddedSummary, QueueItem } from "./queue";
  *   answer said (`serverProfiles`), also across a reload; a wine for which that is not known (a recovered add, a
  *   batch kept before this was stored) counts as one the server profiles. Such a wine is only paid for when the
  *   person asks, also when the server's own attempt failed.
- * - WHILE THE SERVER WRITES IT, NOT EVEN THEN. For `SERVER_PROFILE_WAIT_MS` after it joined the queue (kept across a
- *   reload), a wine the server profiles is "being written": it is not in "Write N profiles", nothing is paid for it,
- *   and it is checked again for free on the shared schedule (`recheck`, `nextRecheckMs`) while the screen is open.
- *   After that it is like any other wine without a profile: the person can ask for it.
+ * - WHILE THE SERVER WRITES IT, NOT EVEN THEN. A wine for which the server really started a run (its add answered
+ *   `profileWriting`; at most five per person and ten minutes) is "being written" for `SERVER_PROFILE_WAIT_MS` after
+ *   it joined the queue (kept across a reload): it is not in "Write N profiles", nothing is paid for it, and only it
+ *   is checked again for free on the shared schedule (`recheck`, `nextRecheckMs`) while the screen is open. After
+ *   that it is like any other wine without a profile. Every other wine the server decides about is offered in
+ *   "Write N profiles" at once.
  * - IT STOPS BY ITSELF when the hourly allowance says no (`limit`), when the AI does not answer twice in a row
  *   (`unavailable`: also what a used-up platform budget looks like from here), when profiles are switched off
  *   (`ai-off`), when the person has not allowed the AI to write them (`consent`: nothing was sent, the wines wait,
@@ -102,7 +109,10 @@ export type Outcome =
   | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
 
 /** What the batch added, as far as this queue needs it. */
-export type AddedWine = Pick<AddedSummary, "vintageId" | "wine" | "year" | "serverProfiles">;
+export type AddedWine = Pick<
+  AddedSummary,
+  "vintageId" | "wine" | "year" | "serverProfiles" | "serverWriting"
+>;
 
 export interface EnrichmentEntry {
   vintageId: string;
@@ -202,11 +212,13 @@ export function distinctWines(added: readonly AddedWine[]): AddedWine[] {
     const first = seen.get(a.vintageId);
     // the server profiles the vintage if any of its adds says so (or does not say)
     const byServer = serverProfiles(a) || (first !== undefined && serverProfiles(first));
+    const writing = a.serverWriting === true || first?.serverWriting === true;
     seen.set(a.vintageId, {
       vintageId: a.vintageId,
       wine: first?.wine ?? a.wine,
       year: first ? first.year : a.year,
       serverProfiles: byServer,
+      ...(writing ? { serverWriting: true } : {}),
     });
   }
   return [...seen.values()];
@@ -226,6 +238,8 @@ export class BatchEnrichment {
   private autoPaid = 0;
   /** The person asked for the paid calls (in this visit): they go on without the start policy's bound. */
   private consent = false;
+  /** When the person last asked: a wine whose wait on the server ended after that was not in what they asked for. */
+  private askedAt = Number.NEGATIVE_INFINITY;
   private restored = false;
   private running = false;
   private again = false;
@@ -279,7 +293,7 @@ export class BatchEnrichment {
           wine: w.wine,
           year: w.year,
           byServer: have.byServer || serverProfiles(w),
-          serverSince: have.serverSince ?? (!have.byServer && serverProfiles(w) ? now : null),
+          serverSince: have.serverSince ?? (w.serverWriting === true ? now : null),
         });
       const was = stored.get(w.vintageId);
       // A wine that joins after the person said "not now" is left for later too.
@@ -292,8 +306,8 @@ export class BatchEnrichment {
         reason: state === "failed" ? (was?.reason ?? "error") : null,
         checked: false,
         byServer: serverProfiles(w),
-        // a wine new to the queue: its profile is being written from now; one kept from before keeps its own time
-        serverSince: serverProfiles(w) ? (was ? (was.serverSince ?? null) : now) : null,
+        // a run really started: its profile is being written from now; one kept from before keeps its own time
+        serverSince: was ? (was.serverSince ?? null) : w.serverWriting === true ? now : null,
       };
     });
     this.changed();
@@ -340,12 +354,17 @@ export class BatchEnrichment {
    * is over, to offer what it did not). Free; never a reason to pay for anything that was not already allowed.
    */
   recheck(): Promise<void> {
+    const now = this.now();
+    const shown = new Set(this.view.entries.filter((e) => e.server).map((e) => e.vintageId));
     let any = false;
+    // only the wines waited for (at most five), never the whole batch
     for (const e of this.entries)
-      if (e.byServer && e.state !== "available" && e.state !== "working") {
+      if (this.awaited(e, now) || (shown.has(e.vintageId) && e.state !== "available")) {
         e.checked = false;
         any = true;
       }
+    // what the clock changed is shown at once, also when a check that is still on its way never answers
+    this.publish();
     if (!any) return Promise.resolve();
     return this.run();
   }
@@ -403,6 +422,7 @@ export class BatchEnrichment {
     this.declined = false;
     this.halt = null;
     this.consent = true;
+    this.askedAt = this.now();
     this.changed();
     return this.run();
   }
@@ -419,6 +439,14 @@ export class BatchEnrichment {
       (e.state === "pending" || e.state === "skipped") &&
       serverProfileAwaited(now - e.serverSince)
     );
+  }
+
+  /**
+   * Whether the person's last ask covered this wine: always, unless the server was writing it then ("Write N"
+   * did not count it). Once its wait is over it needs an ask of its own.
+   */
+  private wasAskedFor(e: Entry): boolean {
+    return e.serverSince === null || this.askedAt >= e.serverSince + SERVER_PROFILE_WAIT_MS;
   }
 
   private read(): PersistedEnrichment | null {
@@ -571,7 +599,11 @@ export class BatchEnrichment {
     const now = this.now();
     const missing = this.entries.filter(
       (e) =>
-        e.state === "pending" && e.checked && !(byItself && e.byServer) && !this.awaited(e, now),
+        e.state === "pending" &&
+        e.checked &&
+        !(byItself && e.byServer) &&
+        !this.awaited(e, now) &&
+        this.wasAskedFor(e),
     );
     if (missing.length === 0 || this.halt !== null) return;
     const autoMax =
@@ -588,7 +620,13 @@ export class BatchEnrichment {
       if (!first) await sleep(this.deps.pauseMs ?? PAUSE_MS);
       first = false;
       if (this.stopping) return;
-      if (!this.entries.includes(e) || e.state !== "pending" || !e.checked || this.awaited(e))
+      if (
+        !this.entries.includes(e) ||
+        e.state !== "pending" ||
+        !e.checked ||
+        this.awaited(e) ||
+        !this.wasAskedFor(e)
+      )
         continue;
       e.state = "working";
       if (byItself) this.autoPaid += 1;

@@ -11,9 +11,12 @@ import type { AiResult, LlmProvider } from "@/server/ai";
 import {
   AUTO_PROFILE,
   addThenProfile,
+  planAutoProfile,
   profileAfterAdd,
+  runAutoProfile,
   startTimes,
   type AutoProfileDeps,
+  type AutoProfilePlan,
 } from "./auto-profile";
 import { createInsightsService, type InsightsDeps } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
@@ -64,6 +67,7 @@ function fakes(over: Partial<AutoProfileDeps> = {}) {
     householdOf: async () => "h1",
     isActive: async (id) => id === "h1",
     bottlesOf: async () => 1,
+    consented: async () => true,
     firstsSince: async () => [{ householdId: "h1", vintageId: "v1", at: at(0) }],
     reuse: async (vintageId, householdId) => (state.reused.push({ vintageId, householdId }), false),
     generate: async (vintageId, householdId, deadline) =>
@@ -112,6 +116,15 @@ describe("after a wine is added", () => {
     expect(await profileAfterAdd(three.deps, added({ bottleIds: ["b1", "b2", "b3"] }), T0)).toBe(
       "asked",
     );
+  });
+
+  it("without the person's consent for wine information nothing is started, and nothing is read past it", async () => {
+    const firstsSince = vi.fn(async () => null);
+    const { deps, state } = fakes({ consented: async () => false, firstsSince });
+    expect(await profileAfterAdd(deps, added(), T0)).toBe("no-consent");
+    expect(firstsSince).not.toHaveBeenCalled();
+    expect(state.reused).toEqual([]);
+    expect(state.generated).toEqual([]);
   });
 
   it("an existing profile, own or shared, is all it takes: nothing is paid", async () => {
@@ -291,6 +304,23 @@ describe("POST /bottles (addThenProfile)", () => {
     bottleIds: ["b1"],
     year: 2015,
   } as unknown as AddBottlesResult;
+  const started: AutoProfilePlan = { start: true, householdId: "h1", startAt: T0, deadline: DEADLINE };
+  /** The add's answer for a programmed world, and whether a run was handed to `after`. */
+  const answerFor = async (over: Partial<AutoProfileDeps>, add = result) => {
+    const { deps, state } = fakes(over);
+    const later: Array<() => Promise<unknown>> = [];
+    const answer = await addThenProfile(
+      {
+        addBottles: async () => add,
+        planAutoProfile: (a, startedAt) => planAutoProfile(deps, a, startedAt),
+        runAutoProfile: (a, plan) => runAutoProfile(deps, a, plan),
+      },
+      input,
+      { enabled: true, later: (task) => void later.push(task), startedAt: T0 },
+    );
+    for (const task of later) await task();
+    return { answer, handed: later.length, state };
+  };
 
   it("answers first; the profile is only handed to `after`, never awaited by the add", async () => {
     const later: Array<() => Promise<unknown>> = [];
@@ -298,26 +328,82 @@ describe("POST /bottles (addThenProfile)", () => {
     const answer = await addThenProfile(
       {
         addBottles: async () => result,
-        profileAfterAdd: async () => (profiled++, new Promise(() => {})), // never ends
+        planAutoProfile: async () => started,
+        runAutoProfile: async () => (profiled++, new Promise(() => {})), // never ends
       },
       input,
       { enabled: true, later: (task) => void later.push(task), startedAt: T0 },
     );
-    expect(answer).toMatchObject({ vintageId: "v1", autoProfile: true });
+    expect(answer).toMatchObject({ vintageId: "v1", autoProfile: true, profileWriting: true });
     expect(profiled).toBe(0);
     expect(later).toHaveLength(1);
     void later[0]!();
     expect(profiled).toBe(1);
   });
 
+  it("a wine new to the household: 'being written' is said, and the run really happens", async () => {
+    const { answer, handed, state } = await answerFor({});
+    expect(answer).toMatchObject({ autoProfile: true, profileWriting: true });
+    expect(handed).toBe(1);
+    expect(state.generated).toHaveLength(1);
+  });
+
+  it("no consent for wine information: the answer says nothing, so the client asks as before (refused for free)", async () => {
+    const { answer, handed } = await answerFor({ consented: async () => false });
+    expect(answer).not.toHaveProperty("autoProfile");
+    expect(answer).not.toHaveProperty("profileWriting");
+    expect(handed).toBe(0);
+  });
+
+  it("not the wine's first bottles, a replay, or past the ceiling: the client does not pay unasked, and nothing is said to be written", async () => {
+    const burst = Array.from({ length: 6 }, (_, i) => ({ householdId: "h1", vintageId: `v${i}`, at: at(i) }));
+    for (const [over, add] of [
+      [{ bottlesOf: async () => 2 }, result],
+      [{}, { ...result, replayed: true }],
+      [{ firstsSince: async () => burst }, { ...result, vintageId: "v5" }],
+    ] as Array<[Partial<AutoProfileDeps>, AddBottlesResult]>) {
+      const { answer, handed, state } = await answerFor(over, add);
+      expect(answer).toMatchObject({ autoProfile: true });
+      expect(answer).not.toHaveProperty("profileWriting");
+      expect(handed).toBe(0);
+      expect(state.generated).toEqual([]);
+    }
+  });
+
+  it("a decision that takes too long: the add answers anyway, nothing is started or said to be written", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const pending = addThenProfile(
+        {
+          addBottles: async () => result,
+          planAutoProfile: () => new Promise((resolve) => setTimeout(() => resolve(started), 10_000)),
+          runAutoProfile: run,
+        },
+        input,
+        { enabled: true, later: (task) => void task(), startedAt: T0 },
+      );
+      await vi.advanceTimersByTimeAsync(AUTO_PROFILE.planMs + 1);
+      const answer = await pending;
+      expect(answer).toMatchObject({ autoProfile: true });
+      expect(answer).not.toHaveProperty("profileWriting");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("switch off: nothing is handed on, and the answer does not tell the client the server writes it", async () => {
     const later = vi.fn();
+    const plan = vi.fn();
     const answer = await addThenProfile(
-      { addBottles: async () => result, profileAfterAdd: vi.fn() },
+      { addBottles: async () => result, planAutoProfile: plan, runAutoProfile: vi.fn() },
       input,
       { enabled: false, later, startedAt: T0 },
     );
     expect(later).not.toHaveBeenCalled();
+    expect(plan).not.toHaveBeenCalled();
     expect(answer).not.toHaveProperty("autoProfile");
   });
 
@@ -329,7 +415,8 @@ describe("POST /bottles (addThenProfile)", () => {
           addBottles: async () => {
             throw new DomainError("CONFLICT");
           },
-          profileAfterAdd: vi.fn(),
+          planAutoProfile: vi.fn(),
+          runAutoProfile: vi.fn(),
         },
         input,
         { enabled: true, later, startedAt: T0 },

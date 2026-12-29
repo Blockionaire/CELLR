@@ -80,7 +80,12 @@ import { createStatsService } from "@/server/stats/service";
 import { createInsightPages } from "@/server/insights/pages";
 import { createInsightsRepository, windowOf } from "@/server/insights/repository";
 import { createInsightsService, toInsightView } from "@/server/insights/service";
-import { profileAfterAdd } from "@/server/insights/auto-profile";
+import {
+  planAutoProfile,
+  runAutoProfile,
+  type AutoProfileDeps,
+  type AutoProfilePlan,
+} from "@/server/insights/auto-profile";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
   autoProfileCanRun,
@@ -322,6 +327,20 @@ export function servicesFor(ctx: RequestContext) {
       recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
   });
   const arrivals = createArrivalsRepository(ctx.db, ctx.userId);
+  const autoProfileDeps = (): AutoProfileDeps => ({
+    enabled: autoProfileCanRun(),
+    householdOf: arrivals.householdOf,
+    isActive: async (householdId) => (await household()).id === householdId,
+    bottlesOf: arrivals.bottlesOf,
+    // the same check a tap makes before anything is claimed or spent (insights/service.ts)
+    consented: async () => (llm?.mayUse ? await llm.mayUse("wine_insight") : false),
+    firstsSince: arrivals.firstsSince,
+    reuse: async (vintageId, householdId) =>
+      (await insights.reuse(vintageId, { householdId })).insight !== null,
+    generate: async (vintageId, householdId, deadline) => {
+      await insights.generate(vintageId, { automatic: true, householdId, deadline });
+    },
+  });
   return {
     avatars,
     library,
@@ -331,23 +350,12 @@ export function servicesFor(ctx: RequestContext) {
      * consent, claim and limit as a tap and a budget hold that must succeed. Called after the add answered; never
      * throws.
      */
-    profileAfterAdd: (added: Parameters<typeof profileAfterAdd>[1], startedAt: number) =>
-      profileAfterAdd(
-        {
-          enabled: autoProfileCanRun(),
-          householdOf: arrivals.householdOf,
-          isActive: async (householdId) => (await household()).id === householdId,
-          bottlesOf: arrivals.bottlesOf,
-          firstsSince: arrivals.firstsSince,
-          reuse: async (vintageId, householdId) =>
-            (await insights.reuse(vintageId, { householdId })).insight !== null,
-          generate: async (vintageId, householdId, deadline) => {
-            await insights.generate(vintageId, { automatic: true, householdId, deadline });
-          },
-        },
-        added,
-        startedAt,
-      ),
+    planAutoProfile: (added: Parameters<typeof planAutoProfile>[1], startedAt: number) =>
+      planAutoProfile(autoProfileDeps(), added, startedAt),
+    runAutoProfile: (
+      added: Parameters<typeof runAutoProfile>[1],
+      plan: Extract<AutoProfilePlan, { start: true }>,
+    ) => runAutoProfile(autoProfileDeps(), added, plan),
     /** Home's one bottle-photo invitation, in the household Home shows; none when anything is missing. */
     bottlePhotoInvite: async () => {
       try {

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  SERVER_PROFILE_WAIT_MS,
   serverProfileWaitMs,
   type BottleExtras,
   type BottleExtrasView,
@@ -49,6 +50,9 @@ export const insightPendingKey = (vintageId: string) => ["insight-pending", vint
 export const serverWritingKey = (vintageId: string) =>
   ["insight-server-writing", vintageId] as const;
 
+/** The longest one re-read of a profile the server writes may take. */
+const READ_LIMIT_MS = 8_000;
+
 /**
  * Whether the server is writing this wine's profile itself right now. While it is, and only while the card that
  * asks is on screen, the profile is read again on the shared schedule (@cellr/domain `serverProfileWaitMs`: every
@@ -73,13 +77,20 @@ export function useServerWriting(vintageId: string, hasProfile: boolean): boolea
     if (hasProfile) return void done();
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The wait ends after five minutes whatever the reads do: a read that hangs never keeps "being written" on.
+    const end = setTimeout(done, Math.max(0, since + SERVER_PROFILE_WAIT_MS - Date.now()));
+    let reading: AbortController | undefined;
     const next = () => {
       const wait = serverProfileWaitMs(Date.now() - since);
       // the wait is over: the card offers its button again
       if (wait === null) return void done();
       timer = setTimeout(() => {
+        // each read has its own time limit, so a hung one is given up and the next one planned
+        const read = (reading = new AbortController());
+        const limit = setTimeout(() => read.abort(), READ_LIMIT_MS);
         void api
-          .get<VintageInsightView>(`/cellar/${vintageId}/insight`)
+          .get<VintageInsightView>(`/cellar/${vintageId}/insight`, { signal: read.signal })
+          .finally(() => clearTimeout(limit))
           .then((view) => {
             if (!live) return;
             if (view.insight || !view.ready) {
@@ -102,6 +113,8 @@ export function useServerWriting(vintageId: string, hasProfile: boolean): boolea
     return () => {
       live = false;
       clearTimeout(timer);
+      clearTimeout(end);
+      reading?.abort();
     };
   }, [since, hasProfile, vintageId, queryClient, router]);
   return waiting;

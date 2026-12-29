@@ -1034,7 +1034,7 @@ const components = [
         title:
           "CELLR_AUTO_PROFILE stays off until the follow-up 'before the switch may go on' is merged and reviewed",
         detail:
-          "The money review of #443 found six gaps that only matter with the switch on: a restored web batch that lost the server's flag, a value looked up without a profile, a ceiling counted per household, a late budget hold left charged, the household not checked before the fallback, and a deadline counted after the session lookup. The follow-up (register 1.124.0) closes them; until it is merged and reviewed, and the owner decides, the switch stays off. The switch is on only for the exact value 'on'.",
+          "The money review of #443 found six gaps that only matter with the switch on: a restored web batch that lost the server's flag, a value looked up without a profile, a ceiling counted per household, a late budget hold left charged, the household not checked before the fallback, and a deadline counted after the session lookup. The follow-up (register 1.147.0) closes them and two review rounds of its own; until it is merged, the check list in docs/AUTO-PROFILE.md is done and the owner decides, the switch stays off. The add answers `autoProfile` only when the server can really profile (the AI key and both budgets set) and the person allows the AI for wine information, and `profileWriting` only when a run was really started; only then does a client say the profile is being written. The switch is on only for the exact value 'on'.",
       },
       {
         id: "R-INS-2",

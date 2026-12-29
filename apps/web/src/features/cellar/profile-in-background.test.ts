@@ -59,19 +59,25 @@ describe("the profile a single add asks for by itself", () => {
     expect(s.sent).toEqual(["GET /cellar/v-1/insight"]);
   });
 
-  it("when the server writes the profile: the cards are told it is being written, not that it did not run", async () => {
+  it("when the server really started the profile: the cards are told it is being written, not that it did not run", async () => {
     const s = server({});
     const queryClient = new QueryClient();
     const before = Date.now();
-    await profileInBackground(queryClient, "v-1", () => {}, true, s.calls);
+    await profileInBackground(queryClient, "v-1", () => {}, "writing", s.calls);
+    expect(s.sent).toEqual(["GET /cellar/v-1/insight"]);
     expect(queryClient.getQueryData(insightPendingKey("v-1"))).toBe(false);
     const since = queryClient.getQueryData<number>(serverWritingKey("v-1"));
     expect(since).toBeGreaterThanOrEqual(before);
     expect(since).toBeLessThanOrEqual(Date.now());
-    // without the switch nothing says the server writes it
-    const own = new QueryClient();
-    await profileInBackground(own, "v-1", () => {}, false, server({}).calls);
-    expect(own.getQueryData(serverWritingKey("v-1"))).toBeUndefined();
+    // the server decides but started nothing (not first, a replay, past the ceiling), or no switch: nothing says so,
+    // and nothing is paid unasked when the server decides
+    for (const serverWrites of [true, false]) {
+      const other = new QueryClient();
+      const calls = server({});
+      await profileInBackground(other, "v-1", () => {}, serverWrites, calls.calls);
+      expect(other.getQueryData(serverWritingKey("v-1"))).toBeUndefined();
+      if (serverWrites) expect(calls.sent).toEqual(["GET /cellar/v-1/insight"]);
+    }
   });
 
   it("a refused profile is no reason to pay for a value", async () => {
