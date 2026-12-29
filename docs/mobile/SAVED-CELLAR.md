@@ -214,13 +214,21 @@ What it costs, with pages in which every text is about as long as a real one:
 | 2,000 | 40 / 100                                       | 13.6 MB           | 40 to 60 MB                |
 
 After that the same number of questions every four days on Wi-Fi. A picture is asked for once, one at a time. Its id never gets another content, so one that is on the phone is never asked
-for again, also not with an ETag: from four days old it is put in iOS's picture cache again from the phone itself, 20 in one
-go and without Wi-Fi too, before iOS drops it. They stop at 60 MB together, within the 150 MB for all pictures.
+for again, also not with an ETag: from four days old it is put in iOS's picture cache again from the phone itself, before iOS
+drops it. What is fetched stops at 60 MB together, within the 150 MB for all pictures.
 
-**Above 150 MB** the app brings all pictures back to 120 MB itself (`makeRoom`): at a start, after every 10 MB that is new
-and when the app comes back to the screen. First goes what is not one of this cellar's own, the oldest first (large photos
+**Putting back needs no internet and waits for nothing** but the app being in front: not for pages, not for a rest after a
+failure, and it goes on while the copy is on screen. 20 go in one go, 4 next to a scan or a request. The app looks at a
+picture again when it is due and at the latest after a day, when it comes back to the screen or has something else to do. So
+the pictures last as long as the copy, 30 days, for someone who opens the app at least once in the three days between four and
+seven. iOS drops them only when the app goes to the background: after a longer time away they are still there at the next
+start, and those that were not put back before the app is left again can go. How iOS does this was not measured on a phone.
+
+**Above 150 MB** the app brings all pictures back to 120 MB itself (`makeRoom`): at a start, after about 10 MB that is new
+and when the app comes back to the screen. A picture a screen fetched counts for 1 MB, since it does not say how large it
+is; the largest is 4 MB, so at most about 40 MB comes in between two looks. First goes what is not one of this cellar's own, the oldest first (large photos
 and pictures of other wines), then the bottle pictures of this cellar. The small label pictures never go. iOS's own bound
-drops the oldest whatever they are, so it is set higher, at 250 MB, as the last resort.
+drops the oldest whatever they are, down to about half, so it is set higher, at 250 MB, where the app should never come.
 
 **Bottle pictures** of the shared library come after all the label pictures, each once, also when several wines have the
 same one. A bottle picture that is only the household's own is not fetched for the copy: the server asks for that not to

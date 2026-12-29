@@ -2,6 +2,7 @@ import { BOTTLE_ART_SMALL, formatVintage } from "@cellr/domain";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { PixelRatio, View, type Animated, type StyleProp, type ViewStyle } from "react-native";
+import { pictureLoaded } from "../../offline/picture-came";
 import { BOTTLE_ASPECT, BottleGlyph, labelMark, useStage } from "../../ui/bottle";
 import { Glow } from "../../ui/glow";
 import { useReducedMotion } from "../../ui/motion";
@@ -118,7 +119,10 @@ export function BottlePortrait({
           cachePolicy="memory-disk"
           contentFit="contain"
           onError={() => setFailed(source.tried)}
-          onLoad={() => setLoaded(source.cacheKey)}
+          onLoad={(event) => {
+            setLoaded(source.cacheKey);
+            pictureLoaded(event);
+          }}
           recyclingKey={source.cacheKey}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
           style={{ position: "absolute", bottom: 0, width: box, height }}
@@ -139,6 +143,7 @@ export function BottlePortrait({
             accessibilityIgnoresInvertColors
             cachePolicy="memory-disk"
             contentFit="cover"
+            onLoad={pictureLoaded}
             recyclingKey={print.cacheKey}
             source={{ uri: print.uri, headers: print.headers, cacheKey: print.cacheKey }}
             style={[

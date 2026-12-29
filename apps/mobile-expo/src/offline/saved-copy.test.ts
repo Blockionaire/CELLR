@@ -33,6 +33,7 @@ import {
   PAUSE_MS,
   PICTURE_RENEW_MS,
   RENEW_AT_ONCE,
+  RENEW_NEXT_TO,
   RENEW_AFTER_MS,
   WINES_AT_ONCE,
   type LabelPictures,
@@ -182,6 +183,7 @@ function launch(
     },
   } as unknown as ApiClient;
   const progress = createProgress();
+  let came = () => undefined as void;
   const copies = createSavedCopies({
     client,
     session,
@@ -193,6 +195,7 @@ function launch(
     ...(options.busy && { busy: options.busy }),
     ...(options.dropPress && { dropPress: options.dropPress }),
     ...(options.pictures && { labelPictures: options.pictures }),
+    onPicture: (listener) => (came = listener),
   });
   const watch = (queryKey: readonly unknown[], queryFn: () => Promise<unknown>) => {
     const observer = new QueryObserver(client, { queryKey, queryFn });
@@ -203,6 +206,8 @@ function launch(
     connection,
     copies,
     progress,
+    /** A screen fetched a picture. */
+    pictureCame: () => came(),
     /** The root layout and the cellar's screens. */
     signIn(userId = A) {
       become({ status: "signedIn", userId });
@@ -2286,6 +2291,91 @@ describe("the pages of every wine", () => {
       app.connection.setWifi(true);
       await pass(60_000);
       expect(calls).toEqual(["get photo-3"]);
+    });
+
+    it("are put back for a whole month without internet, however old the pages, also when the app stays in memory", async () => {
+      const { on, cache, calls, pictures } = labelled(3);
+      launch(on, { wifi: true, pictures }).signIn();
+      await pass(FIRST + 60_000);
+      expect(cache.size).toBe(3);
+      const { at } = (await on.saved())!.me;
+      noServer(on);
+      const app = launch(on, { offline: true, pictures });
+      app.signIn();
+      await pass();
+      expect(app.connection.get().copy).toBe("shown");
+      calls.length = 0;
+      // someone looks once in two days; iOS drops what is a week old each time the app goes to the background
+      while (Date.now() < at + 28 * DAY) {
+        await app.copies.leaving();
+        for (const [id, put] of cache) if (Date.now() - put > 7 * DAY) cache.delete(id);
+        expect(cache.size).toBe(3);
+        await pass(2 * DAY - 5000);
+        app.copies.askAgain();
+        await pass(5000);
+      }
+      expect(calls.every((call) => call.startsWith("renew"))).toBe(true);
+      expect(calls.length).toBeGreaterThanOrEqual(3 * 6);
+    });
+
+    it("are put back when the connection went while the app was open, and next to a scan that stays open, fewer at once", async () => {
+      const { on, cache, calls, pictures } = labelled(10);
+      const app = launch(on, {
+        wifi: true,
+        busy: { now: () => true, subscribe: () => () => undefined },
+        pictures,
+      });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(calls).toEqual([]); // nothing is fetched next to a scan
+      for (let i = 0; i < 10; i += 1) cache.set(`photo-${i}`, Date.now() - PICTURE_RENEW_MS);
+      await app.copies.leaving();
+      await pass(DAY);
+      const moments = new Map<number, number>();
+      app.connection.setPhoneOffline(true);
+      const { renew } = pictures;
+      pictures.renew = (one) => {
+        moments.set(Date.now(), (moments.get(Date.now()) ?? 0) + 1);
+        return renew(one);
+      };
+      app.copies.askAgain();
+      await pass(60_000);
+      expect(calls).toHaveLength(10);
+      expect([...moments.values()]).toEqual([RENEW_NEXT_TO, RENEW_NEXT_TO, 2]);
+    });
+
+    it("do not wait for a page that keeps failing, and one the phone cannot put back does not stop the others", async () => {
+      const { on, cache, calls, pictures } = labelled(3);
+      on.server.answerPages = async () => {
+        throw NOT_REACHED;
+      };
+      for (let i = 0; i < 3; i += 1) cache.set(`photo-${i}`, Date.now() - PICTURE_RENEW_MS);
+      let failed = 0;
+      const { renew } = pictures;
+      pictures.renew = (one) => {
+        if (one.id !== "photo-0") return renew(one);
+        failed += 1;
+        return Promise.reject(new Error("the disk"));
+      };
+      launch(on, { pictures }).signIn();
+      await pass(FIRST + 60_000);
+      expect([calls, failed]).toEqual([["renew photo-1", "renew photo-2"], 1]);
+      await pass(DAY / 24);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("make room after ten that a screen fetched too", async () => {
+      const { on, rooms, pictures } = labelled(1);
+      const app = launch(on, { pictures });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(rooms).toHaveLength(1);
+      for (let i = 0; i < 10; i += 1) app.pictureCame();
+      await pass(60_000);
+      expect(rooms).toHaveLength(1);
+      app.pictureCame();
+      await pass(60_000);
+      expect(rooms).toHaveLength(2);
     });
 
     it("make room at a start, after much that is new and after a while away, labels named first", async () => {
