@@ -32,11 +32,27 @@ const nl = translator("nl");
 
 describe("onboarding's steps", () => {
   it("asks the age first and the household last, because a household moves the person on to Home", () => {
-    expect(onboardingSteps({ displayName: null })).toEqual(["age", "name", "household"]);
-    expect(onboardingSteps({ displayName: "Sam" })).toEqual(["age", "household"]);
-    expect(nextStep(["age", "name", "household"], "age")).toBe("name");
-    expect(nextStep(["age", "household"], "age")).toBe("household");
-    expect(nextStep(["age", "household"], "household")).toBe("household");
+    expect(onboardingSteps({ displayName: null })).toEqual(["age", "name", "list", "household"]);
+    expect(onboardingSteps({ displayName: "Sam" })).toEqual(["age", "list", "household"]);
+    expect(nextStep(["age", "name", "list", "household"], "age")).toBe("name");
+    expect(nextStep(["age", "list", "household"], "age")).toBe("list");
+    expect(nextStep(["age", "list", "household"], "list")).toBe("household");
+    expect(nextStep(["age", "list", "household"], "household")).toBe("household");
+  });
+
+  it("the list question can be skipped, says where the import is later, and names no app it cannot read", () => {
+    for (const [t, later] of [
+      [en, en("nav.profile")],
+      [nl, nl("nav.profile")],
+    ] as const) {
+      expect(t("mobile.onboarding.list.no")).not.toBe("");
+      expect(t("mobile.onboarding.list.later")).toContain(later);
+      const all = ["title", "body", "yes", "no", "later", "next"]
+        .map((key) => t(`mobile.onboarding.list.${key}`, { app: APP_NAME }))
+        .join(" ");
+      expect(all).toContain("Wijnkelder");
+      expect(all).not.toMatch(/vivino|cellartracker|excel|csv|spreadsheet/i);
+    }
   });
 
   it("the 18+ step says, in both languages, that the answer is not kept", () => {

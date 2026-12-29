@@ -646,6 +646,7 @@
     "expo-secure-store",
     "expo-splash-screen",
     "expo-status-bar",
+    "expo-store-review",
     "expo-symbols",
     "expo-web-browser",
     "lucide-react",
