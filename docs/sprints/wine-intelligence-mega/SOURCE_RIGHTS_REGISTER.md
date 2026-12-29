@@ -74,13 +74,13 @@ Comput. 7(1):20, doi:10.3390/bdcc7010020 (CC0 1.0). Names normalised and types m
 GO of 2026-11-25). The written permission itself is **not in this repository**, because it may contain names and
 addresses. The owner keeps it, and the database's rights evidence refers to it without quoting it.
 
-| Term                                    | As recorded                                                                                                                                                                                                                             |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Uses permitted                          | **Commercial use** of the X-Wines dataset **and its ratings** in CELLR: storing them, showing them to consumers, and showing derived aggregates (ratings per wine and vintage)                                                          |
-| Files covered                           | The X-Wines Full set: `XWines_Full_100K_wines.csv` and `XWines_Full_21M_ratings.csv` (both checksums below). Labels are not covered and not used                                                                                        |
-| Attribution                             | **Central**: one information page with the source credit and the rating method (`/about/ratings`). **Not** required on every wine card. The authors' requested citation of the paper is given on that page                              |
-| Original                                | Kept by the owner outside the repository. The database evidence reads: _"Written permission for commercial use of the X-Wines dataset and ratings, received by the owner (owner's records, 2026-11-25); SOURCE_RIGHTS_REGISTER.md §1b"_ |
-| Grantor, withdrawal, third-party rights | Confirmed by the owner on 2026-11-29 from the owner's own documents (A3.1–A3.5 below); not reproduced here. CELLR handles a withdrawal with `admin_catalog_provider_disable`, which hides everything at once                            |
+| Term                                    | As recorded                                                                                                                                                                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Uses permitted                          | **Commercial use** of the X-Wines dataset **and its ratings** in CELLR: storing them, showing them to consumers, and showing derived aggregates (ratings per wine and vintage)                                                                                |
+| Files covered                           | The X-Wines Full set: `XWines_Full_100K_wines.csv` and `XWines_Full_21M_ratings.csv` (both checksums below). Labels are not covered and not used                                                                                                              |
+| Attribution                             | **Central**: one information page with the source credit and the rating method (`/about/ratings`). **Not** required on every wine card. The authors' requested citation of the paper is given there, and on the public `/sources` page, which needs no switch |
+| Original                                | Kept by the owner outside the repository. The database evidence reads: _"Written permission for commercial use of the X-Wines dataset and ratings, received by the owner (owner's records, 2026-11-25); SOURCE_RIGHTS_REGISTER.md §1b"_                       |
+| Grantor, withdrawal, third-party rights | Confirmed by the owner on 2026-11-29 from the owner's own documents (A3.1–A3.5 below); not reproduced here. CELLR handles a withdrawal with `admin_catalog_provider_disable`, which hides everything at once                                                  |
 
 **A3: the terms checked against the original** (owner's decision of 2026-11-28: nothing is filled in from assumptions;
 the original stays outside the repository). On 2026-11-29 the owner confirmed every line personally, on the basis of the
@@ -226,7 +226,7 @@ Empirical Picture_, University of Adelaide Press, 2013, tables 5 and 13 to 17. T
 - **What CELLR takes:** names of about 350 grapes, their other names, their colour, and which names are one grape. No
   areas, shares or ranks.
 - **Attribution:** in the migration, the seed, `packages/domain/src/grapes.ts` and here, with the licence and what was
-  changed. A credit that people can see in the app and on the website is still to be placed.
+  changed. People see it on the public page "Data sources" (`/sources`, #451), which the app links to.
 - **What was changed:** a selection; accents; the name on labels first; and the colour. The book has three classes by the
   colour of the berry (red, white, and grey or pink between them), and CELLR's table two. Its red is `red`, its white is
   `white`, and its middle class is `white`, as Pinot Gris, Moschofilero and Roditis were in the table already. That is one
@@ -250,7 +250,16 @@ and CELLR puts another first:
 | Picpoul            | Piquepoul Blanc                 | Another spelling; the grape was in the table                                                   |
 | Trebbiano          | Trebbiano Toscano               | CELLR's row already was Ugni Blanc, which the book gives as Trebbiano Toscano                  |
 | Friulano           | Sauvignonasse                   | In the book Tocai Friulano is its synonym, and CELLR already had that name on this row         |
-| Trollinger         | Schiava Grossa                  | General wine knowledge; not checked against a document                                         |
+| Trollinger         | Schiava Grossa                  | Two documents, below the table                                                                 |
+
+**Trollinger and Schiava Grossa.** Two documents give them as one grape. The Weinrechts-DVO of Baden-Württemberg, annex 1 as
+amended on 7 November 2025 (Gesetzblatt für Baden-Württemberg 2025 no. 110), lists for "Blauer Trollinger" the synonyms
+Trollinger and, in the region Württemberg, Vernatsch and Schiava Grossa. The Royal Horticultural Society's plant page of
+_Vitis vinifera_ 'Schiava Grossa' (rhs.org.uk, plant 113428) has 'Trollinger' among its synonyms. Only the fact that the two
+names are one grape is used. "Schiava" and "Vernatsch" alone are not taken for it: they are also used for other grapes.
+
+**Muscat.** Muscat Blanc à Petits Grains, Moscato Bianco, Moscato Canelli and Moscatel de Grano Menudo are one grape in the
+book, and all four are kept as Muscat. "Moscato" and "Moscatel" alone stay the rows they were: they do not say which Muscat.
 
 **One name, one grape.** A name that means two grapes is not recognised at all: Lairen, Humagne, Pinela, Morrastel, Cabernet
 Gernischt, Maturana Tinta, Auxerrois, Petite Syrah and Pelaverga. The book gives some of them as a synonym of one grape; we

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { labelMark, SHAPES, shapeFor } from "./bottle-shapes";
+import { MARK_LEADING, SHAPES, shapeFor } from "./bottle-shapes";
 
 /**
  * The app's bottle against the web's: the same silhouettes, the same silhouette per kind of wine and the same mark on
@@ -32,17 +32,22 @@ describe("the bottle is the web's", () => {
     expect(shapeFor("rose")).toBe("burgundy");
   });
 
-  it("prints the web's mark: the first word of the house, without its prefix", () => {
-    const prefix = /const HOUSE_PREFIX =\s*(\/.*\/i);/.exec(visuals)?.[1];
-    const own = /const HOUSE_PREFIX =\s*(\/.*\/i);/.exec(
-      readFileSync(join(__dirname, "bottle-shapes.ts"), "utf8"),
-    )?.[1];
-    expect(prefix).toBeDefined();
-    expect(own).toBe(prefix);
-    expect(labelMark("Château Léoville-Barton", "Saint-Julien")).toBe("LÉOVILLE");
-    expect(labelMark("Domaine Leflaive", "Puligny-Montrachet")).toBe("LEFLAIVE");
-    expect(labelMark("", "Brunello di Montalcino")).toBe("BRUNELLO");
-    expect(labelMark("Bodegas Vega Sicilia", "Único")).toBe("VEGA");
-    expect(labelMark("Weingut Dr. Loosen", "Riesling")).toBe("DR.");
+  it("prints the domain's mark, as the web does, on lines at the web's heights", () => {
+    expect(visuals).toContain('export { labelMark } from "@cellr/domain";');
+    const own = readFileSync(join(__dirname, "bottle.tsx"), "utf8");
+    expect(own).toContain('import { labelMark, markWidth, type WineType } from "@cellr/domain";');
+    for (const source of [glyph, own]) {
+      expect(source).toContain('const lines = (mark ?? "").trim().split("\\n");');
+      expect(source).toContain('Math.min(6.2, (lw - 4) / (markWidth(lines.join("\\n")) * 0.8))');
+    }
+    expect(glyph).toContain(
+      `y={k.label.y + k.label.h * 0.52 - (lines.length - 1 - i) * ${MARK_LEADING}}`,
+    );
+    expect(own).toContain(
+      "y={k.label.y + k.label.h * 0.52 - (lines.length - 1 - i) * MARK_LEADING}",
+    );
+    // the upper of two lines stays under the label's own line, at the largest letters
+    for (const { label } of Object.values(SHAPES))
+      expect(label.h * 0.52 - MARK_LEADING - 6.2).toBeGreaterThan(label.h * 0.2 + 0.9);
   });
 });

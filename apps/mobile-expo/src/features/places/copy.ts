@@ -1,7 +1,8 @@
-import { ERROR_MESSAGES, knownMessage, type ErrorCode } from "@cellr/domain";
+import { ERROR_MESSAGES, knownMessage, type ErrorCode, type FridgeModel } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import { sizesInOrder, sizesToName, STANDARD_ML, type BottleSize } from "./fill-spot";
 import { wineLine, type Cell, type FormProblem } from "./model";
+import { differsFromFridge, narrowerRows, type PlaceDesign } from "./place-design";
 import { sessionGone } from "./writes";
 
 /**
@@ -29,6 +30,37 @@ export function whereLabel(
   where: { unit: string; row: number; col: number } | null,
 ): string {
   return where ? t("placement.where.spot", where) : t("placement.where.none");
+}
+
+/**
+ * What the form says about a wine fridge of the list it was filled in from, a line each: what the maker states, how its
+ * rows became shelves and which of them are narrower, what to check, and where it comes from. Once the layout was
+ * changed, the lines about the shelves no longer hold, and it says that it was changed instead.
+ */
+export function fridgeNotes(
+  t: Translate,
+  model: FridgeModel,
+  design: PlaceDesign,
+  locale: string,
+): string[] {
+  const narrower = narrowerRows(model)
+    .map((item) => t("mobile.places.fridge.narrowerItem", item))
+    .join(", ");
+  return [
+    t("mobile.places.fridge.facts", { bottles: model.bottles, shelves: model.shelves }),
+    ...(differsFromFridge(design, model)
+      ? [t("mobile.places.fridge.changed")]
+      : [
+          t("mobile.places.fridge.rows"),
+          ...(narrower ? [t("mobile.places.fridge.narrower", { list: narrower })] : []),
+        ]),
+    ...(model.check?.includes("shelves") ? [t("mobile.places.fridge.checkShelves")] : []),
+    t("mobile.places.fridge.source", {
+      date: new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(
+        new Date(`${model.checkedOn}T00:00:00Z`),
+      ),
+    }),
+  ];
 }
 
 /** A bottle's size, always named: "Size: 150 cl", or that it is not known. */

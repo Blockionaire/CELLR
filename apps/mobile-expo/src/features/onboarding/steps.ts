@@ -11,20 +11,24 @@ import { errorText, type Translate } from "../places/copy";
 
 /**
  * ONBOARDING'S STEPS (WP7), for someone signed in whose `GET /me` names no active household (the root layout's
- * guard). The web asks the same three things, the age first, in the same words, and then the household before the
- * name (apps/web/src/features/account/onboarding-flow.tsx); here the household comes last, because the guard moves the person on to Home as soon as there is one:
+ * guard). The web asks the age, the household and the name, in the same words and in that order
+ * (apps/web/src/features/account/onboarding-flow.tsx); here the household comes last, because the guard moves the person
+ * on to Home as soon as there is one:
  *
  * 1. `age`: "I am 18 or older", required to go on. Nothing on the server records it today (`profiles` has no column
  *    for it, and `PATCH /me` takes only a name and a language), and the app keeps nothing of it either: it is asked
  *    again whenever onboarding opens. README, "Home and onboarding", says what recording it would take.
  * 2. `name`: what to call the person (`PATCH /me`), skipped when they have one already.
- * 3. `household`: start one, join one with an invite code, or open one they already belong to.
+ * 3. `list`: whether there is a list to bring over, which only the app asks. Nothing is sent or read here: yes opens the
+ *    import once there is a household (list-wish.ts), "not now" goes on, and the import stays within reach under Profile
+ *    and in an empty cellar. It names the one app whose backup can be read.
+ * 4. `household`: start one, join one with an invite code, or open one they already belong to.
  */
 
-export type Step = "age" | "name" | "household";
+export type Step = "age" | "name" | "list" | "household";
 
 export function onboardingSteps(me: Pick<Me, "displayName">): Step[] {
-  return me.displayName ? ["age", "household"] : ["age", "name", "household"];
+  return me.displayName ? ["age", "list", "household"] : ["age", "name", "list", "household"];
 }
 
 /** The step after `step`, or the last one. */

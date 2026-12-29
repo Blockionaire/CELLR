@@ -6,7 +6,7 @@ import { ApiError, type ApiClient } from "../api/client";
 import { cellarKey, meKey, racksKey } from "../api/keys";
 import type { SessionManager } from "../auth/session";
 import { createBusy, type Busy } from "./busy";
-import type { Connection } from "./connection";
+import { lateOf, type Connection } from "./connection";
 import {
   buildList,
   bulkOf,
@@ -70,12 +70,26 @@ import type { CopyVault } from "./vault";
  * 5. ONE QUEUE. Reading, writing and deleting never overlap, and work for a session that has ended writes nothing: a
  *    sign-out's `forget` (wipe.ts) is always the last word. The pages are written before the list they belong to: killed in
  *    between, the older list is there with fewer pages, never the newer list with a page it takes something back from.
+ *    Only reading a page to show it does not wait for its turn (`readAhead`): a save can take seconds, and no file is ever
+ *    changed. When the file went meanwhile, or a newer list waits to be compared (rule 4), it waits for its turn after all.
+ * 6. A WINE'S PAGE DOES NOT WAIT FOR THE IPHONE TO NOTICE. In the seconds before it says that the connection went, a
+ *    request can hang. So a page that has nothing `AHEAD_AFTER_MS` after it was opened is shown as it was saved
+ *    (`goAhead`), and cannot change anything; its request goes on, and the page's own answer takes its place and ends
+ *    this. Online that is mostly within a second, so the page says nothing of it until `AHEAD_SAID_MS` later, and a press
+ *    in that time waits for the answer (ui/held-press.ts). When the server cannot be reached, or the iPhone says there is
+ *    no connection, it becomes the copy of rule 3. When the server only refuses for now (a limit), this one page says that
+ *    it is a saved one and is asked for again; a profile or extras that fail say nothing about the page. No page goes
+ *    ahead while a newer list, or a change made on this phone, has not been compared yet: it could show what was changed.
  */
 
 /** After the last page from the copy came from the server: this long until it counts, so that it is on screen by then. */
 export const SETTLE_MS = 50;
 /** How long the server gets before the copy is shown. */
 export const ASK_FIRST_MS = 4_000;
+/** How long the server gets for a wine's page before the saved one is shown. Longer, and one waits; shorter, and every page changes twice. */
+export const AHEAD_AFTER_MS = 300;
+/** How long such a page says nothing of it: an answer within this time changes nothing around it. */
+export const AHEAD_SAID_MS = 2_000;
 /** How long the launch scene waits for the copy to be read from the phone. */
 export const LOOK_AT_MOST_MS = 5_000;
 export const SAVE_AFTER_MS = 10_000;
@@ -191,10 +205,13 @@ export function createSavedCopies(deps: {
   /** The person waits for an answer or is using the camera: nothing is fetched for the copy then. */
   busy?: Busy;
   progress?: Pick<ProgressStore, "set">;
+  /** A press that waits for a page's own answer (ui/held-press.ts) must not go on: that answer will not come. */
+  dropPress?: () => void;
   now?: () => number;
 }): SavedCopies {
   const { client, session, api, vault, connection, progress } = deps;
   const now = deps.now ?? Date.now;
+  const dropPress = deps.dropPress ?? (() => undefined);
   const cache = client.getQueryCache();
   let visit: Visit | null = null;
   /** The copy is being put in the cache now (synchronously): what comes in is not the server's. */
@@ -205,6 +222,12 @@ export function createSavedCopies(deps: {
   let stored = false;
   /** The app is in front. */
   let inFront = true;
+  /** How many newer lists wait to be held against the one before (rule 4). */
+  let comparing = 0;
+  /** When a wine's page was opened with nothing on it. */
+  const opened = new WeakMap<Query, number>();
+  /** Rule 6: by wine, until its page says that it is a saved one. */
+  const silent = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Rule 5. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -277,14 +300,52 @@ export function createSavedCopies(deps: {
     return copy;
   };
 
-  /** A wine's saved answers, as far as they may be shown (rule 4). In the queue: its file may be replaced. */
-  const pageFrom = async (mine: Visit, copy: Copy, id: string): Promise<CopyEntry[]> => {
+  /** What the copy has of a wine, when that may be shown (rule 4). */
+  const keptOf = (mine: Visit, copy: Copy, id: string): Kept | null => {
     const kept = copy.shelf.wines.get(id);
-    if (!kept || tooOld(kept, now()) || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return [];
+    if (!kept || tooOld(kept, now()) || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return null;
+    return kept;
+  };
+  /** A wine's saved answers, as far as they may be shown. In the queue: its file may be replaced. */
+  const pageFrom = async (mine: Visit, copy: Copy, id: string): Promise<CopyEntry[]> => {
+    if (!keptOf(mine, copy, id)) return [];
     const wine = await readWine(copy.shelf, id, readPart(copy));
     // not readable: then it is fetched again
     if (!wine) mine.notBefore.set(id, now());
     return wine ? wineEntries(copy.list, wine) : [];
+  };
+
+  /**
+   * The same without waiting for its turn (rule 5). Null when that did not work: then the queue decides. What happened
+   * while the file was read counts: another household, a copy that went, words that were taken back, or a newer list that
+   * may have taken some back and has not been compared yet.
+   */
+  const readAhead = async (
+    mine: Visit,
+    id: string,
+  ): Promise<{ copy: Copy; page: CopyEntry[] } | null> => {
+    const { copy } = mine;
+    if (comparing > 0 || !copy || !keptOf(mine, copy, id)) return null;
+    const wine = await readWine(copy.shelf, id, readPart(copy)).catch(() => null);
+    if (!wine || !alive(mine) || !copyOf(mine, copy.list.householdId)) return null;
+    if (comparing > 0 || !keptOf(mine, copy, id)) return null;
+    return { copy, page: wineEntries(copy.list, wine) };
+  };
+  /** A wine's saved page: at once, or when its turn comes, after every list that came in before that. */
+  const savedPage = async (
+    mine: Visit,
+    id: string,
+  ): Promise<{ copy: Copy; page: CopyEntry[] } | null> => {
+    for (;;) {
+      const ready = await readAhead(mine, id);
+      if (ready) return ready;
+      const found = await inOrder(async () => {
+        const copy = await load(mine);
+        return copy && { copy, page: await pageFrom(mine, copy, id) };
+      }).catch(() => null);
+      // a list that came in during it: once more, after that one
+      if (comparing === 0 || !alive(mine)) return found;
+    }
   };
 
   /** Rule 1: what the cache does not have comes from the copy, but nothing the server refused since. */
@@ -302,14 +363,10 @@ export function createSavedCopies(deps: {
   const wineOf = ([kind, , , id]: QueryKey) =>
     kind === "wine" && typeof id === "string" ? id : null;
   /** While the copy is shown: the page that was just opened, before the server fails to answer. */
-  const bring = (mine: Visit, id: string) =>
-    void inOrder(async () => {
-      const { copy } = mine;
-      const shown = () => alive(mine) && connection.get().copy === "shown";
-      if (!copy || !shown()) return;
-      const entries = await pageFrom(mine, copy, id);
-      if (shown()) fill(mine, entries);
-    }).catch(() => undefined);
+  const bring = async (mine: Visit, id: string) => {
+    const found = await savedPage(mine, id);
+    if (found && alive(mine) && connection.get().copy === "shown") fill(mine, found.page);
+  };
 
   /** What the copy may have of a page, and the page itself has not. */
   const isEmpty = (mine: Visit, { queryKey, state }: Query) =>
@@ -322,6 +379,13 @@ export function createSavedCopies(deps: {
   /** The pages that are open and have nothing. */
   const emptyPages = (mine: Visit) =>
     cache.findAll({ type: "active", predicate: (query) => isEmpty(mine, query) });
+  /** The profiles and extras that are on screen and have nothing, under a page that has. */
+  const emptyParts = (mine: Visit) =>
+    cache.findAll({
+      type: "active",
+      queryKey: ["wine", mine.userId],
+      predicate: ({ queryKey, state }) => queryKey.length > 4 && state.data === undefined,
+    });
 
   const show = (mine: Visit, copy: Copy, more: CopyEntry[] = []) => {
     fill(mine, [...listEntries(copy.list), ...more]);
@@ -330,7 +394,7 @@ export function createSavedCopies(deps: {
     connection.showCopy(copyFrom(copy.list));
     for (const { queryKey } of emptyPages(mine)) {
       const id = wineOf(queryKey);
-      if (id !== null) bring(mine, id);
+      if (id !== null) void bring(mine, id);
     }
     tell(mine);
     waitAndAsk(mine);
@@ -427,26 +491,42 @@ export function createSavedCopies(deps: {
       cache.find({ queryKey: key, exact: true })?.isActive(),
     );
 
-  /** Rule 3: what is on screen from the copy is asked for again; one that is on its way already is left alone. */
-  const refetchShown = (mine: Visit) => {
+  /** Asks the server for these again; one that is on its way already is left alone. */
+  const askFor = (mine: Visit, keys: QueryKey[]) => {
     const { changedAt } = mine;
-    for (const queryKey of onScreen(mine))
+    for (const queryKey of keys)
       void client
         .invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
         .catch(() => undefined);
     mine.changedAt = changedAt; // asked again, not changed
+  };
+  /** Rule 3: what is on screen from the copy is asked for again. */
+  const refetchShown = (mine: Visit) => {
+    askFor(mine, onScreen(mine));
     settle(mine);
   };
 
-  /** The copy leaves the screen, and what is left of it the cache: no page shows that, and it is fetched when one does. */
+  /** These go from the cache: no page shows them, and they are fetched when one does. */
+  const takeOut = (mine: Visit, keys: QueryKey[]) => {
+    for (const queryKey of keys) {
+      const query = cache.find({ queryKey, exact: true });
+      if (query) cache.remove(query);
+      mine.filled.delete(hashKey(queryKey));
+    }
+  };
+  /** Rule 6: no page is ahead any more, whatever came: another household is active. */
+  const endAhead = (mine: Visit) => {
+    if (connection.get().copy === "shown") return;
+    dropPress(); // before the page is an ordinary one: that is what a press waits for
+    takeOut(mine, savedParts(mine));
+    connection.setAhead([]);
+  };
+
+  /** The copy leaves the screen, and what is left of it the cache. */
   const putAway = (mine: Visit) => {
     stop("again");
     stop("settle");
-    for (const queryKey of mine.filled.values()) {
-      const query = cache.find({ queryKey, exact: true });
-      if (query) cache.remove(query);
-    }
-    mine.filled.clear();
+    takeOut(mine, [...mine.filled.values()]);
     connection.setCopy("none");
   };
 
@@ -454,11 +534,92 @@ export function createSavedCopies(deps: {
   const settle = (mine: Visit) => {
     stop("settle");
     timers.settle = setTimeout(() => {
-      if (!alive(mine) || connection.get().copy !== "shown") return;
+      if (!alive(mine)) return;
+      if (connection.get().copy !== "shown") return tidyAhead(mine);
       if (typeof mine.household !== "string" || onScreen(mine).length > 0) return;
       putAway(mine);
       saveSoon(mine);
     }, SETTLE_MS);
+  };
+
+  /** Rule 6: the answers from the copy of the wines whose page went ahead of the server. */
+  const savedParts = (mine: Visit) => [...mine.filled.values()].filter(([kind]) => kind === "wine");
+  /** Which pages are ahead from now on, and with it which parts of the others are still from the copy. */
+  const setAhead = (mine: Visit, ahead: readonly string[]) =>
+    connection.setAhead(
+      ahead,
+      savedParts(mine)
+        .filter((key) => key.length > 4 && !ahead.includes(String(key[3])))
+        .map((key) => lateOf(String(key[3]), String(key[4]))),
+    );
+  const isAhead = (id: string | null): id is string =>
+    id !== null && connection.get().ahead.includes(id);
+  /** Rule 6: a page that has been open for a moment, and has nothing yet. */
+  const goAhead = async (mine: Visit, query: Query) => {
+    const id = wineOf(query.queryKey);
+    const waits = () => {
+      const { copy, phoneOffline } = connection.get();
+      if (!alive(mine) || mine.distrusted || typeof mine.household !== "string") return false;
+      if (comparing > 0 || mine.changedAt > (mine.list?.at ?? 0)) return false;
+      if (mine.refused.has(query.queryHash)) return false;
+      return copy === "none" && !phoneOffline && isEmpty(mine, query) && query.isActive();
+    };
+    if (id === null || !waits()) return;
+    const ready = await savedPage(mine, id);
+    if (!ready || !waits() || ready.copy.list.householdId !== mine.household) return;
+    if (!ready.page.some(({ key }) => hashKey(key) === query.queryHash)) return;
+    // first that it is a saved one: never on screen as if it came from the server
+    setAhead(mine, [...connection.get().ahead.filter((other) => other !== id), id]);
+    fill(mine, ready.page);
+    clearTimeout(silent.get(id));
+    silent.set(
+      id,
+      setTimeout(() => {
+        silent.delete(id);
+        connection.sayAhead(id);
+      }, AHEAD_SAID_MS),
+    );
+  };
+  /** Rule 6: a page could not go ahead while a list was being compared. It can now, when it still has nothing. */
+  const goOnAhead = (mine: Visit) => {
+    for (const query of emptyPages(mine))
+      if (now() - (opened.get(query) ?? Infinity) >= AHEAD_AFTER_MS) void goAhead(mine, query);
+  };
+  /**
+   * Rule 6: the page's own answer came. It is an ordinary page from now on. Its other parts are asked for again at once;
+   * until they came they are named (`late`), so that no form is filled from them.
+   */
+  const caughtUp = (mine: Visit, id: string) => {
+    askFor(
+      mine,
+      onScreen(mine).filter((key) => key[3] === id && key.length > 4),
+    );
+    setAhead(
+      mine,
+      connection.get().ahead.filter((other) => other !== id),
+    );
+  };
+  /** Rule 6: the server would not give the page for now. It says that it is a saved one, and is asked for again. */
+  const askLater = (mine: Visit, id: string, key: QueryKey, error: unknown) => {
+    connection.sayAhead(id);
+    const seconds = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
+    setTimeout(
+      () => alive(mine) && isAhead(id) && askFor(mine, [key]),
+      Math.max(ASK_AGAIN_MS, seconds * 1000),
+    );
+  };
+  /** Rule 6: a page that was closed is not ahead any more, and nothing saved is left that looks fetched. */
+  const tidyAhead = (mine: Visit) => {
+    const shown = new Set(onScreen(mine).map((key) => hashKey(key)));
+    const { ahead } = connection.get();
+    const still = ahead.filter((id) =>
+      savedParts(mine).some((key) => key[3] === id && key.length === 4 && shown.has(hashKey(key))),
+    );
+    takeOut(
+      mine,
+      savedParts(mine).filter((key) => !shown.has(hashKey(key))),
+    );
+    setAhead(mine, still);
   };
 
   /** Rule 2: `GET /me` answered. */
@@ -472,6 +633,7 @@ export function createSavedCopies(deps: {
       mine.household = mine.last = household;
       mine.tooLarge = null;
       count(mine);
+      endAhead(mine);
       if (another) {
         // the lists of two households are not held against each other, so nothing says what changed meanwhile
         mine.list = null;
@@ -796,6 +958,8 @@ export function createSavedCopies(deps: {
     stop("settle");
     filler.stop({ forget: true });
     progress?.set(null);
+    dropPress();
+    connection.setAhead([]);
     connection.setCopy("none");
   };
 
@@ -809,8 +973,13 @@ export function createSavedCopies(deps: {
     if (event.type === "observerAdded" && isEmpty(mine, event.query)) {
       const id = wineOf(event.query.queryKey);
       const { copy, phoneOffline } = connection.get();
-      if (copy !== "shown" && phoneOffline) void fallBack(mine, event.query.queryKey);
-      else if (copy === "shown" && id !== null) bring(mine, id);
+      const { query } = event;
+      if (copy !== "shown" && phoneOffline) void fallBack(mine, query.queryKey);
+      else if (copy === "shown" && id !== null) void bring(mine, id);
+      else if (id !== null) {
+        opened.set(query, now());
+        setTimeout(() => void goAhead(mine, query), AHEAD_AFTER_MS);
+      }
     }
     if (event.type !== "updated") return;
     const { queryKey, queryHash, state } = event.query;
@@ -825,15 +994,28 @@ export function createSavedCopies(deps: {
       if (kind === "me") return confirmed(mine, state.data as Me);
       if (action.manual) return;
       mine.refused.delete(queryHash);
-      if (mine.filled.delete(queryHash)) settle(mine);
+      if (mine.filled.delete(queryHash)) {
+        const id = wineOf(queryKey);
+        if (isAhead(id) && queryKey.length === 4) caughtUp(mine, id);
+        else if (id !== null && connection.get().copy !== "shown")
+          setAhead(mine, connection.get().ahead);
+        settle(mine);
+      }
       if (kind === "cellar") {
         const list = { at: state.dataUpdatedAt, data: state.data as CellarView };
-        void inOrder(async () => {
+        comparing += 1;
+        const compared = inOrder(async () => {
           await load(mine).catch(() => null); // not readable now: then there is only the list of this start
           const of = mine.household;
           if (alive(mine) && typeof of === "string" && queryKey[2] === of)
             await compare(mine, of, list);
         });
+        void compared
+          .catch(() => undefined)
+          .then(() => {
+            comparing -= 1;
+            if (comparing === 0 && alive(mine)) goOnAhead(mine);
+          });
       }
       // the server answers again while the copy is shown (a page pulled down): then it can say who this is, too
       if (mine.household === undefined)
@@ -849,10 +1031,21 @@ export function createSavedCopies(deps: {
       if (!mine.filled.delete(queryHash)) return;
       void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
       settle(mine);
-    } else if (action.type === "error" && unreachable(action.error)) {
+    } else if (action.type === "error") {
+      const { error } = action;
+      const id = wineOf(queryKey);
+      // A profile or extras that fail say nothing about the connection: their own part of the page says so. Only when the
+      // iPhone says that there is none, they come from the copy as well.
+      const part = id !== null && queryKey.length > 4 && !connection.get().phoneOffline;
       if (kind === "me") {
-        if (mine.household === undefined) void open(mine);
-      } else if (state.data === undefined && event.query.getObserversCount() > 0)
+        if (unreachable(error) && mine.household === undefined) void open(mine);
+      } else if (event.query.getObserversCount() === 0) return;
+      else if (isAhead(id)) {
+        // rule 6: the page itself decides
+        if (part) return;
+        if (unreachable(error)) void fallBack(mine, queryKey);
+        else askLater(mine, id, queryKey, error);
+      } else if (!part && state.data === undefined && unreachable(error))
         void fallBack(mine, queryKey);
     }
   });
@@ -860,10 +1053,11 @@ export function createSavedCopies(deps: {
   const fallBack = async (mine: Visit, key: QueryKey) => {
     if (mine.distrusted) return;
     const id = wineOf(key);
-    const found = await inOrder(async () => {
-      const copy = await load(mine);
-      return copy && { copy, page: id === null ? [] : await pageFrom(mine, copy, id) };
-    }).catch(() => null);
+    const listOnly = async () => {
+      const copy = mine.copy ?? (await inOrder(() => load(mine)).catch(() => null));
+      return copy && { copy, page: [] };
+    };
+    const found = id === null ? await listOnly() : await savedPage(mine, id);
     if (!found || !alive(mine) || mine.distrusted) return;
     const { copy, page } = found;
     if (mine.household !== undefined && mine.household !== copy.list.householdId) return;
@@ -894,7 +1088,10 @@ export function createSavedCopies(deps: {
     if (phoneOffline) {
       void open(visit);
       if (visit.household !== undefined) void whyNone(visit);
-      for (const { queryKey } of emptyPages(visit)) void fallBack(visit, queryKey);
+      for (const { queryKey } of [...emptyPages(visit), ...emptyParts(visit)])
+        void fallBack(visit, queryKey);
+      for (const key of savedParts(visit).filter((one) => one.length === 4 && isAhead(wineOf(one))))
+        void fallBack(visit, key);
     } else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
     else if (connection.get().tooLarge) connection.setCopy("none");
   });
@@ -927,11 +1124,14 @@ export function createSavedCopies(deps: {
     },
     crashed() {
       const mine = visit;
-      if (!mine || connection.get().copy !== "shown") return;
+      if (!mine || (connection.get().copy !== "shown" && connection.get().ahead.length === 0))
+        return;
       mine.distrusted = true;
       mine.copy = null;
       progress?.set(null);
       const filled = [...mine.filled.values()];
+      dropPress();
+      connection.setAhead([]);
       connection.setCopy("none");
       drop(mine, filled);
       void inOrder(() => vault.delete()).catch(() => undefined);

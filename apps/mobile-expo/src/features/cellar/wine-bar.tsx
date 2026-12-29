@@ -1,13 +1,14 @@
 import type { SFSymbol } from "expo-symbols";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassFill } from "../../ui/glass";
 import { Icon } from "../../ui/icon";
+import { OfflineBanner } from "../../ui/offline-banner";
 import { Press } from "../../ui/press";
-import { makeStyles } from "../../ui/theme";
+import { makeStyles, useTheme } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
-import { useOffReason } from "../../ui/use-connection";
+import { useConnected } from "../../ui/use-connection";
 
 /** The web's size-12: a round action in the bar. */
 const ROUND = 48;
@@ -19,12 +20,18 @@ const ROUND = 48;
  * edge. `onHeight` tells the page how much room to leave at its end, and the saved banner where to float. VoiceOver
  * reads its buttons one by one, each by its own name: iOS has no group for a bar like this (a role or a label on a
  * plain view says nothing there).
+ *
+ * The offline line stands on top of it, at the foot of the page as it is on the tabs. It can come while someone looks:
+ * then the bar grows upwards, its buttons stay where they are, and so does all of the page.
  */
 export function WineBar({
   children,
+  savedAt,
   onHeight,
 }: {
   children: ReactNode;
+  /** While nothing can be changed: when this page was fetched, for the offline line. */
+  savedAt: number | undefined;
   onHeight: (height: number) => void;
 }) {
   const styles = useStyles();
@@ -35,6 +42,7 @@ export function WineBar({
       style={[styles.bar, { paddingBottom: insets.bottom + space.sm }]}
     >
       <GlassFill radius={0} />
+      <OfflineBanner page={savedAt} />
       <View style={styles.row}>{children}</View>
     </View>
   );
@@ -63,18 +71,28 @@ export function BarButton({
   disabled?: boolean;
 }) {
   const styles = useStyles();
-  const reason = useOffReason(needsConnection);
+  const { colors } = useTheme();
+  const { reason, waits, press } = useConnected({
+    needsConnection,
+    what: label,
+    off: disabled,
+    onPress,
+  });
   const off = disabled || reason !== null;
   return (
     <Press
       accessibilityLabel={reason !== null ? `${label}, ${reason}` : label}
       accessibilityRole="button"
-      accessibilityState={{ disabled: off }}
-      disabled={off}
-      onPress={onPress}
+      accessibilityState={{ disabled: off || waits, busy: waits }}
+      disabled={off || waits}
+      onPress={press}
       style={styles.round}
     >
-      <Icon color={off ? "ink3" : "ink2"} name={icon} size={20} weight="medium" />
+      {waits ? (
+        <ActivityIndicator color={colors.ink2} />
+      ) : (
+        <Icon color={off ? "ink3" : "ink2"} name={icon} size={20} weight="medium" />
+      )}
     </Press>
   );
 }
@@ -85,12 +103,16 @@ const useStyles = makeStyles(({ colors }) => ({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingTop: space.md,
-    paddingHorizontal: spacing.gutter,
     borderTopWidth: 1,
     borderTopColor: colors.hairline,
   },
-  row: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingTop: space.md,
+    paddingHorizontal: spacing.gutter,
+  },
   main: { flex: 1, minWidth: 0 },
   round: {
     width: ROUND,

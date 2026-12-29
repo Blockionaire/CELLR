@@ -2559,15 +2559,20 @@ Then a person looks at what it names; the migration is not changed to get past i
 `public.grapes`. Reading goes on, and so does saving a wine with its grapes.
 
 **Order.** After 0093, by its version (`db push` refuses an older version than the newest one applied). It needs nothing
-of the earlier ones but the table itself (0003). **The migration goes before the merge.** The form says "saved" for every
-grape in the code's list; without the rows an edit with a new grape is refused, and a new wine is saved without it. The
-other way round nothing happens: the server that is live does not know the new names yet and says so, as it does now.
+of the earlier ones but the table itself (0003). Three steps, in this order:
+
+1. **#448 is live first** ("Saving a wine never loses its grapes"). Before it, an edit with a grape that is not in the table
+   could take a wine's grapes away.
+2. **The migration.**
+3. **The merge of this pull request (#439).** The form says "saved" for every grape in the code's list; without the rows an
+   edit with a new grape is refused, and a new wine is saved without it. The other way round nothing happens: the server
+   that is live does not know the new names yet and says so, as it does now.
 
 **Before you start.** The pull request is approved by both database reviewers, and the owner agreed. Read-only, on each
 target; write the answers down:
 
 ```sql
--- a. how many grapes there are now
+-- a. how many grapes there are now: 160, the seed's
 select count(*) from public.grapes;
 -- b. names that mean two of them already: must be 0
 select count(*) from (
@@ -2575,16 +2580,20 @@ select count(*) from (
   group by private.normalize_text(n.name) having count(distinct g.id) > 1) as twice;
 -- c. grapes of 0094 that are there already: must be 0 (one of its first, one of its last and the best known)
 select count(*) from public.grapes where name in ('Abouriou', 'Marselan', 'Saperavi', 'Zierfandler');
+-- d. the id counter is not behind the rows: must be true (the migration stops otherwise)
+select (select case when is_called then last_value else last_value - 1 end from public.grapes_id_seq)
+       >= (select coalesce(max(id), 0) from public.grapes) as counter_ok;
 ```
 
-If b or c is not 0: stop, and find out why first.
+If a is not 160, b or c is not 0, or d is not true: stop, and find out why first. (The seed's old list has 161 lines and
+makes 160 rows: Semillon is in it twice.)
 
 **Apply,** staging first, then production, each with the owner's go, from a checkout of the pull request's head that has
 `main` with every applied version in it: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
 `20270113000094_more_grapes.sql`), `db push --linked --skip-vault`, `migration list` again.
 
-**Check.** Query a again: **exactly 352 more than before.** Any other number: stop, do not merge, do not go on to
-production, and find out why. Query b again: 0. Then merge.
+**Check.** Query a again: **512**, exactly 352 more than before. Any other number: stop, do not merge, do not go on to
+production, and find out why. Query b again: 0. Query d again: true. Then merge.
 
 **Back out.** Merge the revert of the code first. The rows do no harm and can stay. Taking them out is a new migration, and
 only for grapes that no wine has (`public.wine_grapes` refuses the others).

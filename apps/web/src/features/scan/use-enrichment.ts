@@ -11,7 +11,9 @@ import {
   reuseInsight,
 } from "@/features/insights/hooks";
 import { ApiError } from "@/lib/api";
+import { serverWritesProfiles } from "@/lib/server-profiles";
 import {
+  AUTO_ENRICH_MAX,
   BatchEnrichment,
   type AddedWine,
   type EnrichmentDeps,
@@ -143,6 +145,8 @@ function queueFor(scope: string, queryClient: QueryClient): Kept {
         save: store.save,
         exclusive: exclusiveFor(scope),
         onSettled: () => written.forEach((listener) => listener()),
+        // The server writes new wines' profiles itself (CELLR_AUTO_PROFILE): nothing is paid here unasked.
+        autoMax: () => (serverWritesProfiles() ? 0 : AUTO_ENRICH_MAX),
       }),
     };
     queues.set(scope, found);

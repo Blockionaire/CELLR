@@ -1,4 +1,4 @@
-import type { PlacedBottle } from "@cellr/domain";
+import { FRIDGE_MODELS, fridgeModel, type PlacedBottle } from "@cellr/domain";
 import { createTranslator, type IntlError } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client";
@@ -7,6 +7,7 @@ import { catalog } from "../../i18n/catalog";
 import type { Locale } from "../../i18n/locale";
 import {
   errorText,
+  fridgeNotes,
   problemText,
   sizesLine,
   sizeText,
@@ -14,6 +15,7 @@ import {
   whereLabel,
   type Translate,
 } from "./copy";
+import { designOfFridge, setDimension } from "./place-design";
 
 /** The real catalogue, failing on any missing or broken message, as the phone would show it. */
 function translator(locale: Locale): Translate {
@@ -218,5 +220,54 @@ describe("the places' own words", () => {
       expect(t("mobile.places.place.size", { rows: 1, cols: 8 })).toMatch(/1 .+ 8 /);
       expect(t("mobile.places.list.free", { spots: "1–4, 6" })).toContain("1–4, 6");
     }
+  });
+});
+
+describe("a wine fridge of the list", () => {
+  const model = fridgeModel("haier-hws77gdau1")!;
+
+  it("says what the maker states, how it became shelves, what to check and when it was read", () => {
+    expect(fridgeNotes(en, model, designOfFridge(model), "en")).toEqual([
+      "77 Bordeaux bottles of 0.75 l on 6 shelves, according to the maker. Wider bottles take more room.",
+      "Here each row of bottles is a shelf of its own, from top to bottom.",
+      "Some rows hold fewer bottles than there are spots here: row 10 holds 5, row 11 holds 4, row 12 holds 5.",
+      "Check how many shelves yours has: the maker's page and manual don't agree.",
+      "From the maker's own information, read on December 28, 2026. Compare it with your own fridge.",
+    ]);
+    expect(fridgeNotes(nl, model, designOfFridge(model), "nl")[2]).toContain(
+      "op rij 10 passen er 5, op rij 11",
+    );
+    expect(fridgeNotes(nl, model, designOfFridge(model), "nl").at(-1)).toContain(
+      "28 december 2026",
+    );
+  });
+
+  it("stops explaining the shelves once they were changed", () => {
+    const changed = setDimension(designOfFridge(model), "rows", 9).design;
+    const notes = fridgeNotes(en, model, changed, "en");
+    expect(notes).toContain("You've changed the layout since.");
+    expect(notes.join(" ")).not.toContain("row 10");
+  });
+
+  it("has every line for every model in both languages", () => {
+    for (const m of FRIDGE_MODELS)
+      for (const [t, locale] of [
+        [en, "en"],
+        [nl, "nl"],
+      ] as const)
+        expect(fridgeNotes(t, m, designOfFridge(m), locale).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("finding a wine fridge", () => {
+  it("counts what was found, also none, in both languages", () => {
+    expect(en("mobile.places.fridge.found", { count: 0 })).toBe(
+      "No fridge found. Set yours up yourself.",
+    );
+    expect(en("mobile.places.fridge.found", { count: 1 })).toBe("1 fridge found");
+    expect(nl("mobile.places.fridge.found", { count: 6 })).toBe("6 kasten gevonden");
+    expect(nl("mobile.places.fridge.detail", { bottles: 34, zones: 2 })).toBe(
+      "34 flessen · 2 zones",
+    );
   });
 });

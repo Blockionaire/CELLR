@@ -2,9 +2,12 @@ import {
   checkZones,
   defaultStorageConfig,
   defaultZones,
+  fridgeLayout,
+  fridgeModel,
   STORAGE_TEMPLATES,
   StorageConfigSchema,
   ZONE_TEMP_C,
+  type FridgeModel,
   type SmartCellarCapabilities,
   type StorageConfig,
   type StorageKind,
@@ -70,6 +73,80 @@ export function designOf(type: PlaceType): PlaceDesign {
     cols: structure.cols,
     zones: structure.zones.map((z) => ({ ...z })),
   };
+}
+
+/** The place a wine fridge of the list makes (domain: fridge-models.ts), to go on from as from any other design. */
+export function designOfFridge(model: FridgeModel): PlaceDesign {
+  const { template, rows, cols, zones } = fridgeLayout(model);
+  return { type: template, rows, cols, zones };
+}
+
+/** Whether the shelves, spots or zones are no longer the model's. What a zone is for or set to is no change to it. */
+export function differsFromFridge(design: PlaceDesign, model: FridgeModel): boolean {
+  const own = designOfFridge(model);
+  return (
+    design.type !== own.type ||
+    design.rows !== own.rows ||
+    design.cols !== own.cols ||
+    design.zones.length !== own.zones.length ||
+    design.zones.some((zone, i) => zone.toRow !== own.zones[i]!.toRow)
+  );
+}
+
+/** The rows of the design that hold fewer bottles in the real fridge than they have spots here. */
+export function narrowerRows(model: FridgeModel): { row: number; bottles: number }[] {
+  const { rowBottles, cols } = fridgeLayout(model);
+  return rowBottles.flatMap((bottles, i) => (bottles < cols ? [{ row: i + 1, bottles }] : []));
+}
+
+/** How many changes Undo can take back, as the website's builder keeps. */
+const HISTORY = 50;
+
+/** The design with the wine fridge of the list it was filled in from (its id), whatever was changed since. */
+interface DesignStep {
+  design: PlaceDesign;
+  fridge: string | null;
+}
+/** The form's design and the steps before it, which Undo takes back one by one. */
+export interface DesignSteps extends DesignStep {
+  history: readonly DesignStep[];
+  /** The last change moved the zones along. */
+  rezoned: boolean;
+}
+
+export const firstStep = (): DesignSteps => ({
+  design: designOf("cooler_single"),
+  fridge: null,
+  history: [],
+  rezoned: false,
+});
+
+/** The next design. A tap that changes nothing (a type already chosen, a value at its end) is no step for Undo. */
+export function nextStep(
+  steps: DesignSteps,
+  design: PlaceDesign,
+  { fridge = steps.fridge, rezoned = false }: { fridge?: string | null; rezoned?: boolean } = {},
+): DesignSteps {
+  if (fridge === steps.fridge && JSON.stringify(design) === JSON.stringify(steps.design))
+    return steps;
+  const before = { design: steps.design, fridge: steps.fridge };
+  return { design, fridge, rezoned, history: [...steps.history.slice(-(HISTORY - 1)), before] };
+}
+
+/** Another type of place starts from its own defaults, and is no longer the fridge that was chosen. */
+export const pickType = (steps: DesignSteps, type: PlaceType): DesignSteps =>
+  type === steps.design.type ? steps : nextStep(steps, designOf(type), { fridge: null });
+
+/** The shelves, spots and zones of a wine fridge of the list; an unknown one changes nothing. */
+export function pickFridge(steps: DesignSteps, id: string): DesignSteps {
+  const model = fridgeModel(id);
+  return model ? nextStep(steps, designOfFridge(model), { fridge: id }) : steps;
+}
+
+/** One step back: the design and the fridge it came from together. */
+export function undoStep(steps: DesignSteps): DesignSteps {
+  const last = steps.history.at(-1);
+  return last ? { ...last, history: steps.history.slice(0, -1), rezoned: false } : steps;
 }
 
 /** The smallest and largest a dimension can be now: the template's limit, and its capacity with the other one. */

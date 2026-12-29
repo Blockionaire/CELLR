@@ -449,6 +449,23 @@ export type WatchWarning =
   | { kind: "budget-unset" }
   | { kind: "not-counting" };
 
+/** The AI spending warnings alone: they need only the budget, not the sign-up counts. */
+export function budgetWarnings(
+  budget: ReturnType<typeof budgetUse> | null,
+  ai: boolean,
+): WatchWarning[] {
+  const warnings: WatchWarning[] = [];
+  if (!budget || !ai) return warnings;
+  if (budget.day.limit === null && budget.month.limit === null)
+    warnings.push({ kind: "budget-unset" });
+  for (const period of ["day", "month"] as const) {
+    const share = budget[period].share;
+    if (share !== null && share >= WATCH.budgetShare)
+      warnings.push({ kind: "budget", period, share });
+  }
+  return warnings;
+}
+
 /**
  * What the admin should look at now: AI spending first, then codes, accounts and refusals. `budget` null:
  * it could not be read, which its own page says. `ai` false: no AI is configured, so there is nothing to bound.
@@ -458,16 +475,7 @@ export function watchWarnings(
   budget: ReturnType<typeof budgetUse> | null,
   ai: boolean,
 ): WatchWarning[] {
-  const warnings: WatchWarning[] = [];
-  if (budget && ai) {
-    if (budget.day.limit === null && budget.month.limit === null)
-      warnings.push({ kind: "budget-unset" });
-    for (const period of ["day", "month"] as const) {
-      const share = budget[period].share;
-      if (share !== null && share >= WATCH.budgetShare)
-        warnings.push({ kind: "budget", period, share });
-    }
-  }
+  const warnings: WatchWarning[] = budgetWarnings(budget, ai);
   if (!watch.counting) warnings.push({ kind: "not-counting" });
   if (watch.codes_1h >= WATCH.codesHour || watch.codes_24h >= WATCH.codesDay)
     warnings.push({ kind: "codes", hour: watch.codes_1h, day: watch.codes_24h });
@@ -488,6 +496,53 @@ export function watchWarnings(
   if (watch.refused_24h >= WATCH.refusedDay)
     warnings.push({ kind: "refused", day: watch.refused_24h });
   return warnings;
+}
+
+/** A warning as a health reason code (`HEALTH_REASON`: lower case, digits and underscores only). */
+const WATCH_REASON = {
+  accounts: "accounts_burst",
+  codes: "codes_burst",
+  address: "codes_one_address",
+  refused: "refusals",
+  "budget-unset": "budget_unset",
+  "not-counting": "not_counting",
+} as const satisfies Record<Exclude<WatchWarning["kind"], "budget">, string>;
+
+const reasonOfWarning = (w: WatchWarning): string =>
+  w.kind === "budget" ? `budget_${w.period}` : WATCH_REASON[w.kind];
+
+/**
+ * Which outside alert carries a warning (docs/sprints/system-health/OPERATIONS.md §3). `activity` (monitor E): what
+ * comes and goes within hours: accounts, codes and refusals, so that a new wave always raises a new alert. `budget`
+ * (monitor F): all AI spending, the day's and the month's, and a missing budget. The day's spending can stay over its
+ * mark until the UTC day ends, almost 24 hours: in E it would keep E failing and hide a later sign-up burst.
+ */
+export type WatchPart = "activity" | "budget";
+
+export const watchPartOf = (w: WatchWarning): WatchPart =>
+  w.kind === "budget-unset" || w.kind === "budget" ? "budget" : "activity";
+
+/**
+ * One part of the warnings as one health measurement, for the health round's `watch.activity` and `watch.budget`
+ * probes. Every warning of the part fails it, except "not counting yet" (codes cannot be judged before the first
+ * clean-up): degraded. The reason is the part's first warning, in the order /admin shows them (AI spending first).
+ *
+ * `budget`: "read", "unread" (an AI is configured but its spending could not be read) or "no-ai". For the budget
+ * part, unread is unknown, never healthy, so an alert on spending is not cleared by a failed read. The activity part
+ * does not judge spending, so it does not depend on that read.
+ */
+export function classifyWatch(
+  warnings: readonly WatchWarning[],
+  part: WatchPart,
+  budget: "read" | "unread" | "no-ai",
+): { status: "healthy" | "degraded" | "failed" | "unknown"; reason: string } {
+  const mine = warnings.filter((w) => watchPartOf(w) === part);
+  const alarm = mine.find((w) => w.kind !== "not-counting");
+  if (alarm) return { status: "failed", reason: reasonOfWarning(alarm) };
+  if (part === "budget" && budget === "unread")
+    return { status: "unknown", reason: "budget_unreadable" };
+  if (mine.length > 0) return { status: "degraded", reason: reasonOfWarning(mine[0]!) };
+  return { status: "healthy", reason: "ok" };
 }
 
 // ---- Activity ----------------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { useKeyboardShown } from "../../ui/keyboard";
+import { UnderOfflineLine } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
 import { useScreenReader } from "../../ui/screen-reader";
 import { usePlacesScope, type PlacesScope } from "./hooks";
@@ -18,7 +19,11 @@ import { CreatePlaceButton, NewPlaceFields, NewPlacePreview, useNewPlace } from 
 export function NewPlaceScreen() {
   const scope = usePlacesScope();
   if (!scope) return null;
-  return <NewPlace key={scope.key} scope={scope} />;
+  return (
+    <UnderOfflineLine>
+      <NewPlace key={scope.key} scope={scope} />
+    </UnderOfflineLine>
+  );
 }
 
 function NewPlace({ scope }: { scope: PlacesScope }) {

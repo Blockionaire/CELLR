@@ -13,7 +13,26 @@ const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
 
 describe("a batch the phone keeps", () => {
-  it("that is gone is said in the single scanner too: asking for it took the note away", () => {
+  // (what is asked when, and what the scanner may open: scan/batch-start.test.ts)
+  it("is asked about at the start by a sheet over the tabs, and no address opens it", () => {
+    const question = read("kept-question.tsx");
+    expect(read("..", "..", "app", "_layout.tsx")).toContain("<KeptQuestion />");
+    expect(question).toContain("aSheetIsOpen() || Keyboard.isVisible()");
+    // the scanner is a sheet itself: only once this one has gone
+    expect(question).toMatch(/onGone=\{[^]*?router\.push\("\/scan-batch"\)/);
+    expect(read("..", "..", "app", "scan-batch.tsx")).not.toContain("useLocalSearchParams");
+    expect(screen).toContain("if (runtime.batchStart.mayOpen(userId, kept.answer))");
+  });
+
+  it("that is gone is said until OK is tapped: a swipe or the cross is not reading it", () => {
+    expect(read("kept-batch.tsx")).toMatch(/dismiss\(\) \{[^}]*batch\.told\(\)/);
+    const question = read("kept-question.tsx");
+    expect(question).toContain("onPress={read}");
+    expect(question).toContain("onClose={close}");
+    expect(question).toContain("const close = () => setOpen(false);");
+  });
+
+  it("that is gone is said in the single scanner too", () => {
     expect(screen).toContain('{!bulk && found?.status === "gone" ? keptCard : null}');
     expect(screen).toContain("keptCard ? (\n      keptCard\n");
   });
@@ -90,7 +109,7 @@ describe("the live camera", () => {
     expect(screen).toContain('const done = () =>\n    leave("close"');
     expect(screen).toContain('const byHand = () => leave("byHand"');
     expect(screen).toContain("(list || (asks && !shooting))");
-    expect(screen).toContain("<Stack.Screen options={{ gestureEnabled: !shooting }} />");
+    expect(screen).toContain("gestureEnabled: !shooting");
   });
 
   it("shows which button waits for the photo, and leaves once", () => {
