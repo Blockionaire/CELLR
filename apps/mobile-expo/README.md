@@ -68,7 +68,8 @@ The interfaces a package plugs into:
   The query cache is in memory only and is already one of the session's cleaners. The cellar's list, places and opened
   wines are also kept in an encrypted file for a start without internet (`src/offline/`,
   [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. So has the store for a batch scan
-  (`src/scan/batch-keep.ts`: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)). A package that keeps anything else
+  (`src/scan/batch-keep.ts`: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)), and the one scan that is not saved, in a
+  second one (`src/scan/kept-scan.ts`). A package that keeps anything else
   (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
   wipes it.
 - **Without a connection nothing can be changed.** A button, row or bar button that changes something, or opens a page
@@ -211,8 +212,11 @@ server-only engines, anything from `apps/web` and `console` are refused.
   leaves no draft; copies made while a wipe ran are deleted and handed to nobody.
 - **Saved once.** The key is made with the draft, not with the attempt: every "Try saving again" sends the same one,
   also after another wine was picked (the server then answers what was added the first time, `replayedDifferent`).
-  Nothing is retried behind the person's back. Except in a batch scan, which keeps its keys, the key lives in memory
-  only, so an add that was interrupted by closing the app is not resumed after the restart (register risk R-NAT-5).
+  Nothing is retried behind the person's back. The key is kept on the phone with the scan (`scan/kept-scan.ts`), so an add that was interrupted by closing
+  the app goes on after the restart: the server is asked by its key first. The key of an add by hand lives in memory only
+  (register risk R-NAT-5).
+- **Closing the app does not lose a scan**: the next start offers it, "You were adding a bottle"
+  ([KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md), "One scan"). No photo is read again without a confirmation.
 - **Placement** is the plain `PATCH /api/v1/bottles/:id { action: "move" }`, not the Smart Cellar route
   `/smart-cellar/bottles/:id/move`: that one answers 404 unless the placement feature is switched on and 403 in
   production. Moving a bottle to where it already is answers it as it is, so tapping the spot again after a lost
@@ -1457,7 +1461,7 @@ own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_session
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
 Also open: Dutch for the proof's own screens (sign-in and the cellar list are still English only), a retry of a sign-out the server never heard of (register risk
-R-NAT-4), resuming a single add interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
+R-NAT-4), resuming an add by hand interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
 
 ### Before a public release
 
@@ -1853,8 +1857,8 @@ dark mode.
    are back at the same scan, with the new place in the picker. Then choose a place, delete it on the website and add: it
    says so, and you can choose another.
 8. **Household switch.** Start a scan in A's first household and stop at the review. Switch to the second household
-   (on the web, then open the scanner again on the phone, or in the app once WP8 has the switch). The scan is gone:
-   the scanner starts empty, and nothing was added to either household.
+   (on the web, then open the scanner again on the phone, or in the app). The scan is not there: the scanner starts empty,
+   and nothing was added to either household. Back in the first one, the scanner offers to go on with it.
 9. **Add by hand.** **Add it by hand** in the scanner (or **Add a bottle** on an empty cellar's Home): type two letters of a wine you have, then more: results come after a short
    pause, with "In your cellar ×n". Pick one; set 6 bottles, a price and (under **More details**) a purchase date;
    **Continue**; pick a free spot: "The first bottle goes here…"; **Add 6 bottles**. Done names the 6 bottles and the

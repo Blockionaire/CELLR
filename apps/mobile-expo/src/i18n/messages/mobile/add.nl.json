@@ -9,7 +9,7 @@
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
   "fillIn": "Wijn zelf invullen",
   "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
-  "fillInOffline": "Je bent offline. Je kunt hem nu invullen; de fles toevoegen kan pas met een verbinding. De wijn die je invult blijft in de scanner tot je de app sluit; het aantal, de prijs en de plek niet.",
+  "fillInOffline": "Je bent offline. Je kunt de wijn nu invullen; voor het toevoegen van de fles is verbinding nodig. Wat je invult, blijft op deze iPhone bewaard.",
   "fillInBody": "Vul de wijn zelf in, met je foto als hulp. De foto wordt niet bij de fles bewaard.",
   "wish": {
     "action": "Naar verlanglijst",
@@ -34,6 +34,23 @@
     "discardBody": "De fles is misschien al bewaard: kijk in de kelder. Scan je hem opnieuw, dan weet {app} niet dat het dezelfde fles is.",
     "keep": "Bewaren",
     "discardConfirm": "Weggooien"
+  },
+  "kept": {
+    "title": "Je was een fles aan het toevoegen",
+    "body": "De foto en wat je invulde staan nog op deze iPhone. Verdergaan voegt niets vanzelf toe.",
+    "open": "Verdergaan",
+    "delete": "Weggooien",
+    "deleteTitle": "Deze scan weggooien?",
+    "deleteBody": "De foto en wat je invulde worden van deze iPhone verwijderd. Had je al op Toevoegen getikt, kijk dan eerst in je kelder.",
+    "keep": "Bewaren",
+    "goneTitle": "Je scan die niet af was",
+    "gone": {
+      "old": "De scan die je niet afmaakte was te oud en is van deze iPhone verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
+      "unreadable": "Er stond een scan op deze iPhone die niet af was en niet meer te openen is. Hij is verwijderd. Had je al op Toevoegen getikt, kijk dan in je kelder.",
+      "replaced": "De scan die je in dit huishouden niet afmaakte, maakte plaats voor een nieuwe in een ander huishouden. Je had al op Toevoegen getikt, dus de fles kan in je kelder staan: kijk daar voordat je hem opnieuw toevoegt."
+    },
+    "interrupted": "{app} werd gesloten voordat het etiket was gelezen. Je foto is er nog.",
+    "asking": "Kijken of de fles al was toegevoegd…"
   },
   "record": {
     "differs": "Volgens {provider} is dit “{value}”. Controleer het.",
