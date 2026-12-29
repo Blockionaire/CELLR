@@ -6,15 +6,12 @@ import { useId, useState, type FormEvent } from "react";
 import {
   countryName,
   ERROR_MESSAGES,
-  readGrapes,
-  sameGrapes,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
   VintageYearSchema,
   WINE_COUNTRIES,
-  type UpdateWine,
   type VintageDetail,
 } from "@cellr/domain";
 import { checkMessage, errorMessage } from "@/lib/api";
@@ -24,6 +21,7 @@ import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
 import { GrapesField } from "./grapes-field";
 import { useSetBottleYear, useUpdatePurchase, useUpdateWine } from "./hooks";
+import { grapesToTell, winePatch } from "./wine-patch";
 
 interface EditSheetProps {
   open: boolean;
@@ -77,6 +75,8 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const [country, setCountry] = useState(wine.countryCode ?? "");
   const [appellation, setAppellation] = useState(wine.appellation ?? "");
   const [grapes, setGrapes] = useState(wine.grapes?.join(", ") ?? "");
+  /** The grapes as they were when the form said that not all of them can be saved: saved again like that, they go. */
+  const [toldGrapes, setToldGrapes] = useState<string | null>(null);
   const [price, setPrice] = useState(paid.price);
   const [date, setDate] = useState(paid.date);
   const [shop, setShop] = useState(paid.shop);
@@ -94,15 +94,12 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (toldGrapes !== grapes && grapesToTell(wine, grapes)) {
+      setToldGrapes(grapes);
+      return setError(te("addBottle.grapesLook"));
+    }
 
-    const winePatch: UpdateWine = {};
-    if (name.trim() !== wine.name) winePatch.name = name;
-    if (region.trim() !== (wine.region ?? "")) winePatch.region = region;
-    if (country !== (wine.countryCode ?? ""))
-      winePatch.countryCode = country === "" ? null : country;
-    if (appellation.trim() !== (wine.appellation ?? "")) winePatch.appellation = appellation;
-    const { names } = readGrapes(grapes);
-    if (!sameGrapes(names, wine.grapes ?? [])) winePatch.grapes = names;
+    const changed = winePatch(wine, { name, region, country, appellation, grapes });
 
     const purchasePatch = purchase.changes({ price, date, shop });
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
@@ -116,8 +113,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (!yearOk) return setError(t("yearError"));
     const yearChange = which !== "" && nextYear !== detail.year ? nextYear : undefined;
 
-    const wineParsed =
-      Object.keys(winePatch).length > 0 ? UpdateWineSchema.safeParse(winePatch) : null;
+    const wineParsed = Object.keys(changed).length > 0 ? UpdateWineSchema.safeParse(changed) : null;
     if (wineParsed && !wineParsed.success)
       return setError(checkMessage(wineParsed.error.issues, te));
     const purchaseParsed = purchasePatch ? UpdatePurchaseSchema.safeParse(purchasePatch) : null;
@@ -191,7 +187,12 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
           value={appellation}
           onChange={(e) => setAppellation(e.target.value)}
         />
-        <GrapesField value={grapes} onChange={setGrapes} />
+        <GrapesField
+          value={grapes}
+          onChange={setGrapes}
+          kept={wine.grapes}
+          told={toldGrapes === grapes}
+        />
       </section>
 
       {bottles.length > 0 && (

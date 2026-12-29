@@ -699,11 +699,23 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
   const none = narrowed ? (
     <EmptyState
       action={
-        <Button
-          kind="secondary"
-          label={t("clearSearch")}
-          onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
-        />
+        <>
+          <Button
+            kind="secondary"
+            label={t("clearSearch")}
+            onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
+          />
+          {query.trim() ? (
+            // what was looked for goes along: it is searched in the catalogue, or is the new wine's name
+            <Button
+              needsConnection
+              accessibilityHint={tAny("mobile.add.byHandHint")}
+              kind="quiet"
+              label={tCellar("addSearched", { query: query.trim() })}
+              onPress={() => router.push({ pathname: "/add", params: { name: query.trim() } })}
+            />
+          ) : null}
+        </>
       }
       body={t("noMatchBody")}
       illustration={false}

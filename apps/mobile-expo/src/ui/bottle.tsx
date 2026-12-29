@@ -1,4 +1,4 @@
-import type { WineType } from "@cellr/domain";
+import { labelMark, markWidth, type WineType } from "@cellr/domain";
 import { useId } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, {
@@ -10,7 +10,7 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from "react-native-svg";
-import { SHAPES, shapeFor } from "./bottle-shapes";
+import { MARK_LEADING, SHAPES, shapeFor } from "./bottle-shapes";
 import { Settle } from "./settle";
 import { makeStyles, useTheme } from "./theme";
 import { labelPaper, radii, wineTints, type Palette } from "./tokens";
@@ -19,11 +19,11 @@ import { labelPaper, radii, wineTints, type Palette } from "./tokens";
  * CELLR's bottle where there is no picture: the web's BottleGlyph (apps/web/src/ui/bottle-glyph.tsx) drawn with the
  * same paths in react-native-svg. Glass in the wine's colour (lighter on Noir), a capsule with cylinder shading, a
  * paper label typeset from the producer and the year, a highlight, and its shadow on the floor. Never an imitation of
- * a real label. Always decoration: VoiceOver reads the words beside it. bottle.test.ts keeps the shapes and the label
- * mark equal to the web's.
+ * a real label. Always decoration: VoiceOver reads the words beside it. bottle.test.ts keeps the shapes and where the
+ * label's words stand equal to the web's; which words is the domain's labelMark for both.
  */
 
-export { labelMark, shapeFor } from "./bottle-shapes";
+export { labelMark, shapeFor };
 
 const capital = (type: WineType) => `${type[0]!.toUpperCase()}${type.slice(1)}`;
 const glassOf = (type: WineType) => `glass${capital(type)}` as keyof Palette;
@@ -65,8 +65,9 @@ export function BottleGlyph({
   const [bl, br] = k.wall;
   const lx = bl + 3;
   const lw = br - bl - 6;
-  const text = (mark ?? "").trim();
-  const fontSize = Math.min(6.2, (lw - 2) / (Math.max(text.length, 1) * 0.74));
+  const lines = (mark ?? "").trim().split("\n");
+  const text = lines.join(" ");
+  const fontSize = Math.min(6.2, (lw - 4) / (markWidth(lines.join("\n")) * 0.8));
   const shade = `shade${id}`;
   const foil = `M${nl - 1.4} 6H${nr + 1.4}V${k.foilEnd}H${nl - 1.4}Z`;
   const width = height * BOTTLE_ASPECT;
@@ -98,20 +99,23 @@ export function BottleGlyph({
           x={lx + 6}
           y={k.label.y + k.label.h * 0.2}
         />
-        {text ? (
-          <SvgText
-            fill={labelPaper.ink}
-            fontFamily="Georgia"
-            fontSize={fontSize}
-            fontWeight="700"
-            letterSpacing={0.3}
-            textAnchor="middle"
-            x={50}
-            y={k.label.y + k.label.h * 0.52}
-          >
-            {text}
-          </SvgText>
-        ) : null}
+        {text
+          ? lines.map((line, i) => (
+              <SvgText
+                key={i}
+                fill={labelPaper.ink}
+                fontFamily="Georgia"
+                fontSize={fontSize}
+                fontWeight="700"
+                letterSpacing={0.3}
+                textAnchor="middle"
+                x={50}
+                y={k.label.y + k.label.h * 0.52 - (lines.length - 1 - i) * MARK_LEADING}
+              >
+                {line}
+              </SvgText>
+            ))
+          : null}
         {text && year ? (
           <SvgText
             fill={labelPaper.ink}

@@ -1,5 +1,5 @@
 import { draftOrigins, placeLine, type DraftFields } from "@cellr/domain";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
 import { EMPTY_FIELDS, fieldsProblem, newWineOf } from "../../scan/review";
@@ -23,9 +23,15 @@ import { fieldsOfRecord, type SearchHit, type SearchState } from "./search";
  */
 export type WhichStep = "choose" | "new";
 
-/** What was searched and typed, kept by the flow while its later steps are on screen. */
-export function useWhichWine(scope: AddScope) {
+/**
+ * What was searched and typed, kept by the flow while its later steps are on screen. `start`: what to search for as it
+ * opens.
+ */
+export function useWhichWine(scope: AddScope, start = "") {
   const { search, state: found } = useWineSearch(scope);
+  useEffect(() => {
+    if (start) search.setInput(start);
+  }, [search, start]);
   const [fields, setFields] = useState<DraftFields>(EMPTY_FIELDS);
   /** A record of an external source the new wine was started from: named above the fields, and sent along. */
   const [record, setRecord] = useState<{

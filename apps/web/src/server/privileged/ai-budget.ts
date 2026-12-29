@@ -70,9 +70,14 @@ export async function holdAiBudgetFor(
   task: string,
   estimateUsdMicro: number,
   needsTotal: boolean,
+  /** The person's own share must be held as well (`requireHold`): without it, or without 0092, no hold at all. */
+  needsPerson = false,
 ): Promise<string | ShareUsed | null> {
   const { dailyUsdMicro, monthlyUsdMicro } = getAiBudgetEnv();
   const person = personAmounts(task);
+  // "" = not configured: a call that requires a hold is then not made (withBudget).
+  if (needsPerson && (person === null || (dailyUsdMicro === null && monthlyUsdMicro === null)))
+    return "";
   // A limit per person does not bound the platform: with no total at all, a task that must not run without one is still
   // told that no budget is configured (withBudget).
   if (person === null || (needsTotal && dailyUsdMicro === null && monthlyUsdMicro === null))
@@ -90,6 +95,8 @@ export async function holdAiBudgetFor(
     p_person_start: person.start as number,
   });
   if (error && isMissingFunction(error)) {
+    // Only the total could be held: not enough for a call that requires the person's share as well.
+    if (needsPerson) throw new Error("person_hold_unavailable");
     if (!warned) {
       warned = true;
       logWarn("ai_budget_person_unchecked", { reason: "migration_0092_not_applied" });

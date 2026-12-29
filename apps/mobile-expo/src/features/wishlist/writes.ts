@@ -117,16 +117,22 @@ function createPost(api: ApiClient, options: RequestOptions) {
       open = null;
       return wish && { wish, exact: sameWish(wish, sent) };
     },
-    async send(wish: AddWish): Promise<void> {
+    /**
+     * The wish that is on the list now. `mine`: this very request put it there. Otherwise it says exactly what an
+     * earlier attempt sent, which made it, unless someone else asked for the same at that moment.
+     */
+    async send(wish: AddWish): Promise<{ wish: WishlistItem; mine: boolean }> {
       try {
-        await addWish(api, wish, options);
+        const added = await addWish(api, wish, options);
         open = null;
+        return { wish: added, mine: true };
       } catch (error) {
         if (mayHaveHappened(error)) open = wish;
         if (!open || !alreadyThere(error)) throw error;
         const found = await findWish(api, wish, options);
         open = null;
         if (!found || !sameWish(found, wish)) throw error;
+        return { wish: found, mine: false };
       }
     },
   };
@@ -135,13 +141,14 @@ function createPost(api: ApiClient, options: RequestOptions) {
 // ---- Adding ----------------------------------------------------------------------------------------
 
 /** "That wine is already on your wishlist." */
-const alreadyThere = (error: unknown): boolean =>
+export const alreadyThere = (error: unknown): boolean =>
   error instanceof ApiError &&
   error.code === "CONFLICT" &&
   knownMessage(error.serverMessage) === "onWishlist";
 
 export type WishAdded =
-  | { kind: "added" }
+  /** `mine` is false when an earlier attempt seems to have put it there: then it is not taken off again unasked. */
+  | { kind: "added"; wish: WishlistItem; mine: boolean }
   /**
    * After an earlier attempt there is a wish for its wine and vintage on the list, and nothing more was sent. `exact`:
    * it says what that attempt sent; otherwise it may be that attempt's, changed since, or another member's.
@@ -177,8 +184,7 @@ export function createWishAdd(api: ApiClient, current: () => boolean): WishAdd {
         wineId = (await createWine(api, choice.wine, options)).id;
         made = { choice, id: wineId };
       }
-      await post.send({ wineId: wineId!, ...values });
-      return { kind: "added" };
+      return { kind: "added", ...(await post.send({ wineId: wineId!, ...values })) };
     },
   };
 }
