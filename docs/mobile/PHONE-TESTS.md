@@ -40,6 +40,7 @@ the link in Notes and tap it. In Expo Go it is
 | At the largest text: the list, the grid, a wine's page, the filter | Names go on over more lines; nothing overlaps or is cut off     |
 | With VoiceOver, open a sheet on a wine's page and close it again   | The reader comes back to the page, near the button you used     |
 | Open the same bottle on two phones                                 | One succeeds; the other says that it is no longer in the cellar |
+| At the largest text: the three tiles at the top of the Cellar      | They stand under each other, each name in full                  |
 | With VoiceOver, go through **History**                             | Each row reads as one item, your score included                 |
 
 ## 4. Home and onboarding
