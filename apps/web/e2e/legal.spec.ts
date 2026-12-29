@@ -7,6 +7,7 @@ const PAGES = [
   { path: "/privacy", en: "Privacy policy", nl: "Privacybeleid" },
   { path: "/terms", en: "Terms of use", nl: "Gebruiksvoorwaarden" },
   { path: "/support", en: "Support", nl: "Hulp" },
+  { path: "/sources", en: "Data sources", nl: "Gegevensbronnen" },
 ];
 
 for (const p of PAGES) {
@@ -28,9 +29,9 @@ for (const p of PAGES) {
   });
 }
 
-test("the sign-in page links to all three", async ({ page }) => {
+test("the sign-in page links to all four", async ({ page }) => {
   await page.goto("/sign-in");
-  for (const path of ["/privacy", "/terms", "/support"])
+  for (const path of ["/privacy", "/terms", "/support", "/sources"])
     await expect(page.locator(`a[href="${path}"]`)).toBeVisible();
   await page.locator('a[href="/privacy"]').click();
   await expect(page).toHaveURL(/\/privacy$/);

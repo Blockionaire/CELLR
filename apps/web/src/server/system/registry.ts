@@ -69,7 +69,7 @@ const components = [
       W + "lib/analytics.ts",
       W + "ui/providers.tsx",
     ],
-    // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
+    // who runs CELLR, shown on the public privacy, terms, support and data sources pages (features/legal/); while the name or
     // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
     // number is optional, and left out when unset); no postal address or phone number is shown
     // CELLR_SIGNUP_TEXTS only chooses what the welcome, terms and support pages say about creating an account; who may
@@ -85,8 +85,8 @@ const components = [
       "CELLR_APP_STORE_URL",
       "CELLR_SIGNUP_TEXTS",
     ],
-    // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
-    hosts: ["doi.org"],
+    // plain links (the DOIs of the X-Wines paper and the grapes book); nothing is fetched from them
+    hosts: ["creativecommons.org", "doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
     gates: [
       {

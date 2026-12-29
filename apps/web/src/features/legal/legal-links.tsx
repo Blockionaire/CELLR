@@ -5,7 +5,7 @@ import { cn } from "@/ui/cn";
 import { LEGAL_PATHS, type LegalDoc } from "./body";
 
 /**
- * Links to the privacy policy, terms and support page: under the sign-in form, on the profile and on the welcome
+ * Links to the privacy policy, terms, support and data sources pages: under the sign-in form, on the profile and on the welcome
  * page. `lang` when the page was asked for in a language (`?lang=`): the links keep it.
  */
 export async function LegalLinks({
