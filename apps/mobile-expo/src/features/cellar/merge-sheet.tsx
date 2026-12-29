@@ -1,5 +1,7 @@
 import {
   mergeCandidates,
+  mergeLostFacts,
+  type MergeLosses,
   type MergeWineResult,
   type VintageDetail,
   type WineSummary,
@@ -9,7 +11,8 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchWines } from "../../api/catalog";
-import { winesKey } from "../../api/keys";
+import { mergeLossesKey, winesKey } from "../../api/keys";
+import { fetchMergeLosses } from "../../api/wines";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Loading } from "../../ui/loading";
@@ -95,11 +98,24 @@ export function MergeSheet({
   const busy = state.status === "pending";
   const uncertain = state.status === "failed" && state.uncertain;
   const already = state.status === "done" && state.result.kind === "already";
+  // What this choice would take away, asked each time it is made and said before the button can be pressed. Not after a
+  // try that may have gone through: the wine may be gone then.
+  const losses = useQuery({
+    queryKey: mergeLossesKey(userId, householdId ?? "none", wine.id, target?.id ?? "none"),
+    queryFn: ({ signal }) => fetchMergeLosses(runtime.api, wine.id, target!.id, signal),
+    enabled: householdId !== null && target !== null && !busy && !uncertain && !already,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
   const failure = uncertain ? state.error : mergeRefusal(state);
 
   const go = async (into: WineSummary) => {
     const outcome = await write.run(() => merger.merge(into.id));
-    if (outcome.status !== "done") return;
+    if (outcome.status !== "done") {
+      // someone may just have changed what would be lost
+      if (outcome.status === "failed" && !outcome.uncertain) void losses.refetch();
+      return;
+    }
     if (outcome.result.kind === "merged") onMerged(outcome.result.result);
     // The wine that is gone leaves the list to choose from.
     if (outcome.result.kind === "refused") void writes.refresh().catch(() => undefined);
@@ -126,6 +142,7 @@ export function MergeSheet({
             <Button
               needsConnection
               busy={busy}
+              disabled={losses.isPending && !uncertain}
               label={t("go", { target: target.name })}
               onPress={() => void go(target)}
             />
@@ -156,6 +173,15 @@ export function MergeSheet({
               target: targetName,
             })}
           </Text>
+          <Text tone="ink2">{t("ownValue", { target: targetName })}</Text>
+          {uncertain ? null : (
+            <LossLines
+              failed={losses.isError}
+              losses={losses.data ?? null}
+              target={targetName}
+              wine={`${wine.producer} ${wine.name}`}
+            />
+          )}
           <Text tone="ink2" weight="medium">
             {t("permanent")}
           </Text>
@@ -206,6 +232,36 @@ export function MergeSheet({
         </>
       )}
     </Sheet>
+  );
+}
+
+/** What is lost for good with this choice, only where it applies; or that it could not be checked. */
+function LossLines({
+  losses,
+  failed,
+  wine,
+  target,
+}: {
+  losses: MergeLosses | null;
+  failed: boolean;
+  wine: string;
+  target: string;
+}) {
+  const t = useTranslations("merge");
+  if (failed) return <Text tone="danger">{t("losesUnknown", { wine })}</Text>;
+  if (!losses) return <Text tone="ink2">{t("checking")}</Text>;
+  const what = mergeLostFacts(losses);
+  return (
+    <>
+      {what ? (
+        <Text tone="danger">
+          {t(losses.shared ? "losesShared" : "losesOwn", { what, wine, target })}
+        </Text>
+      ) : null}
+      {losses.reviews > 0 ? (
+        <Text tone="danger">{t("losesReviews", { count: losses.reviews, wine })}</Text>
+      ) : null}
+    </>
   );
 }
 

@@ -1373,7 +1373,8 @@ check) was busy. Rerun later.
 - An entry listed for someone who keeps their account and never changes their photo again stays until their account
   is deleted (see "What clears the list"). Its file is usually already gone.
 - A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
-  its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+  its maximum price, as before; only its note is guarded. The merge dialog does not say so. (0096, §2q: the wish that stays
+  gets that price when it has none.)
 - Deleting a sign-in clears `wines.created_by` (on delete set null) on that person's wines in the order the database
   finds them, while a merge locks its two wines in the order of their ids. When both meet on the same two wines, the
   database aborts one side (40P01): a merge changed nothing and can be tried again, and the deletion finishes at its
@@ -1389,7 +1390,7 @@ check) was busy. Rerun later.
   that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
   letting only the server set the path.
 - **A merge loses the extra wine's saved valuations** (`vintage_valuations` of its vintages go with them). The next
-  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge.
+  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge. (Done in 0096, §2q.)
 - **`removeAccountAvatar` (`server/account/content.ts`) has no time budget**, unlike the steps around it. A slow
   Storage can make one request of the deletion run long; the next try carries on. A fix: give it the same budget.
 
@@ -2719,6 +2720,552 @@ client roles again has no use). Deleted rate events are not needed by any limit 
 `canceling statement due to lock timeout` (5 s) something held a lock on one of the functions: rerun at a quieter
 moment. A warning that pg_cron is not available leaves the function without its job: schedule it by hand
 (`select cron.schedule('rate-events-purge', '27 3 * * *', 'select public.rate_events_purge()');`).
+
+## 2q. Release 0096 (merging two wines keeps what is known about the wine that goes): after 0089, in any order with the app
+
+**Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes.
+
+One file, `20270115000096_merge_keeps_data.sql`, applied with the owner's go after two reviews. It replaces one function,
+`merge_wines`, with 0089's text and the parts marked `0096`: same signature, answer and grants, 0089's refusals and four
+more (below). No table, column, trigger, policy or right changes, and applying it changes no row. It cannot bring back what earlier merges lost.
+
+**What it does.** A merge deletes the wine that goes, and everything that still pointed at it went along. The header of the
+file lists every table that points at a wine or a vintage. In short:
+
+| What                                                                                                                                                                        | In a merge                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bottles (with photos and occasions), tastings, stars, where the data came from                                                                                              | moved, as before                                                                                                                                        |
+| Years, wishes                                                                                                                                                               | combined, as before; two wishes for one year with different notes are refused                                                                           |
+| **Grapes** and their shares                                                                                                                                                 | **were lost.** Now: a wine of the household without grapes gets them; one that has grapes keeps its own, never a mix                                    |
+| **Prices looked up** (`vintage_valuations`)                                                                                                                                 | **were lost.** Now: all kept, one history for each year, each with its own date, pages and bottle size                                                  |
+| **The own value and the wine profile** (`vintage_insights`)                                                                                                                 | **one was lost** when the wine that stays had only the other. Now each fills what is empty; where both have one, the one of the wine that stays is kept |
+| **Alcohol** of a year, **the highest price** of a wish, **reminders** already sent, **bottle photos** sent in                                                               | **were lost** (a photo lost its wine). Now kept, never over what the wine that stays has                                                                |
+| The wait after a price that was not found (`valuation_misses`)                                                                                                              | goes, on purpose (below)                                                                                                                                |
+| A verified catalogue link and catalogue evidence, other names, a picture published for that wine, a published review, the wine's own history, claims of a request under way | go, on purpose: they are about that wine under its own name, or last minutes                                                                            |
+| Points earned with a photo                                                                                                                                                  | stay with the person; the ledger is never rewritten and keeps naming the wine that is gone                                                              |
+
+A database test compares that list with the database's own foreign keys, so a new table that points at a wine fails until
+somebody decided what a merge does with it.
+
+**What it refuses since 0096.** Nothing is changed, and the screen says why and what the person can do:
+
+- `merge_photos_twice`: one wine would hold two active photo contributions (waiting, approved or used) of one person. Only
+  the newest can be seen and withdrawn (0061), so an older one still waiting would be out of its sender's reach. What counts is
+  the identity: the wine itself, or the catalogue wine it is verified to be, so a photo of a third wine, also in another
+  household, can be the second one. The sender withdraws one, and the merge goes on. When both were used neither can be
+  withdrawn, and both wines stay. That refusal is then permanent. It does no harm, as neither photo waits for anything any
+  more, and a later migration can narrow it.
+- `merge_photo_other_wine`: a photo already reviewed would come under a catalogue wine that its review, or a verified link or
+  unlink of either wine, contradicts. Publishing accepts a photo of the wine itself (0085), so it could end up as the picture
+  of a wine it is not. A photo nobody reviewed yet is left to its reviewer. A rejected or used photo cannot be withdrawn, so
+  this one lasts until CELLR changes the review, which the text says.
+- `merge_review_of_other`: another member's published review would be deleted. The caller's own still gives way, said before.
+  It lasts as long as that review does: also when its author has left the household, and when two members each have one,
+  neither of them can merge until the other's is gone. The text says so.
+- `merge_lookup_running`: a price or profile of the wine that goes is being looked up and paid for (0087). It ends by itself
+  within five minutes.
+
+**The shared catalogue is never filled from a household.** When the wine that stays is a catalogue wine without grapes or
+alcohol, those of the household's wine go: one household may not write what every household reads.
+
+**The year that is held back.** After a price lookup that found nothing, CELLR waits 14 days before the next one for that
+year, because each lookup costs money (0090). A merge ends that wait. The wait belongs to the question that was asked, with
+the producer and name of the wine that goes in it. Under the name of the wine that stays it is another question, and the
+server does not wait for it, so moving the row would change nothing except when both wines have exactly the same names. It
+stays as 0090 decided. The most it can cost is one lookup, and only when a person asks for it.
+
+**Not filled in.** An empty region, appellation, classification, country or bottle style of the wine that stays is not
+taken from the wine that goes. They describe one wine together: half of one beside half of the other can be wrong (a region
+in another country). The person can enter them on the wine that stays.
+
+**Someone else changing the same wines at that moment.** The merge takes the years and then the grapes before the wines
+themselves (0089 took only the wines and their wishes). A correction of a year, its alcohol or the grapes holds just that
+row: without this the merge read the old value and deleted the new one with the wine, or moved what was known about 2015 to
+a year that had just become 2016.
+
+| Rows                                    | Lock                | Why                                                                                                                               |
+| --------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The household                           | `for key share`     | first, as in 0089                                                                                                                 |
+| Years and grapes of the wine that goes  | `for update`        | they are deleted; nobody may hold on to them                                                                                      |
+| Years and grapes of the wine that stays | `for no key update` | only kept from being edited; rows that point at them (a bottle, a photo, a price) are added meanwhile as always                   |
+| Years and grapes of a catalogue wine    | none beforehand     | the merge writes neither. A year it puts bottles on is taken `for key share`, so one being corrected at that moment is waited for |
+| Both wines, in the order of their ids   | `for update`        | as in 0089; after it the years and grapes are taken once more, for what was added while the merge waited                          |
+
+Before the years the merge takes, in this order: the locks that sending and withdrawing a photo take per person and wine
+identity (of every member, and of whoever sent a photo of the wine that goes; for both wines), that wine's own pictures, its
+photos, the catalogue links of both wines, and its tastings. That is the order in which a picture is published (picture, then
+photo), a photo is reviewed (photo, link, wine) and a review is published (tasting, then the wine it is about). Everything
+refused is checked once, after all of these and both wines are held. If the wine that stays was linked to another catalogue
+wine in between, the merge is undone (40001 `merge_photos_changed`) and trying again works.
+
+Years first is also the order in which a bottle, a tasting, a value or a price is added (year, then wine), so one of those
+and a merge wait for each other in turn. One for the wine that goes that comes during a merge waits, and is refused because
+its wine is gone.
+
+**Apply 0096 before the app's release if possible.** Nothing breaks in the other order: the old server and apps call the same
+function and get the same answer, and one of the four new refusals as a general error. The new ones
+add one sentence before a merge ("If you set your own value on both wines for the same year, the one on … stays and the
+other goes."), which is true for 0089's function too, and what this choice would lose: grapes or alcohol, and published
+reviews (`GET /wines/:id/merge?into=`, read only). Those are 0096's losses. Until 0096 is applied the old function also
+loses the grapes and alcohol that a household's own empty wine would now get, and another member's published review (the new
+screen counts only the person's own), without the screen saying so.
+
+**Before you start.** Two reviews and the owner's yes; the checks are green on the head; a recent production backup is
+checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows **0095 as the last version applied remotely**, with
+`20270115000096` the only one that is local and not remote. The dry run below must name **exactly one file**. Anything else:
+**stop** (`db push` would send an earlier release along). The file is the one that was reviewed: its blob is the hash the
+two reviews and the owner's yes name.
+
+```bash
+git fetch origin
+git hash-object supabase/migrations/20270115000096_merge_keeps_data.sql                # this is what is sent
+git rev-parse origin/main:supabase/migrations/20270115000096_merge_keeps_data.sql      # the same, once it is merged
+git rev-parse <PR head>:supabase/migrations/20270115000096_merge_keeps_data.sql        # before that: the reviewed commit
+```
+
+Another hash means another text: stop, and have that one reviewed. Then, read-only, on each target:
+
+```sql
+-- the function is exactly 0089's: true. False: somebody changed it since; stop, this release would undo that change
+-- (without carriage returns, which a file applied from Windows may have)
+select md5(replace(prosrc, E'\r', '')) = 'f3748e1c0470358a1a797472865e4382' as is_0089
+from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+
+-- write these numbers down
+select (select count(*) from public.wines) as wines, (select count(*) from public.wine_grapes) as grapes,
+       (select count(*) from public.vintage_valuations) as prices, (select count(*) from public.vintage_insights) as insights,
+       (select count(*) from public.wishlist_items) as wishes, (select count(*) from public.drink_notices) as reminders,
+       (select count(*) from public.bottle_photo_submissions) as photos;
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
+`20270115000096_merge_keeps_data.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check` (no difference: the signature is the same). Then, read-only:
+
+```sql
+select md5(replace(p.prosrc, E'\r', '')) = 'e15617ce304eb43208b0aed083f38ce0'         as is_0096,    -- t
+       p.prosecdef and p.proconfig = array['search_path=""']                           as settings,   -- t
+       has_function_privilege('authenticated', p.oid, 'execute')                       as signed_in,  -- f
+       has_function_privilege('anon', p.oid, 'execute')                                as visitor,    -- f
+       has_function_privilege('service_role', 'public.merge_wines_as_user(uuid, uuid, uuid)', 'execute') as server -- t
+from pg_proc p where p.oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
+```
+
+and the numbers again: the same as before, apart from what people did in between.
+
+**On staging, with a test account,** before production: enter a wine with grapes, a year and your own value; enter it again
+under another name with the same year and no grapes; merge the first into the second. The second has the grapes and the
+value.
+
+**Rolling back** is a new migration with 0089's text of the function. It takes nothing back: what was kept stays kept.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0096 is applied. Rerun it.
+
+**Known and accepted.**
+
+- A price lookup whose claim ran out (five minutes) and that still answers after the merge is lost: its wine is gone.
+- A reviewer can still bring two photos of one person under one catalogue wine, by linking a wine or by approving a rejected
+  photo, during a merge or without one. The merge looks at what is there when it holds its rows.
+- A photo that was used for the picture of the wine that goes stays "used" when that picture goes with the wine, as before: its
+  sender cannot withdraw it, and it counts as their photo of the wine that stays.
+- Sending a photo of the wine that goes while it is being merged waits, and then fails because that wine is gone. Nothing is
+  kept of it, and the person can send it for the wine that stays.
+- The person's own published review gives way when its tasting moves to another wine (0052); they can publish it again there.
+  The merge screen says so before it is confirmed, with the number.
+- A grape that is being added to the wine that stays at that very moment, written but not yet checked against its wine, is
+  invisible to the merge. It then stands beside the grapes that were copied, and can be taken off by hand. (On the wine that
+  goes, that same write is refused.) A fix is to save a wine's grapes as one statement that takes the wine first.
+- A write that takes the wine first and one of its years later can meet a merge head-on: bottles of two years of the wine that
+  goes added in one go (an import, a scan session). The database aborts one side whole
+  (40P01). A merge then says "Someone else was changing this wine at the same moment", and trying either again works. Case x
+  of `scripts/db-avatar-and-merge-concurrency.sh` tries it. A photo sent in no longer can (cases y to ac), unless something
+  writes its row without the function (case w).
+- Someone whose photo of the wine that goes was rejected can earn its points once more by sending a photo of the wine that
+  stays: the ledger still names the wine that is gone. A photo that waits, was approved or was used blocks that, as before.
+- A merge can meet a member's account deletion on one more kind of row (reminders). As in §2j, the database then aborts one
+  side whole (40P01), and trying again works.
+- There is no undo of a merge, and the screens say so.
+
+## 2r. Release 0098 (storage for checked wine profiles that everyone with the same wine may use): nothing calls it yet
+
+**Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes.
+
+**What it does.** `20270117000098_checked_wine_profiles.sql` only adds:
+
+- `private.checked_wine_profiles`: one row per exact wine, with the English and the Dutch profile, the versions of the rules
+  that made them, a revision and a withdrawal;
+- `private.checked_profile_claims`: who is making one right now, as fingerprints and a token, for five minutes;
+- `bottle_images.label_reading`: what the server read on that label, for the check only. It has to wait somewhere: the
+  person confirms the wine in a request after the scan's, and the profile is made after that one has answered, or later
+  still, on a tap. What the phone sends back as "read" is the phone's word;
+- `vintage_insights.checked_profile_id` and `checked_wine`: which shared profile a household uses, and a fingerprint of its
+  own wine as it was then;
+- seven functions for the service role: `record_label_reading`, `use_checked_wine_profile` (the exact lookup),
+  `household_checked_wine_profile`, `claim_…`, `release_…` and `publish_checked_wine_profile`, and
+  `admin_withdraw_checked_wine_profile`.
+
+No existing function, policy or right changes. People get no right to the tables, the functions or to write the columns;
+their own household can read the columns, as it reads the rest of those rows. **No server calls any of it, so applying it
+changes nothing for anybody**, and it does not need to be applied before there is a server that does.
+
+**What keeps its promises.**
+
+| Promise                           | Kept by                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exactly the same wine             | A unique key over the whole identity; the bottle's producer, name, type, country, place, year and size are compared again                                                                                                                                                                                                                                                  |
+| Nothing personal                  | A fixed list of keys at each level, and no household, person, photo or scan in either private table. Nothing lists or searches profiles                                                                                                                                                                                                                                    |
+| One payment                       | The claim: per exact wine, language and version of the identity rules one token is valid at a time. Of any number of requests at once one gets it, and whoever comes later is told that it is there. A refused publication gives it back. The exceptions are listed below                                                                                                  |
+| A withdrawal is final             | It empties both languages of every version of the identity rules in one step, and is checked at every read, claim and publication, whatever the version. A publication and a withdrawal of one wine take one lock, so neither slips in between. Only the by-hand step below ends it, and then the profile is made anew                                                     |
+| Only with permission              | Sharing takes a bottle the person added, a photo they took and consent `wine` in exactly the wording the server names. `publish_…` looks after its last wait for a person or a wine, and holds the membership and the consent until it is done: withdrawing the consent or leaving comes before it and is found, or waits and comes after                                  |
+| A deleted account leaves nothing  | The reading goes with the photo (0085); nobody whose deletion runs can share. A household takes its links and fingerprints along. A profile that was shared stays: it says nothing about them                                                                                                                                                                              |
+| An edited or merged wine loses it | `checked_wine` no longer fits. It is taken in the same look as the comparison with the identity, so a correction in between never gets the profile of the wine it was. `merge_wines` (0089, and 0096) does not carry the link to the other wine, which is right: the next exact lookup finds what fits, without paying. `merge_wines` is not replaced here, so 0096 stands |
+
+**When one wine is paid for more than once.** The claim holds one payment per identity, language and version of the rules, for as
+long as it is valid. So there is another payment:
+
+- when the claim ran out before the publication (300 seconds): the next one gets a claim of its own;
+- for the second language, once;
+- when the identity rules or the profile rules have a new version, once per version and language;
+- when `publish_…` refused, for whoever asks next;
+- after a withdrawal was ended by hand;
+- when there is no evidence from outside (see below): each household that has such a wine pays for its own profile.
+
+**Which wines are shared (decided by the owner).** A wine is shared after one scan, and only when our own dataset or a public
+website knows that exact wine. Everything else, such as a label somebody printed for a wedding or a wine nobody knows, stays
+private in each household that has it, however many households scan it. `publish_checked_wine_profile` stores and shares
+nothing unless `p_known_outside` is `true`. Otherwise it answers `private`: no row, no fingerprint, the reading of the label
+is emptied and the claim is given back. The household keeps its own profile.
+
+**How the server decides `p_known_outside`.** The database cannot check it, so this is a condition for the server's code (a later
+pull request, with tests). The server computes it itself, from evidence it holds itself. It is `true` only with one of these:
+
+- an exact match in the dataset on producer and wine name, and on the vintage where that matters. A near match is none;
+- a page the server fetched itself, whose text names both the producer and the whole wine name as it stands in the identity. A
+  producer's page about its "Reserva" is no evidence for a label that reads "Reserva voor Opa".
+
+It never comes from the model's own `sources` list or anything else the model says, and never from the request. What households
+typed or scanned is no evidence either, not even when several did. In doubt it is `false`. When the server knows that it has no
+evidence, it need not publish at all: it gives the claim back (`release_…`) and empties the reading of the label itself
+(`record_label_reading` with null), because giving the claim back leaves the reading where it is, and so does a refusal. The
+same goes for a claim that answers `private`: the server empties the reading there too.
+
+**What the database cannot check**, and the server must: that the size was read or chosen and is not a default, the colour
+and the release, that the place is the whole one ("Rioja" for a "Rioja Alavesa" passes), and that the profile passed
+`checkSharedProfile`. The database refuses more than it has to in two cases, and such a wine stays private: a name or
+producer that it normalises differently from the domain (a few letters outside Latin), and a place that the domain keeps
+under another spelling than the household has ("Californië", "Westkaap", "Lower Austria", "IGP Oc"). A wine without a country
+is a third. None of these is an error: the lookup answers `none` and the claim `private`, without a claim. The same answers
+come for a bottle that really is another wine; the database cannot tell the two apart. The claim answers `private` too when the
+bottle or its photo is somebody else's, the person gave no permission in that wording, or its front photo has no reading.
+An identity or a reading that is too long is refused as `invalid_identity` or `invalid_reading`, before any table is asked.
+
+**Conditions for the first server that calls it.**
+
+- The text of a label never reaches the research prompt: not as an instruction, and not as a fact to repeat. The prompt gets
+  the confirmed fields only, and those as data.
+- The identity it sends holds the domain's own match strings (`CheckedWineIdentity.match`), never the shown ones or a
+  normalisation of its own. `apps/web/src/server/insights/checked-identity-sql.test.ts` and the database's test share one
+  list of wines that says which.
+- When the claim answers `private` it may have a profile researched for this household only, and it never publishes that one.
+- It decides `p_known_outside` as above.
+- A wine that `publish_…` refused is not asked for again by itself: the claim is free at once. An error is something else (a
+  deadlock, a timeout, or `55P03` when the person is leaving the household at that moment): nothing changed and the claim
+  stands, so it may publish once more with the same token.
+- Its research has a time limit well under the 300 seconds of a claim, with room left for the check and the publication. After
+  that the claim is somebody else's, and the wine is paid for twice.
+- It calls these functions with a statement timeout. `55P03`, `40P01` and a timeout mean "try again with the same token", never
+  "drop the paid profile".
+- It holds its `ai_spend_claims` row (0087) until after the publication. A merge (0096) refuses while that claim runs, so
+  the two cannot deadlock as long as the claim has not expired; after that, the rule above covers it.
+- A second language for the same bottle takes a new scan: a publication empties the reading, and without one the claim answers
+  `private` (or `ready`, when that language is there already).
+- And those of `RECOGNITION-ROADMAP.md` (B), such as a measured label reader or a second scan.
+
+**When the identity rules get a new version.**
+
+- A household keeps reading a profile made under the older version, through the link it has. When the new version ships because
+  the old one took two wines for one, raise the profile rules with it, or delete the old rows that are not withdrawn
+  (`withdrawn_at is null`). Never delete the withdrawn ones: they are the withdrawal, and without them the wine can be shared
+  again. A later migration can also give the read a lowest version.
+- A version that changes the normalised words themselves gives the wine another `wine_key`. Withdrawals do not follow by
+  themselves: that version needs a migration that carries them along.
+
+**Known limit.** A household with a bottle and a magnum of one vintage gets no shared profile for it: a profile belongs to one
+size, and the household has one place for both. Its own profile counts.
+
+**Version order.** `db push` refuses a version older than the newest applied one, and 0094 to 0097 are numbers of open work.
+So 0098 goes after them. A number that is given up is taken out of the check below in the same pull request.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows 0094, 0095, 0096 and 0097 and every older file of the
+checkout as applied, and nothing newer. **Anything else: stop**, and compare with §5. Read-only, on each target:
+
+```sql
+select (select count(*) from supabase_migrations.schema_migrations
+         where right(version, 6) in ('000094', '000095', '000096', '000097')) as before_it,
+       (select max(version) from supabase_migrations.schema_migrations) as newest,
+       to_regclass('private.checked_wine_profiles') is null and to_regclass('private.checked_profile_claims') is null as new,
+       (select count(*) from public.bottle_images) as photos,
+       (select count(*) from public.vintage_insights) as insights;
+```
+
+`before_it` is 4, `newest` ends in `000097` and `new` is `t`. Keep the counts: they are the same afterwards.
+
+**Measure the lock on staging first.** The step takes `bottle_images` and `vintage_insights` for itself, from its first change of
+them until it is finished: scans, photos and the pages of a wine wait. `lock_timeout` bounds only how long the step waits to
+get them, not how long it keeps them. That time grows with the rows, because the checks on the new columns read both
+tables once. On staging, before applying, as the database owner in `psql`, with nothing kept:
+
+```text
+begin;
+\i supabase/migrations/20270117000098_checked_wine_profiles.sql
+select clock_timestamp() - now() as at_most;
+rollback;
+```
+
+`at_most` is longer than the lock, never shorter. Compare the counts of photos and insights above with production's, and
+multiply when production has more. **More than 2 seconds for production: stop** and ask the owner. Then apply it in a quiet
+hour, with nobody scanning, on production too.
+
+**Step 1. Apply 0098, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270117000098_checked_wine_profiles.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and (p.proname like '%checked_wine_profile' or p.proname = 'record_label_reading');
+```
+
+gives seven rows, each `t, f, f`.
+
+```sql
+select (select count(*) from private.checked_wine_profiles) as profiles,
+       (select count(*) from private.checked_profile_claims) as claims,
+       (select count(*) from public.bottle_images where label_reading is not null) as readings,
+       (select count(*) from public.vintage_insights where checked_wine is not null) as links,
+       has_table_privilege('authenticated', 'private.checked_wine_profiles', 'select') as readable,
+       has_column_privilege('authenticated', 'public.bottle_images', 'label_reading', 'update') as writable;
+```
+
+gives `0, 0, 0, 0, f, f`, and the counts from before are the same.
+
+```sql
+select count(*) from information_schema.columns
+where table_schema = 'public' and table_name = 'vintage_insights' and column_name = 'checked_identity';
+```
+
+gives `0`: an earlier draft of this step had that column, and it must not be the one that was applied.
+
+**Step 2. Merge.** Nothing changes for anybody. Switching it on is a later change of the server, with its own approval.
+
+**Taking a profile back, once it is used.** `select public.admin_withdraw_checked_wine_profile('<id>', '<reason>', '<administrator>')`
+as the service role; the reason is one word such as `wrong_wine` or `personal_label`, never a story: it goes to
+`catalog_audit`. The normalised producer and name stay in the row, or the next scan would share it again. **Note each
+withdrawal outside the database** the moment it is made, with the private backup records and never in the repository; a restore
+forgets it otherwise:
+
+```sql
+select to_jsonb(c) - array['id', 'identity_key', 'wine_key', 'profile_en', 'profile_nl', 'revision', 'created_at', 'updated_at']
+from private.checked_wine_profiles c
+where c.wine_key = (select o.wine_key from private.checked_wine_profiles o where o.id = '<id>');
+```
+
+A wine has a row for each version of the identity rules it was shared under. The withdrawal and the note are of all of them.
+
+**Ending a withdrawal, by hand.** Only when it was a mistake, or when the normalised words themselves are somebody's name and
+must go. The owner runs, and accepts that the wine may be shared again with a profile that is made anew:
+
+```sql
+delete from private.checked_wine_profiles                                                   -- 1 row per version
+ where wine_key = (select o.wine_key from private.checked_wine_profiles o where o.id = '<id>') and withdrawn_at is not null;
+insert into public.catalog_audit (action, detail) values ('allow_checked_profile', jsonb_build_object('profile', '<id>'));
+```
+
+**After a restore from a backup.** The backup does not know the withdrawals made after it: their texts are back, or the wine is
+free to be shared again. Before any traffic reaches the restored database, make them again with the notes since the backup
+(all notes will do too), as one JSON array. If the old database can still be read, take them from there: the first query
+above, with `where c.withdrawn_at is not null`. As the database owner, both statements in one transaction. The second makes a
+withdrawal under one version of the identity rules one under every version, also when the note names only one:
+
+```sql
+begin;
+insert into private.checked_wine_profiles as c
+       (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release, withdrawn_at)
+select w.identity_rules, w.producer, w.name, w.country_code, w.place, w.wine_type, w.colour, w.vintage, w.volume_ml, w.release, w.withdrawn_at
+  from jsonb_to_recordset('<the array>'::jsonb) as w(identity_rules int, producer text, name text, country_code text, place text,
+       wine_type public.wine_type, colour text, vintage text, volume_ml int, release text, withdrawn_at timestamptz)
+on conflict (identity_key) do update
+   set withdrawn_at = coalesce(c.withdrawn_at, excluded.withdrawn_at), profile_en = null, profile_nl = null,
+       revision = c.revision + 1, updated_at = clock_timestamp();
+update private.checked_wine_profiles c
+   set withdrawn_at = w.withdrawn_at, profile_en = null, profile_nl = null, revision = c.revision + 1, updated_at = clock_timestamp()
+  from (select x.wine_key, min(x.withdrawn_at) as withdrawn_at from private.checked_wine_profiles x
+         where x.withdrawn_at is not null group by x.wine_key) w
+ where c.wine_key = w.wine_key and c.withdrawn_at is null;
+commit;
+```
+
+The first gives as many rows as the array has. It may all be run twice. If a note is missing, the server's switch for
+shared profiles stays off until the owner has decided.
+
+**Rolling back.** Nothing calls it, so it can stay. Removing it is a later forward migration (the functions, the columns, then the two tables), and only when no deployment uses it; the columns and tables are empty until then.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0098 is applied. With
+`canceling statement due to lock timeout` `bottle_images` or `vintage_insights` was busy: each gets
+nullable columns, and the check on them reads the table once. Rerun at a quieter moment, and do not raise the limit.
+
+## 2s. Release 0097 (a failed scan never counts): any order with the app, after 0094, 0095 and 0096 (§2o in the comment of the file)
+
+**Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes.
+
+One pull request ("feat/fair-scans", B9) with one file, `20270116000097_scan_reservations.sql`, applied only with the
+owner's go and after two strict reviews of the migration. It only adds two functions for the service role:
+`reserve_app_rate_limit` (counts one scan exactly as `consume_app_rate_limit` does, under the same per-person lock, and
+answers the event's id, or null when the budget is spent) and `release_app_rate_limit` (gives one such event back:
+only the person's own, only `app:scans`, only one of the last 120 seconds, only once, and at most 20 per person in
+any hour, remembered as events of the bucket `scan_giveback` in `private.rate_events`). No table, budget or right
+changes; the only rows it writes are those events, and only when the server calls it. How the app uses them: [`SCAN-COUNTING.md`](SCAN-COUNTING.md).
+
+**The order with the app is free.** The server that is live today never calls the two functions. The new server works
+without them: when `reserve_app_rate_limit` is missing (`PGRST202`, or a `42883` that names it) it counts each scan up front with
+`consume_app_rate_limit`, exactly as before, so it is never more open. Only with 0097 does a failed scan give its place
+back.
+
+**Version order: 0094, 0095, 0096, then 0097.** 0094, 0095 and 0096 (the wine-merge fix) go first: `db push` refuses
+a version older than the newest one applied without `--include-all`, so 0097 applied before any of them would block
+it. If one of them is not applied on a target yet, apply it there first (its own runbook), or wait.
+
+**Before you start.** The pull request is approved, with two strict reviews of the migration and the owner's go. On
+each target `pnpm exec supabase migration list --linked` shows 0096 (the wine-merge fix) as the last version applied
+remotely. **Anything else: stop**, and compare with §5. The branch contains 0094, 0095 and 0096 from `main` (merge
+`main` in once they are merged): `ls supabase/migrations` shows them before `20270116000097`, and the checks,
+`pnpm db:types:check` among them, are green on the head. Push from a checkout of exactly that head. **Never answer a
+differing history with `migration repair`.** Then, read-only, that neither function exists yet (a function of the same
+name would make the push abort) and that no give-back was ever counted:
+
+```sql
+select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
+-- no rows; anything else: stop
+
+select count(*) from private.rate_events where bucket = 'scan_giveback';
+-- 0; anything else: stop
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270116000097_scan_reservations.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor,
+       p.prosecdef                                               as definer,
+       p.proconfig = array['search_path=""']                     as empty_path,
+       position('scan_giveback' in p.prosrc) > 0                 as counts_give_backs
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('reserve_app_rate_limit', 'release_app_rate_limit');
+-- two rows: release_app_rate_limit t, f, f, t, t, t; reserve_app_rate_limit t, f, f, t, t, f
+
+select bucket, budget, window_seconds from private.app_rate_limits() order by bucket;
+-- the same rows as before the push: 0097 changes no budget
+```
+
+Do not call the functions on production to try them: a reservation is a counted scan of a real person. The database
+test (`supabase/tests/99_scan_reservations.test.sql`) and the concurrency script
+(`scripts/db-scan-reservation-concurrency.sh`) show their behaviour in CI.
+
+**Rolling back: the app only.** A server without the B9 code never calls the functions; with them gone it counts up
+front again. Dropping them is a later forward migration, once no deployment calls them.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0097 is applied. The
+file takes no table lock; a failure is most likely a function of the same name that already exists. STOP, compare with
+§5 and report; do not work around it.
+
+## 2t. Release 0099 (a small version of the library's bottle pictures): after 0098, in any order with the server; the app build last
+
+**Applied to staging and production on 2026-12-29,** after both reviews and the owner's yes. Step B (the button) comes once the server of this release is live.
+
+**What it does.** `20270118000099_bottle_art_small.sql` only adds: one empty column (`wine_bottle_art.small_path`, with a
+unique index), and the file type WebP in the private bucket `bottle-art`. Two checks keep a file one picture's: a small
+version is called `<wine id>/<picture id>-small.webp` and nothing else, and no picture itself may end in `-small.webp`.
+The second one looks at the pictures that are there: the server has only ever written `.png` and `.jpg`. Two functions are replaced so that the second file follows the first: `private.may_read_bottle_art` (whoever
+may read the picture now may read its small version, nobody else) and `private.queue_bottle_art_file` (a deleted picture
+puts both files on the list the server clears). No row, file, policy or size limit changes.
+
+**The order with the server is free.** Without 0099 the server answers a question for the small version with the picture
+itself, an upload keeps only the picture and logs `bottle_art_small_not_kept`, and the button says that the migration is
+missing. The server from before ignores what 0099 adds.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows 0098 as the last version applied remotely. **Anything else:
+stop**, and compare with §5. Push from a checkout of exactly the approved head, with its checks green. Then, read-only, on
+each target:
+
+```sql
+select count(*) as already_there from information_schema.columns
+ where table_schema = 'public' and table_name = 'wine_bottle_art' and column_name = 'small_path'; -- 0
+select count(*) as in_the_way from public.wine_bottle_art where path like '%-small.webp';         -- 0
+select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'bottle-art';
+-- f, a limit (write it down), and exactly {image/png,image/jpeg}: 0099 replaces this list, so another type would be lost
+```
+
+**Anything else: stop.**
+
+**Step A. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270118000099_bottle_art_small.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select has_column_privilege('authenticated', 'public.wine_bottle_art', 'small_path', 'select') as member_reads,  -- t (RLS)
+       has_column_privilege('authenticated', 'public.wine_bottle_art', 'small_path', 'update') as member_writes, -- f
+       has_column_privilege('anon', 'public.wine_bottle_art', 'small_path', 'select')          as visitor_reads, -- f
+       has_function_privilege('anon', 'private.may_read_bottle_art(text)', 'execute')          as visitor_asks;  -- f
+
+select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'bottle-art';
+-- f, the limit of before, {image/png,image/jpeg,image/webp}
+
+select conname, convalidated, pg_get_constraintdef(oid) from pg_constraint
+ where conrelid = 'public.wine_bottle_art'::regclass
+   and conname in ('wine_bottle_art_check', 'wine_bottle_art_small_check', 'wine_bottle_art_original_check') order by 1;
+-- three rows, each t: path in its wine's folder (as before); path not ending in -small.webp;
+-- small_path = wine_id || '/' || id || '-small.webp'
+
+select i.indisunique, i.indisvalid, pg_get_indexdef(i.indexrelid) from pg_index i
+ where i.indexrelid = 'public.wine_bottle_art_small_path_key'::regclass; -- t, t, on (small_path)
+
+select p.proname, p.prosecdef, p.proconfig, md5(replace(p.prosrc, chr(13), '')) from pg_proc p
+ where p.oid in ('private.may_read_bottle_art(text)'::regprocedure, 'private.queue_bottle_art_file()'::regprocedure) order by 1;
+-- may_read_bottle_art,   t, {search_path=""}, 2027f73f934bec7ee8180b2847da4a41
+-- queue_bottle_art_file, t, {search_path=""}, a8557bf343ab36d4260333494b86f923
+
+select tgenabled, pg_get_triggerdef(oid) from pg_trigger
+ where tgrelid = 'public.wine_bottle_art'::regclass and tgname = 'wine_bottle_art_file_gone';
+-- O, AFTER DELETE ... FOR EACH ROW EXECUTE FUNCTION private.queue_bottle_art_file()
+```
+
+**Step B. Make the small versions of the pictures that are there,** once the server of this release is live. **On staging
+first, once:** press the button on a deployment that runs on staging, and see that it says at least one was made (upload a
+picture there first when there is none). CI proves that sharp's Linux binary is among the files of the two functions and
+starts (`apps/web/scripts/sharp-trace-check.mjs`), not that it does on Vercel itself. Then on production: on
+`/admin/bottle-photos`, "Small versions", press the button until it says that was the end of the list. It takes at most 20
+at a time, changes no picture, and can be pressed again at any moment. A picture that could not be made is counted and is
+shown as it is. A file that was stored just before the function was stopped is written over by the next press; only when
+its picture is removed before that, the small file stays behind: private, under 150 kB, and shown nowhere.
+
+**Step C. Only then the first app build that asks for small versions.** A phone that was answered with the original keeps it.
+
+**Rolling back: the server only.** The server from before reads the picture itself. The small files stay behind it, are
+cleared with their picture, and harm nothing. Removing the column is a later forward migration.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0099 is applied. With
+`canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment. With `violates check
+constraint "wine_bottle_art_original_check"` a picture has a name the server never gave: stop, and look at that row.
 
 ## 2u. Release 0100 (a household corrects who made its own wine): after 0099, migration first, then the server, the app build last
 

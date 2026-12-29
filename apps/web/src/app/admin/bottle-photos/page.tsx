@@ -256,6 +256,63 @@ export default async function AdminBottlePhotosPage({
         }
       />
       <Pager page={page} pages={data.pages} href={(p) => at(filter, p)} />
+      <SmallPictures
+        state={one(params.small)}
+        counts={[one(params.made), one(params.failed), one(params.left)]}
+        after={one(params.after)}
+      />
     </>
+  );
+}
+
+/** What the last press did, from the numbers in the address: only ever numbers, never a text from there. */
+function smallResult(state: string | undefined, counts: (string | undefined)[]): string | null {
+  if (state === "missing")
+    return "Not available yet: run 20270118000099_bottle_art_small.sql first.";
+  if (state === "failed")
+    return "It stopped with an error. What was made before it is kept; try again.";
+  if (state !== "done") return null;
+  const [made, failed, left] = counts.map((n) => Math.max(0, Number.parseInt(n ?? "", 10) || 0));
+  return `${made} made${failed ? `, ${failed} could not be made (the picture itself is shown)` : ""}. ${
+    left ? `${left} to go.` : "That was the end of the list."
+  }`;
+}
+
+/** The small versions of pictures from before they were made at the upload (small-pictures/route.ts). */
+function SmallPictures({
+  state,
+  counts,
+  after,
+}: {
+  state: string | undefined;
+  counts: (string | undefined)[];
+  after: string | undefined;
+}) {
+  const result = smallResult(state, counts);
+  return (
+    <section id="small-pictures" className="mt-8 border-t border-hairline pt-5">
+      <h2 className="text-body font-semibold text-ink">Small versions</h2>
+      <p className="mt-1 max-w-prose text-small text-ink-2">
+        Lists and the app&apos;s offline copy use a small version of each finished picture. A new
+        picture gets one when it is uploaded. This makes the missing ones of older pictures, at most
+        20 at a time, and changes no picture.
+      </p>
+      {result && (
+        <Notice className="mt-3" testId="small-pictures-result">
+          {result}
+        </Notice>
+      )}
+      <form
+        action={`/admin/bottle-photos/small-pictures${
+          after ? `?after=${encodeURIComponent(after)}` : ""
+        }`}
+        method="post"
+        className="mt-3"
+      >
+        <button className={quiet}>
+          {after ? "Go on with the next ones" : "Make missing ones"}
+        </button>
+      </form>
+    </section>
   );
 }

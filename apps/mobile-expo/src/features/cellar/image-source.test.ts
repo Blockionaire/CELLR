@@ -25,6 +25,13 @@ describe("where a wine's picture comes from", () => {
     expect(source!.uri).not.toContain("access-1");
   });
 
+  it("a list asks for its small version, under a key of its own", () => {
+    expect(pictureSource({ image, art }, "thumb", BASE, A)).toMatchObject({
+      uri: `${BASE}/api/v1/bottle-art/art-1?size=small`,
+      cacheKey: "art:art-1:small",
+    });
+  });
+
   it("else the household's label photo, in the size asked, cached by its id", () => {
     expect(pictureSource({ image }, "thumb", BASE, A)).toEqual({
       uri: `${BASE}/api/v1/images/img%2F1?size=thumb`,
@@ -46,7 +53,7 @@ describe("where a wine's picture comes from", () => {
     expect(label.cacheKey).toBe(pictureSource({ image }, "thumb", BASE, A)!.cacheKey);
     expect(label.uri).toContain("size=thumb");
     expect(label.headers).toEqual({});
-    expect(pictureSource({ image, art }, "photo", BASE, saved)!.cacheKey).toBe("art:art-1");
+    expect(pictureSource({ image, art }, "photo", BASE, saved)!.cacheKey).toBe("art:art-1:small");
     // one that was not on the phone is asked for again when there is a connection
     expect(label.tried).not.toBe(pictureSource({ image }, "thumb", BASE, A)!.tried);
     // these are never kept on the phone: the cellar draws its own label, and a person their initials
@@ -71,15 +78,15 @@ describe("where a wine's picture comes from", () => {
     const wine = { image, art: { id: "a1", width: 1, height: 3 } };
     const saved = savedPictures("user-a");
     const first = pictureSource(wine, "photo", "https://cellr.test", saved)!;
-    expect(first.cacheKey).toBe("art:a1");
+    expect(first.cacheKey).toBe("art:a1:small");
     const next = pictureSource(wine, "photo", "https://cellr.test", saved, first.tried)!;
     expect(next.cacheKey).toBe("image:p1:thumb");
     // that one failed too: no going back and forth
     expect(pictureSource(wine, "photo", "https://cellr.test", saved, first.tried)).toEqual(next);
     // with a connection nothing changes, nor for a wine without a photo
     const token = { value: "t", person: "user-a" };
-    const online = pictureSource(wine, "thumb", "https://cellr.test", token, "art:a1")!;
-    expect(online.cacheKey).toBe("art:a1");
+    const online = pictureSource(wine, "thumb", "https://cellr.test", token, "art:a1:small")!;
+    expect(online.cacheKey).toBe("art:a1:small");
     const bare = pictureSource(
       { ...wine, image: null },
       "thumb",
@@ -87,6 +94,6 @@ describe("where a wine's picture comes from", () => {
       saved,
       first.tried,
     );
-    expect(bare!.cacheKey).toBe("art:a1");
+    expect(bare!.cacheKey).toBe("art:a1:small");
   });
 });

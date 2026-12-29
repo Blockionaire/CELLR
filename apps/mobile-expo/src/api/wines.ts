@@ -2,6 +2,7 @@ import {
   MergeWineSchema,
   SetFavoriteSchema,
   UpdateWineSchema,
+  type MergeLosses,
   type MergeWineResult,
   type UpdateWine,
   type WineDetail,
@@ -53,6 +54,18 @@ export const mergeWine = async (
   api.post<MergeWineResult>(
     `/wines/${at(wineId)}/merge`,
     MergeWineSchema.parse({ intoWineId, year }),
+  );
+
+/** `GET /wines/:id/merge?into=`: what that merge would take away for good. An older server has no such answer (405). */
+export const fetchMergeLosses = (
+  api: ApiClient,
+  wineId: string,
+  intoWineId: string,
+  signal?: AbortSignal,
+): Promise<MergeLosses> =>
+  api.get<MergeLosses>(
+    `/wines/${at(wineId)}/merge?into=${at(intoWineId)}`,
+    signal ? { signal } : undefined,
   );
 
 /** `GET /wines/:id/sources`: which sources may be credited now. 404 while the server does not show them. */

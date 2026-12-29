@@ -354,6 +354,13 @@ describe("route wrappers", () => {
     });
 
     it("a picture that is never kept (an avatar, a household's own) is private, no-store", () => {
+      // one that stands in for a better one is kept for a day; what may not be kept at all still is not
+      expect(imageResponse(bytes, { forNow: true }).headers.get("Cache-Control")).toBe(
+        "private, max-age=86400",
+      );
+      expect(
+        imageResponse(bytes, { forNow: true, noStore: true }).headers.get("Cache-Control"),
+      ).toBe("private, no-store");
       expect(imageResponse(bytes, { noStore: true }).headers.get("Cache-Control")).toBe(
         "private, no-store",
       );
@@ -411,6 +418,23 @@ describe("route wrappers", () => {
     })(new Request("https://cellr.test/x"), ctxFor());
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toBe("nope");
+  });
+  it("authed: startedAt is when the request came in, before the sign-in and the household check", async () => {
+    let t = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => t);
+    activeHousehold.mockImplementationOnce(async () => {
+      t += 3_000; // a slow database
+      return { id: ACTIVE, currency: "EUR" };
+    });
+    try {
+      const res = await authed(async ({ startedAt }) => ({ startedAt, now: t }))(
+        post({}, { "x-cellr-household": ACTIVE }),
+        { params: Promise.resolve({}) },
+      );
+      expect(await res.json()).toEqual({ startedAt: 1_000, now: 4_000 });
+    } finally {
+      clock.mockRestore();
+    }
   });
   it("open: does not require a session but still checks the origin", async () => {
     const handler = open<{ id: string }>(async () => ({ ok: true }));

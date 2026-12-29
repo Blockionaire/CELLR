@@ -655,7 +655,7 @@ const components = [
     status: "implemented",
     summary: "Photo contributions, points, published 2D bottle art",
     responsibility:
-      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees. A photo may carry its place (front, back, extra) and is stored with a hash of its bytes (migration 0061). The sender can withdraw a contribution that is still waiting (DELETE /bottle-photos/[submissionId], withdraw_bottle_photos): its rows go and the points it earned are taken back in one database step, then the files are removed with the service role; a published picture is not touched. Maintenance of the raw photos is a script run by hand (scripts/bottle-photo-maintenance.mjs over lib/bottle-photo-maintenance.ts; it reads CELLR_MAINT_SUPABASE_URL and CELLR_MAINT_SERVICE_KEY, names only here): a sweep of files no row names, and a retention purge that does nothing while the periods in private.bottle_photo_settings are unset, as they ship. Nothing schedules it and no route or screen calls it.",
+      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees. Of each picture the server makes a small version once (WebP, 640 px, sharp; server/bottle-library/small.ts), at the upload or for older pictures when an admin presses the button; GET /bottle-art/[id]?size=small serves it by the same rules as the picture, and the picture itself while there is none or migration 0099 is not applied. A photo may carry its place (front, back, extra) and is stored with a hash of its bytes (migration 0061). The sender can withdraw a contribution that is still waiting (DELETE /bottle-photos/[submissionId], withdraw_bottle_photos): its rows go and the points it earned are taken back in one database step, then the files are removed with the service role; a published picture is not touched. Maintenance of the raw photos is a script run by hand (scripts/bottle-photo-maintenance.mjs over lib/bottle-photo-maintenance.ts; it reads CELLR_MAINT_SUPABASE_URL and CELLR_MAINT_SERVICE_KEY, names only here): a sweep of files no row names, and a retention purge that does nothing while the periods in private.bottle_photo_settings are unset, as they ship. Nothing schedules it and no route or screen calls it.",
     inputs: ["Contributed photos", "Published art"],
     outputs: [
       "Submissions and points",
@@ -663,6 +663,7 @@ const components = [
       "Withdrawals: rows, points and files gone",
     ],
     sources: [W + "server/bottle-library/", "scripts/bottle-photo-maintenance.mjs"],
+    packages: ["sharp"],
     routes: [
       "/api/v1/bottle-art/[id]",
       "/api/v1/bottle-photos",
@@ -696,7 +697,7 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Country, region and appellation are compared as one place against a fixed list: what is printed is never replaced, a country the label does not name is worked out from an unmistakable appellation or region and marked as worked out, and a country that does not fit is held against no wine. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan. The model's time ends 5 s before the route's limit, counted from when the request came in (server/ai/label-deadline.ts, shared with Koopcheck), so the usage is recorded and a failed scan given back before the platform stops the request; a request to the model that no longer fits is not sent.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [
@@ -1265,7 +1266,10 @@ const components = [
       W + "server/ai/index.ts",
       W + "server/ai/consent.ts",
       W + "server/ai/evaluation.ts",
+      W + "server/ai/label-deadline.ts",
       W + "server/ai/openai.ts",
+      // tests only: the provider above on a clock the test holds
+      W + "server/ai/slow-provider.fixture.ts",
       W + "server/ai/budget.ts",
       W + "server/ai/models.ts",
       W + "server/ai/pricing.ts",
@@ -1295,7 +1299,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on. Since 1.164.0 (B9) a label scan and a Koopcheck photo take a ticket (limiter.ticket): their place in the scans budget is reserved atomically before the AI call (reserve_app_rate_limit, migration 0097) and given back when no label was read (release_app_rate_limit: only the person's own, only app:scans, only once, only within 120 s), so a refused, timed-out, unreadable, empty or failed-on-our-side reading never counts, and parallel scans can never pass the budget. What the AI charged is recorded for the budgets either way. Without 0097 (function missing) the scan is counted up front as before. Failing on purpose stays bounded by the uploads budget, which is never given back, the person's money share and the platform budget.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -1515,12 +1519,13 @@ const components = [
     status: "implemented",
     summary: "Label photos, contributions, 2D art, catalogue labels",
     responsibility:
-      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role). Since migration 0085 an account deletion lists every label photo file it frees in private.storage_deletions in the same transaction (removed and crossed off by the server, so a crash forgets none), and private.bottle_art_sources keeps which contributions a published picture was made from, history included.",
+      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role). Since migration 0085 an account deletion lists every label photo file it frees in private.storage_deletions in the same transaction (removed and crossed off by the server, so a crash forgets none), and private.bottle_art_sources keeps which contributions a published picture was made from, history included. Since migration 0099 a finished picture can have a small version (wine_bottle_art.small_path), read by the same people and cleared with it.",
     inputs: [],
     outputs: [],
     sources: [
       M + "20261110000033_bottle_photo_contribution_status.sql",
       M + "20261211000061_bottle_photo_roles.sql",
+      M + "20270118000099_bottle_art_small.sql",
     ],
     tables: [
       "bottle_art_orphans",
@@ -1538,10 +1543,13 @@ const components = [
     status: "implemented",
     summary: "Insights, valuations, shared profiles, tastings, preferences",
     responsibility:
-      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person). A lookup that found no price is in valuation_misses (migration 0090): its day, a fingerprint of what was asked and what other vintages cost, which is no value and in no total. How lookups end is counted per day in private.price_lookup_counts (0090, outside the generated types), without a wine, person or household.",
+      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person). A lookup that found no price is in valuation_misses (migration 0090): its day, a fingerprint of what was asked and what other vintages cost, which is no value and in no total. How lookups end is counted per day in private.price_lookup_counts (0090, outside the generated types), without a wine, person or household. Checked wine profiles for everyone with exactly the same wine are prepared in private.checked_wine_profiles and private.checked_profile_claims (0098, a draft; outside the generated types; no household or person in them, reached only through functions of the service role): nothing calls them yet, so there is no edge to them.",
     inputs: [],
     outputs: [],
-    sources: [M + "20261030000022_shared_wine_profiles.sql"],
+    sources: [
+      M + "20261030000022_shared_wine_profiles.sql",
+      M + "20270117000098_checked_wine_profiles.sql",
+    ],
     tables: [
       "shared_wine_profiles",
       "taste_preferences",
@@ -2245,6 +2253,8 @@ const edges: SystemEdge[] = [
     expo("api/wines.ts", "api.put(`/wines/${at(wineId)}/favorite`"),
     expo("api/wines.ts", "api.patch<WineDetail>(`/wines/${at(wineId)}`"),
     expo("api/wines.ts", "`/wines/${at(wineId)}/merge`"),
+    // what that merge would take away, asked before it is confirmed
+    expo("api/wines.ts", "`/wines/${at(wineId)}/merge?into=${at(intoWineId)}`"),
     expo("api/wines.ts", "api.get<WineSourcesData>(`/wines/${at(wineId)}/sources`"),
     expo("api/wines.ts", "api.get<WineRatingsData>(`/wines/${at(wineId)}/ratings`"),
     expo("api/extras.ts", "api.get<ExtrasView>(`/cellar/${at(vintageId)}/extras`"),
@@ -2409,6 +2419,14 @@ const edges: SystemEdge[] = [
     "every admin read and action",
     web("app/admin/page.tsx", "@/server/admin/service"),
   ),
+  edge(
+    "admin-portal",
+    "svc-bottle-library",
+    "request",
+    "make the small version of a picture, at its upload or by the button for older ones",
+    web("app/admin/wines/[id]/art/route.ts", 'from "@/server/bottle-library/small"'),
+    web("app/admin/bottle-photos/small-pictures/route.ts", 'from "@/server/bottle-library/small"'),
+  ),
 
   // Edge → core
   edge(
@@ -2462,6 +2480,17 @@ const edges: SystemEdge[] = [
     "request",
     "servicesFor(ctx)",
     web("app/api/v1/scans/route.ts", "servicesFor(ctx)"),
+  ),
+  edge(
+    "api-v1",
+    "ai-gateway",
+    "control",
+    "the two label photo routes (POST /scans, Koopcheck's recognize) set the model's time from when the request came in; they call no model themselves",
+    web("app/api/v1/scans/route.ts", "const timeLeftMs = labelTimeLeft(startedAt);"),
+    web(
+      "app/api/v1/sommelier/purchase-check/recognize/route.ts",
+      "const timeLeftMs = labelTimeLeft(startedAt);",
+    ),
   ),
   edge(
     "api-v1",
@@ -2913,6 +2942,10 @@ const edges: SystemEdge[] = [
     "data-read",
     "bottle-art",
     web("server/bottle-library/repository.ts", 'storage.from("bottle-art")'),
+    web(
+      "server/bottle-library/repository.ts",
+      'storage.from("bottle-art").download(data.small_path)',
+    ),
   ),
   edge(
     "svc-bottle-library",
@@ -3001,7 +3034,7 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "rate-limiter",
     "scan limit, sized by the household's plan",
-    "const spendScan = async () => limiter.enforce(scanLimitOf(",
+    "const scanRoom = async () => limiter.ticket(scanLimitOf(",
   ),
   edge(
     "svc-scans",
@@ -3118,8 +3151,9 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-community",
     "data-write",
-    "review moderation (admin, service role)",
+    "review moderation (admin, service role); how many reviews of their own a member published from a wine about to be merged (only the number)",
     web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
+    web("server/privileged/server-calls.ts", '.from("community_reviews")'),
   ),
   edge(
     "data-community",
@@ -3486,6 +3520,10 @@ const edges: SystemEdge[] = [
     web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     // reads only: when a refused person can go on (0080)
     web("server/privileged/rate-limits.ts", '.rpc("app_rate_limit_retry_after"'),
+    // B9 (0097; without it the app counts up front): a scan's place reserved, and given back when
+    // no label was read, at most 20 times per person and hour
+    web("server/privileged/rate-limits.ts", 'db.rpc("reserve_app_rate_limit"'),
+    web("server/privileged/rate-limits.ts", 'db.rpc("release_app_rate_limit"'),
     // admin reads only: the use of each limit, counts without user ids (0080)
     web("server/privileged/admin.ts", '"admin_rate_limit_usage"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
@@ -3537,6 +3575,11 @@ const edges: SystemEdge[] = [
     web("server/privileged/server-calls.ts", 'writer().rpc("catalog_vintage_as_user"'),
     web("server/privileged/server-calls.ts", 'writer().rpc("merge_wines_as_user"'),
     ev(M + "20261227000077_server_calls_expand.sql", "perform private.act_as(p_actor);"),
+    // 0096: a merge keeps the grapes, prices, values and photos of the wine that goes, or is refused
+    ev(
+      M + "20270115000096_merge_keeps_data.sql",
+      "create or replace function public.merge_wines(p_source uuid, p_target uuid)",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3844,7 +3887,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089); and correcting who made a wine at the moment it is merged, looked up, priced or corrected by somebody else (0100)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089), and while another member merges into the same wine, saves its own value, a price arrives, or a year, its alcohol or the grapes are being corrected, which loses none of them, never mixes grapes, and never deadlocks with a bottle being added (0096); where bottles of two years meet a merge head-on, at most one of the two is undone, whole; and a bottle photo sent or withdrawn, a picture or another member's review published, a price lookup begun or a catalogue link made at that moment, which is waited for and then kept or refuses the merge; and correcting who made a wine at the moment it is merged, looked up, priced or corrected by somebody else (0100)",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
@@ -3854,6 +3897,10 @@ const edges: SystemEdge[] = [
     // 0089: a wish added to the wine that stays, and to the extra, at the moment of the merge
     ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
     ev("scripts/db-avatar-and-merge-concurrency.sh", "merge_wines_as_user"),
+    // 0096: what a merge keeps
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "insert into public.vintage_valuations"),
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "public.withdraw_bottle_photos_as_user"),
+    // 0100: a correction beside a merge, a look-up, a price and another correction
     ev(".github/workflows/ci.yml", "bash scripts/db-correct-producer-concurrency.sh"),
     ev("scripts/db-correct-producer-concurrency.sh", "public.correct_wine_producer("),
   ),
@@ -3972,7 +4019,7 @@ const edges: SystemEdge[] = [
     "rate-limiter",
     "request",
     "scan limit",
-    web("server/purchase-check/service.ts", "spendScan"),
+    web("server/purchase-check/service.ts", "ticket = await deps.scanRoom()"),
   ),
   edge(
     "svc-purchase-check",

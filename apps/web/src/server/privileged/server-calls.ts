@@ -43,6 +43,30 @@ export function serverCalls(userId: string) {
     // who made a wine of the household's own (0100)
     correctProducer: (a: ArgsOf<"correct_wine_producer">) =>
       writer().rpc("correct_wine_producer", as(a)),
+    /**
+     * How many reviews this person published from this household's tastings of a wine: only the number, since a review
+     * is readable for the server alone (0052). Someone else's are not counted: a merge that would delete one is refused
+     * (0096). The person's membership is checked first. 0 before that database step.
+     */
+    async publishedReviewsOn(householdId: string, wineId: string): Promise<number> {
+      const db = writer();
+      await assertMember(db, userId, householdId);
+      const { count, error } = await db
+        .from("community_reviews")
+        .select("id, tastings!inner(household_id, wine_vintages!inner(wine_id))", {
+          count: "exact",
+          head: true,
+        })
+        .eq("status", "published")
+        .eq("user_id", userId)
+        .eq("tastings.household_id", householdId)
+        .eq("tastings.wine_vintages.wine_id", wineId);
+      if (error && isMissingTable(error)) return 0;
+      if (error) throw mapDbError(error);
+      // a count that did not come is not "none": the screen then says it could not be checked
+      if (count === null) throw new DomainError("INTERNAL");
+      return count;
+    },
     sendFriendRequest: (a: ArgsOf<"send_friend_request_as_user">) =>
       writer().rpc("send_friend_request_as_user", as(a)),
     // blocking and reporting (0086)

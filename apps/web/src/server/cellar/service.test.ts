@@ -298,6 +298,9 @@ function fakeRepo(
     async mergeWines() {
       return 0;
     },
+    async mergeLosses() {
+      return null;
+    },
     async latestImageRef() {
       return null;
     },

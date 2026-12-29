@@ -398,9 +398,10 @@ Each is a signal to check, not a verdict.
 - `public-text.ts`: text that may not be shown to strangers (markup, links, contact details, instructions to an AI) and
   claims a wine profile should not make (health, awards, money).
 
-One clearly read scan that the person confirmed is enough, and a wine needs no outside record. What still has to come from
-the server: its own reading of the label with its text, a colour for sparkling, sweet and fortified wine, and whether the
-bottle size was read or chosen.
+One clearly read scan that the person confirmed is enough, for a wine that our dataset or a public website knows (decided by
+the owner; `docs/MIGRATIONS.md`, "Release 0098", says what counts as evidence). What still has to come from the server: that
+evidence, its own reading of the label with its text, a colour for sparkling, sweet and fortified wine, and whether the bottle
+size was read or chosen.
 
 **Conditions for the first caller.** The rules hold a name against the label's words, but cannot see that a word is
 missing from the name when it is not on a list. Before anything is shared, one of these must be in place: a label reader
@@ -410,22 +411,30 @@ whose mistakes on these three were measured on real labels, or a second, separat
 - _Two estates with the same name_ in one place.
 - _A house's own numbering_ ("MV17", "Itération"), which tells two releases apart without a word such as "edition".
 
-A printed base year or disgorgement is no part of the identity, so a look-up by key finds one profile for all of them.
-`compareIdentities` tells them apart only when it is given the text of both labels.
+Two more hold from the first call on: the text of a label never reaches the research prompt, not as an instruction and not as
+a fact to repeat; and the server sends the database the domain's own match strings (`docs/MIGRATIONS.md`, "Release 0098").
+
+**Owed in the pull request that adds the first caller** (code, with tests):
+
+- _A whole origin beside a smaller place._ "California" must not be shared when the label also prints a known smaller place
+  ("Napa Valley", "Wine of Origin Stellenbosch", "Barossa Valley", "Valle de Uco"). An address is no such place ("bottled
+  by …, Napa, CA"). To be tuned on real label photos, on a developer's own machine; the photos stay out of the repository.
+- _A base year is a release._ "Base 2018" becomes part of the identity: two that both show another one are different, and one
+  that shows it beside one that does not is unresolved. Today it is no part of it, so a look-up by key finds one profile for
+  every base year, and `compareIdentities` sees a difference only when it is given the text of both labels.
+- _"Wine of Australia" and "Product of Italy"_ name a country and no place: "wine of" and "product of" are not places.
+- _A print run must not hide a batch._ "Batch 3, 500 bottles" still names batch 3.
 
 **Known limits.**
 
 - _Lists of words are never complete._ An instruction or a claim in other words passes `public-text.ts`. A shared text is
   therefore always a stranger's text: shown as plain text, and given to any later prompt as data, never as instructions.
 - _A personalised label is not recognised._ "Voor Opa" beside a real house reads like any other cuvée, and the name on it
-  may be a person's. **Proposed safeguard, not decided:** a profile is only stored as shared when the wine is also known
-  from outside this one household: an outside record we may use names the same wine, or a second household has exactly the
-  same identity. Until then the first household keeps its profile, and beside it only a fingerprint of the identity (no
-  words), which goes when that household goes. The same household's second scan is no proof: it is the same label.
-  - Cost to sharing: none for a wine with a record. Any other wine is researched twice instead of once, by its first two
-    households, and is shared from the third on; a wine only one household ever has is never shared, which costs nothing.
-  - What is left: two households with the same personalised bottle. Only somebody with that same label finds the profile,
-    as long as shared profiles are looked up by exact identity and never listed, searched or suggested.
+  may be a person's. So a profile is only stored as shared when our dataset or a public website knows that exact wine, by
+  producer and wine name (decided by the owner). Any other wine stays private in each household that has it, also when several
+  households scan the same label, as two guests of one wedding would.
+  - Cost: a wine without such evidence is researched once for every household that has it.
+  - What is left: a personalised label that a public page names by producer and wine name.
 
 Develop a curated, reusable catalogue of confirmed wine identities, with trustworthy provenance:
 

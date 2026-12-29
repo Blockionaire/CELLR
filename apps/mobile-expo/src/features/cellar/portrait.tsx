@@ -1,7 +1,7 @@
-import { formatVintage } from "@cellr/domain";
+import { BOTTLE_ART_SMALL, formatVintage } from "@cellr/domain";
 import { Image } from "expo-image";
 import { useState } from "react";
-import { View, type Animated, type StyleProp, type ViewStyle } from "react-native";
+import { PixelRatio, View, type Animated, type StyleProp, type ViewStyle } from "react-native";
 import { pictureLoaded } from "../../offline/picture-came";
 import { BOTTLE_ASPECT, BottleGlyph, labelMark, useStage } from "../../ui/bottle";
 import { Glow } from "../../ui/glow";
@@ -59,7 +59,12 @@ export function BottlePortrait({
   const [loaded, setLoaded] = useState<string | null>(null);
   // only the bottle picture stands in for the drawn bottle: a label photo is a print, not a bottle
   const source = wine.art
-    ? pictureSource({ image: null, art: wine.art }, "thumb", base, accessToken)
+    ? pictureSource(
+        { image: null, art: wine.art },
+        height * PixelRatio.get() > BOTTLE_ART_SMALL.edge ? "photo" : "thumb",
+        base,
+        accessToken,
+      )
     : null;
   const showing = source !== null && failed !== source.tried;
   const aspect = source?.aspect ?? BOTTLE_ASPECT;

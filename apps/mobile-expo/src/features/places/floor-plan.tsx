@@ -48,6 +48,8 @@ export interface FloorPlanProps {
   onHold: (bottle: PlacedBottle) => void;
   /** A tapped empty spot: put a bottle in it (fill-spot-sheet.tsx). Absent: empty spots are only looked at. */
   onFree?: ((cell: Cell) => void) | undefined;
+  /** The empty spot of this place whose sheet is open now: it is ringed in gold. Null: none. */
+  asking?: { row: number; col: number } | null;
   /** The place itself, spot by spot (and for spots too small to tap). */
   onOpen: () => void;
   /** The wine cooler the place is built as on the website (templates.ts), or null: drawn as its kind. */
@@ -81,6 +83,7 @@ export function FloorPlan({
   onBottle,
   onHold,
   onFree,
+  asking = null,
   onOpen,
   cooler = null,
 }: FloorPlanProps) {
@@ -168,6 +171,7 @@ export function FloorPlan({
                 />
               ) : onFree ? (
                 <FreeSpot
+                  asked={asking?.row === cell.row && asking.col === cell.col}
                   col={cell.col}
                   key={`${cell.row}:${cell.col}`}
                   layout={layout}
@@ -471,7 +475,10 @@ const FreeSpot = memo(function FreeSpot({
   layout,
   t,
   onFree,
+  asked,
 }: {
+  /** Its sheet is open. */
+  asked: boolean;
   row: number;
   col: number;
   layout: FrontLayout;
@@ -497,6 +504,7 @@ const FreeSpot = memo(function FreeSpot({
           height: size,
           borderRadius: size / 2,
         },
+        asked ? styles.asked : null,
         pressed ? styles.touched : null,
       ]}
     />
@@ -510,5 +518,12 @@ const styles = StyleSheet.create({
   spot: { position: "absolute" },
   // a bottle under a finger catches the light
   touched: { backgroundColor: "rgba(255,255,255,0.22)" },
+  // the empty spot whose sheet is open: the highlight's gold ring with its dark edge
+  asked: {
+    borderWidth: 2.5,
+    borderColor: RING,
+    backgroundColor: "rgba(255,255,255,0.22)",
+    boxShadow: `0 0 0 1px ${RING_EDGE}, 0 0 8px 2px ${RING}`,
+  },
   pressed: { opacity: 0.85 },
 });
