@@ -32,11 +32,14 @@ export const wineDetail = (
 /** The household's own wines a new one nearly is, by name: one tap takes that wine instead. */
 export function NearWines({
   near,
+  body,
   bottles,
   onPick,
   t,
 }: {
   near: readonly NearWine[];
+  /** What they look like: the label that was photographed, or what was typed. */
+  body: string;
   /** How many bottles there are of each wine. */
   bottles: ReadonlyMap<string, number>;
   onPick: (wine: WineSummary) => void;
@@ -52,7 +55,7 @@ export function NearWines({
           {t("scan.chooseTitle")}
         </Text>
         <Text tone="ink2" variant="small">
-          {t("scan.chooseBody")}
+          {body}
         </Text>
       </View>
       {near.map(({ wine, reasons }) => (

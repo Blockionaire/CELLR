@@ -351,6 +351,9 @@ export function PairsSection({ vintageId }: { vintageId: string }) {
   );
 }
 
+/** Said of which vintage, and what: "Look it up anyway" is remembered until the page is loaded anew. */
+const lookedAnyway = new Set<string>();
+
 /**
  * What a bottle is worth now: your own number if you gave one, else the latest value looked up on the web, with
  * the pages it came from, and how it moved. A new lookup at most once a month, and two weeks after one that found none.
@@ -390,6 +393,7 @@ export function WorthSection({
   /** The wine it was said of: another vintage's page starts again. */
   const [toldOf, setToldOf] = useState<string | null>(null);
   const told = missing !== null && toldOf === vintageId;
+  const known = missing && `${vintageId} ${missing.maker} ${missing.year}`;
 
   if (!data?.ready) return null;
   const view: VintageInsightView = data;
@@ -413,6 +417,12 @@ export function WorthSection({
       if (kept?.priceMiss && kept.nextValuationAt) return;
       setLookupError(noPrice ? t("valueNotFound") : message(e));
     }
+  }
+
+  function askPrice() {
+    if (known && !told && !lookedAnyway.has(known)) return setToldOf(vintageId);
+    if (known) lookedAnyway.add(known);
+    void lookup();
   }
 
   async function submitValue(event: FormEvent) {
@@ -447,6 +457,26 @@ export function WorthSection({
               <div role="status" className="empty:hidden">
                 {told && <PriceMissingNote missing={missing} producer={wine.producer} />}
               </div>
+              {/* the same button, so the keyboard stays where it was; Enter held down does not press it again, past
+                  what is said */}
+              <Button
+                size="sm"
+                variant={v ? "ghost" : "secondary"}
+                loading={valuate.isPending || (automatic && !v)}
+                onClick={askPrice}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.repeat) e.preventDefault();
+                }}
+              >
+                {valuate.isPending
+                  ? t("valueLooking")
+                  : told
+                    ? t("valueAnyway")
+                    : v
+                      ? t("valueAgain")
+                      : t("valueLookup")}
+              </Button>
+              {/* after it, so that Tab goes on to them */}
               {told && (
                 <div className="flex flex-wrap gap-2">
                   {missing.maker && (
@@ -461,21 +491,6 @@ export function WorthSection({
                   )}
                 </div>
               )}
-              {/* the same button, so the keyboard stays where it was */}
-              <Button
-                size="sm"
-                variant={v ? "ghost" : "secondary"}
-                loading={valuate.isPending || (automatic && !v)}
-                onClick={() => (missing && !told ? setToldOf(vintageId) : void lookup())}
-              >
-                {valuate.isPending
-                  ? t("valueLooking")
-                  : told
-                    ? t("valueAnyway")
-                    : v
-                      ? t("valueAgain")
-                      : t("valueLookup")}
-              </Button>
             </>
           ) : (
             <p className="text-caption text-ink-2">

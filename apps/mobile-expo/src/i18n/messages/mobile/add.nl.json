@@ -7,6 +7,7 @@
     "choose": "Kies een wijn"
   },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "nearTyped": "Je hebt wijnen die lijken op wat je hebt ingevuld.",
   "fillIn": "Wijn zelf invullen",
   "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
   "fillInOffline": "Je bent offline. Je kunt de wijn nu invullen; voor het toevoegen van de fles is verbinding nodig. Wat je invult, blijft op deze iPhone bewaard.",

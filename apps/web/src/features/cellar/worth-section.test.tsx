@@ -40,11 +40,16 @@ vi.mock("@tanstack/react-query", async (original) => ({
 
 /** Before a price is looked up: what is missing is said first, once, and it can be looked up all the same. */
 const fill = { year: vi.fn(), maker: vi.fn() };
+let wines = 0;
 const page = (
   producer: string,
   type: WineType,
   year: number | null,
-  { locale = "en", bottles = true }: { locale?: "en" | "nl"; bottles?: boolean } = {},
+  {
+    locale = "en",
+    bottles = true,
+    vintageId = `v${++wines}`,
+  }: { locale?: "en" | "nl"; bottles?: boolean; vintageId?: string } = {},
 ) =>
   livePage(
     (node: ReactNode) =>
@@ -62,7 +67,7 @@ const page = (
       ),
     () =>
       WorthSection({
-        vintageId: "v",
+        vintageId,
         currency: "EUR",
         wine: { producer, type },
         year,
@@ -97,7 +102,9 @@ describe("looking up a price", () => {
     const worth = page("Gewurztraminer", "white", 2019);
     await worth.press("Look up the value");
     expect(lookUp).not.toHaveBeenCalled();
-    expect(worth.text()).toContain("“Gewurztraminer” is a grape. Who made the wine?");
+    expect(worth.text()).toContain(
+      "“Gewurztraminer” is a grape. Who made the wine? If that isn't the maker,",
+    );
     expect(worth.text()).not.toContain("Fill in the vintage");
     await worth.press("Choose the right wine");
     expect(fill.maker).toHaveBeenCalledOnce();
@@ -110,6 +117,34 @@ describe("looking up a price", () => {
     await none.press("Look up the value");
     expect(none.text()).toContain("This wine has no vintage");
     expect(none.text()).not.toContain("Fill in the vintage");
+  });
+
+  it("goes on from the same button to what puts it right, and not past what it said while Enter is held", async () => {
+    const worth = page("Riesling", "white", null);
+    await worth.press("Look up the value");
+    const at = ["Look it up anyway", "Choose the right wine", "Fill in the vintage"].map((words) =>
+      worth.text().indexOf(words),
+    );
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).not.toContain(-1);
+    await worth.holdEnter("Look it up anyway");
+    expect(lookUp).not.toHaveBeenCalled();
+    await worth.press("Look it up anyway");
+    expect(lookUp).toHaveBeenCalledOnce();
+  });
+
+  it("says it once of a wine that has no vintage: looked up anyway, it is not asked again", async () => {
+    const asked = page("Trimbach", "white", null, { vintageId: "nv" });
+    await asked.press("Look up the value");
+    await asked.press("Look it up anyway");
+    const later = page("Trimbach", "white", null, { vintageId: "nv" });
+    await later.press("Look up the value");
+    expect(lookUp).toHaveBeenCalledTimes(2);
+    expect(later.text()).not.toContain("no vintage");
+    // something else is missing of it now, or it is another wine: said as before
+    await page("Riesling", "white", null, { vintageId: "nv" }).press("Look up the value");
+    await page("Trimbach", "white", null).press("Look up the value");
+    expect(lookUp).toHaveBeenCalledTimes(2);
   });
 
   it("in Dutch too", async () => {

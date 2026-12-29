@@ -1968,7 +1968,7 @@
     "valueLookup": "Look up the value",
     "valueAnyway": "Look it up anyway",
     "valueNoYear": "This wine has no vintage, so the price found may be for another year.",
-    "valueNoMaker": "Without its maker, the price found may be for another wine. If the right wine is among yours too, you can move the bottles there.",
+    "valueNoMaker": "If that isn't the maker, the price found may be for another wine. If the right wine is among yours too, you can move the bottles there.",
     "valueFillYear": "Fill in the vintage",
     "valueFillMaker": "Choose the right wine",
     "valueLooking": "Looking up prices…",

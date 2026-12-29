@@ -384,7 +384,13 @@ function DetailsStep({
         problem={problem}
         t={t}
       />
-      <NearWines bottles={own.bottles} near={near} onPick={onPick} t={t} />
+      <NearWines
+        body={t("mobile.add.nearTyped")}
+        bottles={own.bottles}
+        near={near}
+        onPick={onPick}
+        t={t}
+      />
       <CheckList
         fields={fields}
         lines={lines}

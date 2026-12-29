@@ -39,6 +39,9 @@ import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
 import { trustWords } from "./value-trust";
 
+/** Said of which vintage, and what: "Look it up anyway" is remembered until the app is closed, not asked each time. */
+const lookedAnyway = new Set<string>();
+
 /**
  * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
  * looked up on the web with the pages it came from, and how it moved. Looked up only for a tap, and at most once a
@@ -84,6 +87,12 @@ export function WorthSection({
   /** The first tap says what is missing, the next one looks up. */
   const [told, setTold] = useState(false);
   const saying = missing !== null && told;
+  const known = missing && `${vintageId} ${missing.maker} ${missing.year}`;
+  const lookup = () => {
+    if (known && !told && !lookedAnyway.has(known)) return setTold(true);
+    if (known) lookedAnyway.add(known);
+    ask.ask();
+  };
   if (!view?.ready) return null;
   const looked = view.valuation !== null;
   return (
@@ -108,7 +117,7 @@ export function WorthSection({
                 ? t("valueLooking")
                 : t(saying ? "valueAnyway" : looked ? "valueAgain" : "valueLookup")
             }
-            onPress={() => (missing && !told ? setTold(true) : ask.ask())}
+            onPress={lookup}
           />
         </>
       ) : (

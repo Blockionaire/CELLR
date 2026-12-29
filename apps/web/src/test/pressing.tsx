@@ -13,6 +13,7 @@ import type { ComponentType, ReactNode } from "react";
  */
 const kept: { state: unknown[]; at: number | null } = { state: [], at: null };
 const doing: ((event: unknown) => unknown)[] = [];
+const keys = new Map<number, (event: unknown) => unknown>();
 
 export const keepingState = (react: typeof import("react")) => ({
   ...react,
@@ -34,6 +35,7 @@ const marked = (part: unknown, event: "onClick" | "onChange") => {
   return function Marked(props: Props) {
     const act = props[event] as ((event: unknown) => unknown) | undefined;
     const n = doing.push(act ?? (() => undefined)) - 1;
+    if (props["onKeyDown"]) keys.set(n, props["onKeyDown"] as (event: unknown) => unknown);
     return <Part {...props} data-does={n} />;
   };
 };
@@ -70,8 +72,13 @@ export function livePage(draw: (node: ReactNode) => string, view: () => ReactNod
   }
   const again = () => {
     doing.length = 0;
+    keys.clear();
     html = draw(<Page />);
   };
+  const button = (words: string) =>
+    [...html.matchAll(/(<button\b[^>]*>)([\s\S]*?)<\/button>/g)].find(
+      ([, , inside]) => textOf(inside!) === words,
+    )?.[1];
   const act = async (tag: string | undefined, what: string, event: unknown) => {
     const n = tag?.match(/data-does="(\d+)"/)?.[1];
     if (n === undefined) throw new Error(`Not on the page: ${what}`);
@@ -85,14 +92,19 @@ export function livePage(draw: (node: ReactNode) => string, view: () => ReactNod
     text: () => textOf(html),
     /** What a field holds. */
     value: (label: string) => textOf(fieldOf(html, label)?.match(/\svalue="([^"]*)"/)?.[1] ?? ""),
-    press: (words: string) =>
-      act(
-        [...html.matchAll(/(<button\b[^>]*>)([\s\S]*?)<\/button>/g)].find(
-          ([, , inside]) => textOf(inside!) === words,
-        )?.[1],
-        words,
-        { preventDefault: () => undefined },
-      ),
+    press: (words: string) => act(button(words), words, { preventDefault: () => undefined }),
+    /** Enter still held down on a button: a browser presses it again, unless the button stops that. */
+    holdEnter: async (words: string) => {
+      const tag = button(words);
+      let stopped = false;
+      const preventDefault = () => void (stopped = true);
+      keys.get(Number(tag?.match(/data-does="(\d+)"/)?.[1]))?.({
+        key: "Enter",
+        repeat: true,
+        preventDefault,
+      });
+      if (!stopped) await act(tag, words, { preventDefault });
+    },
     type: (label: string, value: string) => act(fieldOf(html, label), label, { target: { value } }),
   };
 }

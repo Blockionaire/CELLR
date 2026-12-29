@@ -41,9 +41,12 @@ describe("a new wine that looks like one of theirs", () => {
   it("is named, with how many there are, and taken with one tap", () => {
     const onPick = vi.fn();
     const near: NearWine[] = [{ wine, reasons: [] }];
-    const [option] = shown(NearWines({ near, bottles: new Map([["w1", 3]]), onPick, t })).filter(
-      (n) => n.type === "WineOption",
-    );
+    const body = t("mobile.add.nearTyped");
+    const parts = shown(NearWines({ near, body, bottles: new Map([["w1", 3]]), onPick, t }));
+    const [option] = parts.filter((n) => n.type === "WineOption");
+    // typed by hand: there is no label to speak of
+    expect(parts.map((n) => n.props["children"])).toContain(body);
+    expect(body).not.toContain("label");
     expect(option!.props["title"]).toBe("Domaine Fictif · Cuvée Exemple");
     expect(option!.props["detail"]).toContain(t("addBottle.inCellar", { count: 3 }));
     (option!.props["onPress"] as () => void)();
@@ -51,6 +54,6 @@ describe("a new wine that looks like one of theirs", () => {
   });
 
   it("says nothing without one", () => {
-    expect(NearWines({ near: [], bottles: new Map(), onPick: vi.fn(), t })).toBeNull();
+    expect(NearWines({ near: [], body: "", bottles: new Map(), onPick: vi.fn(), t })).toBeNull();
   });
 });

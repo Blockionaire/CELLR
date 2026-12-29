@@ -7,6 +7,7 @@
     "choose": "Choose a wine"
   },
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
+  "nearTyped": "You have wines that look like what you filled in.",
   "fillIn": "Fill in the wine myself",
   "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
   "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. What you fill in is kept on this iPhone.",

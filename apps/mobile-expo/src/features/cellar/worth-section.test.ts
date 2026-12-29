@@ -68,14 +68,20 @@ function shown(node: unknown): Node[] {
 }
 
 const fill = { year: vi.fn(), maker: vi.fn() };
-function page(producer: string, type: WineType, year: number | null, bottles = true) {
+let wines = 0;
+function page(
+  producer: string,
+  type: WineType,
+  year: number | null,
+  { bottles = true, vintageId = `v${++wines}` }: { bottles?: boolean; vintageId?: string } = {},
+) {
   kept.state = [];
   const draw = () => {
     kept.at = 0;
     return shown(
       WorthSection({
         context: {} as CellarContext,
-        vintageId: "v",
+        vintageId,
         title: "",
         view: {
           ready: true,
@@ -139,14 +145,28 @@ describe("looking up a price", () => {
     worth.tap("Look up the value");
     expect(ask.ask).not.toHaveBeenCalled();
     expect(worth.says()).toEqual([
-      expect.stringContaining("“Gewurztraminer” is a grape. Who made the wine?"),
+      expect.stringContaining(
+        "“Gewurztraminer” is a grape. Who made the wine? If that isn't the maker,",
+      ),
     ]);
     worth.tap("Choose the right wine");
     expect(fill.maker).toHaveBeenCalledOnce();
   });
 
+  it("says it once of a wine that has no vintage: looked up anyway, it is not asked again", () => {
+    const asked = page("Trimbach", "white", null, { vintageId: "nv" });
+    asked.tap("Look up the value");
+    asked.tap("Look it up anyway");
+    const later = page("Trimbach", "white", null, { vintageId: "nv" });
+    later.tap("Look up the value");
+    expect(ask.ask).toHaveBeenCalledTimes(2);
+    expect(later.says()).toEqual([]);
+    page("Trimbach", "white", null).tap("Look up the value");
+    expect(ask.ask).toHaveBeenCalledTimes(2);
+  });
+
   it("says both in one notice, and offers no vintage without a bottle to give it to", () => {
-    const worth = page("Riesling", "white", null, false);
+    const worth = page("Riesling", "white", null, { bottles: false });
     worth.tap("Look up the value");
     expect(worth.says()).toHaveLength(1);
     expect(worth.labels()).toEqual(["Choose the right wine", "Look it up anyway"]);

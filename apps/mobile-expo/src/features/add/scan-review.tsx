@@ -183,6 +183,7 @@ export function ScanReview({
   const [nearFirst] = useState(near.length > 0);
   const nearly = (
     <NearWines
+      body={t("scan.chooseBody")}
       bottles={own.bottles}
       near={near}
       onPick={(wine) => flow.choose({ kind: "existing", wine })}
