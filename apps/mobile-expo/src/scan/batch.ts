@@ -31,6 +31,7 @@ import {
 } from "./batch-places";
 import { leftOf } from "./batch-format";
 import { isKept, type KeptAnswer, type KeptBatches, type Unfinished } from "./batch-kept";
+import { BY_HAND, photoIdOf } from "./by-hand";
 import type { AiConsentGate } from "./consent-gate";
 import {
   defaultChoice,
@@ -43,6 +44,7 @@ import {
 } from "./flow";
 import {
   conflictsOf,
+  EMPTY_FIELDS,
   existingOrigins,
   fieldsProblem,
   nearlyOwn,
@@ -503,6 +505,21 @@ export function canReadAgain(item: BatchItem): boolean {
   );
 }
 
+/**
+ * A photo without an answer that the person can fill in instead (`byHand`): its reading failed, its answer was lost, or it
+ * waits for something else than its turn (a limit, the AI's permission, a tap). Not while it is on its way.
+ */
+export const canFillIn = (batch: Batch, item: BatchItem): boolean =>
+  !item.dropped &&
+  !item.saved &&
+  !item.saving &&
+  !item.mayHaveSaved &&
+  (item.read === "failed" ||
+    item.read === "lost" ||
+    item.read === "paused" ||
+    item.read === "consent" ||
+    (item.read === "waiting" && batch.stop !== null));
+
 /** Not read yet, and waiting for that. */
 export const unread = (item: BatchItem): boolean =>
   item.read === "waiting" || item.read === "paused" || item.read === "consent";
@@ -685,6 +702,11 @@ export interface BatchFlow {
   check(key: string): Promise<void>;
   /** Goes on after a stop (allowance, consent, connection): the photos kept are read again, lost answers asked. */
   resume(): void;
+  /**
+   * A photo without an answer (`canFillIn`) is filled in by the person: its review opens empty (scan/by-hand.ts). Sends
+   * nothing, now or later: a late answer of it is not looked for any more.
+   */
+  byHand(key: string): void;
   choose(key: string, choice: WineChoice): void;
   editNew(key: string, fields: DraftFields): void;
   setYear(key: string, year: number | null): void;
@@ -1342,6 +1364,30 @@ export function createBatchFlow(deps: {
       void pump();
     },
 
+    byHand(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || batch.saving || !canFillIn(batch, item)) return;
+      patch(batch, key, {
+        read: "read",
+        readError: null,
+        result: BY_HAND,
+        choice: null,
+        fields: EMPTY_FIELDS,
+        editingNew: true,
+        year: null,
+        vintageSet: false,
+        confirmed: false,
+      });
+      // nothing is left to read of a batch that was opened again: its question goes
+      store.update(batch.id, (b) =>
+        b.stop?.reason === "resumed" && !b.items.some((i) => !i.dropped && unread(i))
+          ? { ...b, stop: null }
+          : b,
+      );
+      void releasePhoto(batch, key);
+    },
+
     choose(key, choice) {
       edit(key, (item) =>
         item.createdWine ? null : { choice, editingNew: choice.kind === "new" },
@@ -1588,7 +1634,7 @@ export function createBatchFlow(deps: {
               api,
               {
                 ...body,
-                imageId: item.result!.image.id,
+                imageId: photoIdOf(item.result),
                 idempotencyKey: item.key,
               },
               requestFor(batch),

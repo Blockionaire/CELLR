@@ -4,7 +4,7 @@ import { Press } from "./press";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, radii, shadows, space } from "./tokens";
-import { useOffReason } from "./use-connection";
+import { useConnected } from "./use-connection";
 
 export type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
@@ -30,7 +30,9 @@ export interface ButtonProps {
  * Primary is the accent fill (burgundy in Maison, brass with a soft glow in Noir); secondary sits on the raised
  * beige fill; quiet is text only, in the second ink; danger is red text, for what cannot be undone. Pressed, it
  * shrinks a little (dims instead under Reduce Motion). While busy it keeps its label for VoiceOver and shows a
- * spinner. One that needs a connection and has none is off, flat, with the reason in a second line.
+ * spinner. One that needs a connection and has none is off, flat, with the reason in a second line, at the same height:
+ * it can happen while someone looks, and nothing under it may move. One pressed while its page still waits for the
+ * server's answer is busy until that is there (ui/held-press.ts).
  */
 export function Button({ needsConnection = false, ...props }: ButtonProps) {
   // Two components, not a condition in one: the crashed-screen page draws a button outside the language provider.
@@ -40,9 +42,15 @@ export function Button({ needsConnection = false, ...props }: ButtonProps) {
 type PlainProps = Omit<ButtonProps, "needsConnection">;
 
 function ConnectedButton(props: PlainProps) {
-  const reason = useOffReason(true);
+  const { reason, waits, press } = useConnected({
+    needsConnection: true,
+    what: props.label,
+    off: props.disabled === true || props.busy === true,
+    onPress: props.onPress,
+  });
+  const busy = props.busy === true || waits;
   // one already on its way shows its own outcome
-  return <PlainButton {...props} reason={props.busy ? null : reason} />;
+  return <PlainButton {...props} busy={busy} onPress={press} reason={busy ? null : reason} />;
 }
 
 function PlainButton({
@@ -76,6 +84,7 @@ function PlainButton({
       style={[
         styles.base,
         off ? styles[OFF[kind]] : styles[kind],
+        off ? styles.twoLines : null,
         disabled && !busy && !off ? styles.disabled : null,
       ]}
       testID={testID}
@@ -141,6 +150,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   quiet: { minHeight: MIN_TOUCH, paddingHorizontal: space.md },
   danger: {},
   disabled: { opacity: 0.45 },
+  // the label and the reason in the height of the label alone
+  twoLines: { paddingVertical: space.xxs },
   words: { flexShrink: 1 },
   reason: { textAlign: "center" },
   // The label keeps the button's size while the spinner shows over it; VoiceOver reads the button's own label.

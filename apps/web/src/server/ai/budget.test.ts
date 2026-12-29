@@ -42,7 +42,7 @@ describe("the platform AI budget", () => {
     const hold = vi.fn<(task: string, estimate: number) => Promise<string>>(async () => "hold-1");
     const result = await withBudget(inner, model, hold).generateObject(request);
     expect(inner.calls).toBe(1);
-    expect(hold).toHaveBeenCalledWith("sommelier_chat", expect.any(Number));
+    expect(hold).toHaveBeenCalledWith("sommelier_chat", expect.any(Number), { person: false });
     expect(result.usage.budgetHold).toEqual({
       id: "hold-1",
       estimateUsdMicro: hold.mock.calls[0]![1],

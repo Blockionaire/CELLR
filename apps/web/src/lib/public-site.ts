@@ -25,7 +25,7 @@ import { vercelProductionIn } from "./smart-cellar-release";
 export type PublicSiteEnv = Readonly<Record<string, string | undefined>>;
 
 /** The pages a search engine may be allowed to index. Everything else never is. */
-export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/support"] as const;
+export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/support", "/sources"] as const;
 export type PublicPage = (typeof PUBLIC_PAGES)[number];
 
 export interface PublicSite {

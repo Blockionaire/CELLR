@@ -271,9 +271,12 @@ describe("a wine's grapes as they are sent", () => {
     );
   });
 
-  it("an edit can empty them, and only when it says so", () => {
-    expect(UpdateWineSchema.parse({ grapes: [] })).toEqual({ grapes: [] });
-    expect(UpdateWineSchema.parse({ grapes: ["Onbekend"] }).grapes).toBeUndefined();
+  it("an edit sends them as written: one we do not know is for the service to refuse, not to leave out", () => {
+    expect(UpdateWineSchema.parse({ grapes: [], grapesRemoved: [" Merlot ", ""] })).toEqual({
+      grapes: [],
+      grapesRemoved: ["Merlot"],
+    });
+    expect(UpdateWineSchema.parse({ grapes: ["Onbekend"] }).grapes).toEqual(["Onbekend"]);
     expect("grapes" in UpdateWineSchema.parse({ name: "Beta" })).toBe(false);
   });
 });

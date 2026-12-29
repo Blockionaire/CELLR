@@ -1,7 +1,6 @@
 import { View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 import { ApiError } from "../api/client";
-import { savedWhen } from "../offline/when";
 import { useAnnounce } from "./announce";
 import { Button } from "./button";
 import { Card } from "./card";
@@ -9,7 +8,7 @@ import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { radii, space } from "./tokens";
-import { useCopyFrom, useCopyTooLarge, useReadOnly } from "./use-connection";
+import { useCopyFrom, useCopyTooLarge, usePhoneOffline, useReadOnly } from "./use-connection";
 
 /**
  * THE STATES every screen shares besides loading (ui/loading.tsx) and empty (ui/empty-state.tsx): a read that failed
@@ -83,27 +82,20 @@ export function LoadFailed({
 /**
  * A refresh that failed while an older answer is on screen: it stays, with a line that it may be out of date (the
  * web's offline notice when the phone has no connection). While the saved copy is on screen the banner says that and
- * from when, so this says nothing more; except on a page with a time of its own (`from`), which says that time.
+ * from when, so this says nothing more.
  */
 export function StaleNote({
   message,
   stale,
-  from,
 }: {
   /** What went wrong, in words; null says nothing. */
   message: string | null;
   /** The area's sentence that what is shown may be old. */
   stale: string;
-  /** When this page was fetched, where that can be another moment than the rest of the saved copy (a wine's page). */
-  from?: number;
 }) {
   const t = useTranslations("offline");
-  const tShell = useTranslations("mobile.shell");
-  const locale = useLocale();
-  const offline = useOffline();
+  const offline = usePhoneOffline();
   const copy = useCopyFrom() !== null;
-  if (offline && from !== undefined)
-    return <Notice message={tShell("savedPage", { when: savedWhen(from, locale) })} tone="info" />;
   if (message === null || copy) return null;
   return <Notice message={offline ? t("notice") : `${message} ${stale}`} tone="info" />;
 }

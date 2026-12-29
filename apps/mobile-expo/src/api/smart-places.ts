@@ -13,7 +13,8 @@ import { ApiError, type ApiClient, type RequestOptions } from "./client";
 /**
  * WHAT EACH PLACE IS BUILT AS, read from the website's Smart Cellar API: `GET /api/v1/smart-cellar/storage`, every
  * place of the active household with its template (a single, dual-zone or undercounter wine cooler, a rack, ...), its
- * temperature zones and its look (colour, door, light). A new place's design is saved with saveLayout, below.
+ * temperature zones and its look (colour, door, light). A new place's design, and a wine fridge's new zones, are saved with
+ * saveLayout, below.
  *
  * The Smart Cellar API is a gated server feature (`CELLR_SMART_CELLAR`): where it is closed it answers 404, and 403
  * where it is not for this person. Both mean "nothing more is known here", so the answer is null and every place is
@@ -124,7 +125,8 @@ export function readCapabilities(answer: unknown): SmartCellarCapabilities | nul
  * replaced in one database transaction, or nothing changed at all. Sending the same design again is harmless: it
  * replaces the place's design with the same one, so a retry never makes anything twice. Refused where layouts are
  * not saved (403, or 404 where the API is closed), for a design the catalogue does not allow (422), and for one that
- * would take a bottle's spot away (409).
+ * would take a bottle's spot away (409). With `ifMatch` (the `revision` the change was made from) also when somebody
+ * changed the place since (409, `layoutStale`).
  */
 export const saveLayout = (
   api: ApiClient,

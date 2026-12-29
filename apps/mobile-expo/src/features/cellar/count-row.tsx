@@ -1,12 +1,12 @@
 import type { SFSymbol } from "expo-symbols";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Icon } from "../../ui/icon";
 import { Press } from "../../ui/press";
 import { RollingNumber } from "../../ui/rolling-number";
-import { makeStyles } from "../../ui/theme";
+import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
-import { useOffReason } from "../../ui/use-connection";
+import { useConnected } from "../../ui/use-connection";
 
 /**
  * How many bottles of this vintage are in the cellar, between a minus and a plus, as the old Wijnkelder app had them on
@@ -31,13 +31,31 @@ export function CountRow({
 }) {
   const styles = useStyles();
   const t = useTranslations("mobile.cellar.again");
-  // both change the cellar; the reason is on the page (the bar under it, and the line over it), and read here
-  const reason = useOffReason(true);
+  // both change the cellar; the reason is on the page (the bar under it), and read here
+  const less = useConnected({
+    needsConnection: true,
+    what: t("less"),
+    off: disabled,
+    onPress: onLess,
+  });
+  const more = useConnected({
+    needsConnection: true,
+    what: t("more"),
+    off: disabled || adding,
+    onPress: () => onMore?.(),
+  });
+  const { reason } = less;
   const named = (label: string) => (reason ? `${label}, ${reason}` : label);
   const off = disabled || reason !== null;
   return (
     <View style={styles.row}>
-      <Step disabled={off} icon="minus" label={named(t("less"))} onPress={onLess} />
+      <Step
+        disabled={off}
+        icon="minus"
+        label={named(t("less"))}
+        onPress={less.press}
+        waits={less.waits}
+      />
       <View accessibilityLabel={t("count", { count })} accessible style={styles.middle}>
         <RollingNumber text={String(count)} variant="title" weight="medium" />
       </View>
@@ -48,7 +66,8 @@ export function CountRow({
           hint={t("moreHint")}
           icon="plus"
           label={named(t("more"))}
-          onPress={onMore}
+          onPress={more.press}
+          waits={more.waits}
         />
       ) : null}
     </View>
@@ -114,6 +133,7 @@ function Step({
   onPress,
   disabled,
   busy = false,
+  waits = false,
 }: {
   icon: SFSymbol;
   label: string;
@@ -121,19 +141,26 @@ function Step({
   onPress: () => void;
   disabled: boolean;
   busy?: boolean;
+  /** Pressed, and waiting for the page's own answer (ui/held-press.ts). */
+  waits?: boolean;
 }) {
   const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <Press
       accessibilityHint={hint}
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ disabled, busy }}
-      disabled={disabled}
+      accessibilityState={{ disabled: disabled || waits, busy: busy || waits }}
+      disabled={disabled || waits}
       onPress={onPress}
       style={[styles.step, disabled ? styles.off : null]}
     >
-      <Icon color="ink" name={icon} size={18} weight="medium" />
+      {waits ? (
+        <ActivityIndicator color={colors.ink} />
+      ) : (
+        <Icon color="ink" name={icon} size={18} weight="medium" />
+      )}
     </Press>
   );
 }

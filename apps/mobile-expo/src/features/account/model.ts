@@ -159,7 +159,12 @@ export const checkInviteCode = (raw: string): Checked<string> =>
 // ---- Links and lines ---------------------------------------------------------------------------------------------
 
 /** The web's public pages (PR #278, apps/web/src/features/legal/body.ts `LEGAL_PATHS`), readable signed out. */
-export const LEGAL_PATHS = { privacy: "/privacy", terms: "/terms", support: "/support" } as const;
+export const LEGAL_PATHS = {
+  privacy: "/privacy",
+  terms: "/terms",
+  support: "/support",
+  sources: "/sources",
+} as const;
 export type LegalDoc = keyof typeof LEGAL_PATHS;
 
 /**
