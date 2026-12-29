@@ -59,6 +59,7 @@ import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
+import { heldPress } from "./ui/held-press";
 import { wipeCleaners } from "./wipe";
 
 /**
@@ -302,9 +303,10 @@ export function createRuntime(config: AppConfig): Runtime {
     labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
     busy,
     progress: copyProgress,
+    dropPress: () => heldPress.drop(),
   });
   limitPictures();
-  watchPhone(connection, savedCopies, kept);
+  watchPhone(connection, savedCopies, kept, heldPress);
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])

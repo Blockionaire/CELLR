@@ -62,7 +62,12 @@ describe("the health catalogue", () => {
   it("the monitor itself is in the register, owns its routes and is no longer planned", () => {
     const monitor = REG.components.find((c) => c.id === "health-monitor");
     expect(monitor?.status).toBe("implemented");
-    expect(monitor?.routes).toEqual(["/api/cron/health", "/api/health", "/api/health/ready"]);
+    expect(monitor?.routes).toEqual([
+      "/api/cron/health",
+      "/api/health",
+      "/api/health/ready",
+      "/api/health/watch",
+    ]);
     expect(REG.components.some((c) => c.id === "plan-health-monitor")).toBe(false);
   });
 });

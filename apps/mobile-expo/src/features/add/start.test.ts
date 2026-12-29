@@ -7,6 +7,7 @@ import { checkDetails, EMPTY_DETAILS } from "./details";
 import { createManualAdd } from "./manual";
 import {
   EMPTY_START,
+  nameOfAdd,
   originOfAdd,
   spotOfAdd,
   startFromVintage,
@@ -139,5 +140,13 @@ describe("adding more of a wine", () => {
     expect(second!.body).toEqual(first!.body);
     expect(home.bottles).toHaveLength(2);
     expect(home.bottles.every((b) => b.wineId === WINE.id && b.year === 2019)).toBe(true);
+  });
+});
+
+describe("what was searched for where nothing was found", () => {
+  it("is taken along, tidied and no longer than a wine's name may be", () => {
+    expect(nameOfAdd({ name: "  Cuvée Exemple " })).toBe("Cuvée Exemple");
+    expect(nameOfAdd({ name: "x".repeat(400) })).toHaveLength(160);
+    expect(nameOfAdd({})).toBe("");
   });
 });

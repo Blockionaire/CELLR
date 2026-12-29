@@ -48,7 +48,13 @@ export function ProfileScreen() {
   return <Profile key={scope.key} scope={scope} />;
 }
 
-const LEGAL: readonly LegalDoc[] = ["privacy", "terms", "support"];
+const LEGAL: readonly LegalDoc[] = ["privacy", "terms", "support", "sources"];
+const LEGAL_ICONS = {
+  privacy: "hand.raised",
+  terms: "doc.text",
+  support: "questionmark.circle",
+  sources: "info.circle",
+} as const satisfies Record<LegalDoc, string>;
 
 function Profile({ scope }: { scope: AccountScope }) {
   const t = useText();
@@ -202,13 +208,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         {LEGAL.map((doc) => (
           <ListRow
             accessibilityHint={t("mobile.profile.legal.hint")}
-            icon={
-              doc === "privacy"
-                ? "hand.raised"
-                : doc === "terms"
-                  ? "doc.text"
-                  : "questionmark.circle"
-            }
+            icon={LEGAL_ICONS[doc]}
             key={doc}
             onPress={() => void openLegal(doc)}
             title={t(`mobile.profile.legal.${doc}`)}

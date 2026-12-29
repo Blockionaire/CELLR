@@ -1,9 +1,10 @@
-import { Pressable, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
+import { heldPress } from "./held-press";
 import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
-import { makeStyles } from "./theme";
+import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, space } from "./tokens";
-import { useOffReason } from "./use-connection";
+import { useConnected } from "./use-connection";
 
 export interface ListRowProps {
   title: string;
@@ -34,7 +35,12 @@ export function ListRow({
   needsConnection = false,
 }: ListRowProps) {
   const styles = useStyles();
-  const reason = useOffReason(needsConnection);
+  const { colors } = useTheme();
+  const { reason, waits, press } = useConnected({
+    needsConnection,
+    what: title,
+    onPress: () => onPress?.(),
+  });
   const under = reason ?? subtitle;
   const label = [title, under, value].filter(Boolean).join(", ");
   const content = (
@@ -53,7 +59,9 @@ export function ListRow({
           {value}
         </Text>
       ) : null}
-      {onPress && !reason ? (
+      {waits ? (
+        <ActivityIndicator color={colors.ink3} />
+      ) : onPress && !reason ? (
         <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />
       ) : null}
     </>
@@ -69,10 +77,18 @@ export function ListRow({
       accessibilityHint={accessibilityHint}
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ disabled: reason !== null }}
-      disabled={reason !== null}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+      accessibilityState={{ disabled: reason !== null || waits, busy: waits }}
+      disabled={reason !== null || waits}
+      onPress={() => {
+        heldPress.drop(); // as every press (ui/press.tsx)
+        press();
+      }}
+      style={({ pressed }) => [
+        styles.row,
+        // the reason comes without anything under the row moving
+        reason && !subtitle ? styles.twoLines : null,
+        pressed ? styles.pressed : null,
+      ]}
     >
       {content}
     </Pressable>
@@ -87,6 +103,7 @@ const useStyles = makeStyles(({ colors }) => ({
     gap: space.md,
     paddingVertical: space.md,
   },
+  twoLines: { paddingVertical: space.xxs },
   pressed: { backgroundColor: colors.raised },
   text: { flex: 1, gap: space.xxs },
 }));

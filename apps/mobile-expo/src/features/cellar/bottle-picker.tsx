@@ -34,6 +34,7 @@ export function BottlePicker({
   const styles = useStyles();
   const t = useTranslations("openBottle");
   const tVintage = useTranslations("vintage");
+  const tCellar = useTranslations("mobile.cellar");
   const locale = useLocale();
 
   const where = (bottle: Bottle) => {
@@ -61,7 +62,7 @@ export function BottlePicker({
         const price =
           bottle.priceCents === null
             ? null
-            : formatMoney(bottle.priceCents, bottle.currency, locale);
+            : tCellar("paid", { price: formatMoney(bottle.priceCents, bottle.currency, locale) });
         return (
           <Pressable
             accessibilityHint={locked && !isSelected ? lockedHint : undefined}

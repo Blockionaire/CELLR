@@ -102,6 +102,7 @@ const KIND_ORDER: readonly ProbeKind[] = [
   "infrastructure",
   "job",
   "traffic",
+  "watch",
   "delivery",
 ];
 

@@ -47,6 +47,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
 import { RecommendButton } from "../friends/recommend";
+import { useText } from "../places/hooks";
 import { CompleteSection } from "./complete-section";
 import { CountRow } from "./count-row";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
@@ -63,11 +64,14 @@ import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { usePageLight } from "../../ui/page-light";
 import { FlightTo, useFlightPage, useLanded } from "../../ui/flight";
+import { heldPress } from "../../ui/held-press";
+import { OfflineFoot } from "../../ui/offline-banner";
 import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
-import { usePhoneOffline, useReadOnly } from "../../ui/use-connection";
+import { UntilFetched } from "../../ui/until-fetched";
+import { PageAhead, usePageAhead, usePhoneOffline, useReadOnly } from "../../ui/use-connection";
 import { emptyPage } from "./basics";
 import { useLate, useWineBasics, WineBasics } from "./wine-basics";
 import { DrinkChart } from "./drink-chart";
@@ -77,6 +81,7 @@ import { useWineScroll } from "./use-wine-scroll";
 import { mayTurn } from "./turn-hint";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
 import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
+import { worthSource } from "./value-trust";
 import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
@@ -138,16 +143,19 @@ export function WineScreen({
   corrected?: boolean;
 }) {
   const context = useCellarContext();
+  const ahead = usePageAhead(vintageId);
   if (!context) return null;
   // A merge or another vintage replaces the page by another one: nothing of the first one's state goes along.
   return (
-    <Wine
-      context={context}
-      corrected={corrected}
-      key={`${context.scope}:${vintageId}`}
-      merged={merged}
-      vintageId={vintageId}
-    />
+    <PageAhead.Provider value={ahead}>
+      <Wine
+        context={context}
+        corrected={corrected}
+        key={`${context.scope}:${vintageId}`}
+        merged={merged}
+        vintageId={vintageId}
+      />
+    </PageAhead.Provider>
   );
 }
 
@@ -225,7 +233,9 @@ function Wine({
       pointerEvents="none"
       style={[
         styles.place,
-        { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+        {
+          top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height,
+        },
       ]}
     >
       <FlightTo as="place" failed={shows !== "loading"} id={vintageId} style={STAGE_BOTTLE} />
@@ -250,6 +260,7 @@ function Wine({
             retrying={pulling}
           />
         </ScrollView>
+        <OfflineFoot />
         {landing}
         <FloatingBar lit />
       </View>
@@ -272,6 +283,7 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
+        <OfflineFoot />
         {landing}
         <FloatingBar lit />
       </View>
@@ -336,7 +348,7 @@ function Loaded({
   corrected: boolean;
   accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
-  /** While nothing can be changed: when this page was fetched, which it then says. */
+  /** While nothing can be changed: when this page was fetched, which the offline line then says. */
   savedAt: number | undefined;
   stale: unknown;
   writes: CellarContext["writes"];
@@ -359,6 +371,7 @@ function Loaded({
   const tAgain = useTranslations("mobile.cellar.again");
   const tFavorite = useTranslations("favorite");
   const tExtras = useTranslations("bottleExtras");
+  const tAny = useText();
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
   const tCellar = useTranslations("mobile.cellar");
@@ -386,6 +399,10 @@ function Loaded({
   const screenReader = useScreenReader();
   // the bottle turns once by itself, to show that a finger can (turn-hint.ts)
   const inView = useIsFocused();
+  // a press that waits for the server's answer is for this page while it is looked at (ui/held-press.ts)
+  useEffect(() => {
+    if (!inView) heldPress.drop();
+  }, [inView]);
   const landed = useLanded(vintageId);
   const turns = mayTurn({ inView, landed, reduced, screenReader });
   const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
@@ -724,6 +741,8 @@ function Loaded({
     key: string;
     value: string;
     label: string;
+    /** What kind of price it is, and from when. */
+    note?: string;
     to?: GlanceTo;
     rolls?: boolean;
   }[] = [];
@@ -763,7 +782,12 @@ function Loaded({
       to: "drink",
     });
   if (facts.averageCents !== null)
-    cells.push({ key: "average", value: money(facts.averageCents), label: t("factAverage") });
+    cells.push({
+      key: "average",
+      value: money(facts.averageCents),
+      label: t("factAverage"),
+      note: tCellar("paidNote"),
+    });
   if (facts.worthCents !== null) {
     const delta =
       facts.delta !== null && Math.round(facts.delta * 100) !== 0
@@ -774,10 +798,12 @@ function Loaded({
           }).format(facts.delta)
         : null;
     const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
+    const from = worthSource(tAny, facts.worthFrom, locale);
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
       label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
+      ...(from ? { note: from } : {}),
       to: "worth",
     });
   }
@@ -902,12 +928,9 @@ function Loaded({
           </View>
         </View>
 
-        {stale || savedAt !== undefined ? (
-          <StaleNote
-            message={stale ? errorMessage(stale) : null}
-            stale={tCellar("stale")}
-            {...(savedAt === undefined ? {} : { from: savedAt })}
-          />
+        {/* without a connection, or over a saved page, the line at the foot says it, with the time */}
+        {stale && savedAt === undefined ? (
+          <StaleNote message={errorMessage(stale)} stale={tCellar("stale")} />
         ) : null}
         {favorite.state.status === "failed" ? (
           <Notice
@@ -934,11 +957,23 @@ function Loaded({
                 </Text>
               );
               const label = (
-                <Text style={[styles.center, styles.caps]} tone="ink3" variant="caption">
-                  {cell.label}
-                </Text>
+                <>
+                  <Text style={[styles.center, styles.caps]} tone="ink3" variant="caption">
+                    {cell.label}
+                  </Text>
+                  {cell.note ? (
+                    <Text style={styles.center} tone="ink3" variant="caption">
+                      {cell.note}
+                    </Text>
+                  ) : null}
+                </>
               );
-              const said = `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`;
+              const said = [
+                `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`,
+                cell.note,
+              ]
+                .filter(Boolean)
+                .join(", ");
               const to = cell.to;
               return to ? (
                 <Press
@@ -1122,7 +1157,8 @@ function Loaded({
                         ? t("spot", { row: spot.row, col: spot.col })
                         : t("notPlaced");
                       // Its own price, in the currency it was entered in.
-                      const price = bottlePrice(bottle, detail.currency, locale);
+                      const paid = bottlePrice(bottle, detail.currency, locale);
+                      const price = paid && tCellar("paid", { price: paid });
                       if (many.selecting)
                         return (
                           <TickRow
@@ -1177,15 +1213,24 @@ function Loaded({
                             </View>
                           )}
                           {extras.data?.ready ? (
-                            <Button
-                              needsConnection
-                              accessibilityHint={tExtras("editLabel", {
-                                spot: bottle.locationLabel ?? tExtras("unplaced"),
-                              })}
-                              kind="quiet"
-                              label={tExtras("edit")}
-                              onPress={() => setAbout(bottle)}
-                            />
+                            <UntilFetched
+                              fetching={extras.isFetching}
+                              part="extras"
+                              vintageId={detail.vintageId}
+                            >
+                              {(off) => (
+                                <Button
+                                  needsConnection
+                                  accessibilityHint={tExtras("editLabel", {
+                                    spot: bottle.locationLabel ?? tExtras("unplaced"),
+                                  })}
+                                  disabled={off}
+                                  kind="quiet"
+                                  label={tExtras("edit")}
+                                  onPress={() => setAbout(bottle)}
+                                />
+                              )}
+                            </UntilFetched>
                           ) : null}
                         </View>
                       );
@@ -1250,6 +1295,7 @@ function Loaded({
             <WorthSection
               averageCents={facts.averageCents}
               context={context}
+              fetching={insight.isFetching}
               headingRef={heading("worth")}
               key={`worth-${detail.vintageId}`}
               onSaid={(message) => setSaid(success(message))}
@@ -1396,7 +1442,7 @@ function Loaded({
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
         />
       </FloatingBar>
-      <WineBar onHeight={setBarHeight}>
+      <WineBar onHeight={setBarHeight} savedAt={savedAt}>
         {many.selecting ? (
           many.bar
         ) : (

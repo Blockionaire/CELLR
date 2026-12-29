@@ -228,8 +228,19 @@ function fake(
       state.purchase.push(patch);
       return state.bottles.filter((b) => b.status === "in_cellar").length;
     },
-    async setWineGrapes(wineId, names, mode) {
-      state.grapes.push([wineId, mode, ...names]);
+    async findGrapes(names) {
+      const table = ["merlot", "syrah", "malbec"];
+      const at = (name: string) => table.indexOf(name.toLowerCase());
+      return {
+        ids: names.map(at).filter((i) => i >= 0),
+        missing: names.filter((name) => at(name) < 0),
+      };
+    },
+    async fillWineGrapes(wineId, ids) {
+      state.grapes.push([wineId, "fill", ...ids.map(String)]);
+    },
+    async changeWineGrapes(wineId, add, remove) {
+      state.grapes.push([wineId, "add", ...add.map(String), "remove", ...remove.map(String)]);
     },
     async updateWine() {
       return options.wineUpdatable === false ? null : { ...WINE, name: "Renamed" };
@@ -628,15 +639,53 @@ describe("editing", () => {
     expect((await service.updateWine("w1", { name: "Renamed" })).name).toBe("Renamed");
   });
 
-  it("grapes: the whole list, also emptied, and a shared wine's never", async () => {
+  it("grapes: added, and taken off only when named as taken out", async () => {
     const { service, state } = fake([bottle({ id: "a" })]);
     await service.updateWine("w1", { grapes: ["Merlot"] });
-    await service.updateWine("w1", { name: "Renamed", grapes: [] });
-    await service.updateWine("w1", { name: "Renamed" });
+    await service.updateWine("w1", {
+      name: "Renamed",
+      grapes: ["Merlot"],
+      grapesRemoved: ["Syrah"],
+    });
+    await service.updateWine("w1", { grapes: [], grapesRemoved: ["Merlot"] });
     expect(state.grapes).toEqual([
-      ["w1", "replace", "Merlot"],
-      ["w1", "replace"],
+      ["w1", "add", "0", "remove"],
+      ["w1", "add", "0", "remove", "1"],
+      ["w1", "add", "remove", "0"],
     ]);
+  });
+
+  it("grapes: an app that cannot name what was taken out never takes one off", async () => {
+    // it leaves out the grapes it does not know, together with any other edit
+    const { service, state } = fake([bottle({ id: "a" })]);
+    expect((await service.updateWine("w1", { name: "Renamed", grapes: [] })).name).toBe("Renamed");
+    await service.updateWine("w1", { name: "Renamed" });
+    expect(state.grapes).toEqual([]);
+    await service.updateWine("w1", { grapes: ["Merlot"] });
+    expect(state.grapes).toEqual([["w1", "add", "0", "remove"]]);
+  });
+
+  it("grapes: one that is not in the database refuses the whole edit, before anything is written", async () => {
+    const written: string[] = [];
+    const { service, state } = fake([bottle({ id: "a" })], {
+      overrides: {
+        updateWine: async (id) => {
+          written.push(id);
+          return WINE;
+        },
+      },
+    });
+    for (const patch of [
+      { name: "Renamed", grapes: ["Saperavi"], grapesRemoved: ["Merlot"] },
+      { name: "Renamed", grapes: ["Syrah", "Saperavi"] },
+      { name: "Renamed", grapesRemoved: ["Saperavi"] },
+    ])
+      await expect(service.updateWine("w1", patch)).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: "One of those grapes is not known here yet, so nothing was changed.",
+      });
+    expect(written).toEqual([]);
+    expect(state.grapes).toEqual([]);
   });
 
   it("explains that shared-catalogue wines cannot be edited, and that a missing wine is not found", async () => {

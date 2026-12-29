@@ -4,7 +4,7 @@ import { createTranslator } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
-import { leftOutWords } from "../insights/copy";
+import { basisWords, leftOutWords } from "../insights/copy";
 import type { Translate } from "../places/copy";
 import { shownWords, worthWords } from "./shown";
 
@@ -28,21 +28,35 @@ const at = { narrowed: true, currency: "EUR", locale: "en" };
 
 describe("the line above the list", () => {
   it("says the value of what is shown, and how much that is", () => {
-    const shown = shownWords(words("en"), { wines: 4, bottles: 10, worth: worth() }, at);
+    const shown = shownWords(
+      words("en"),
+      { wines: 4, bottles: 10, worth: worth(), basis: { own: 0, estimated: 10 } },
+      at,
+    );
     expect(shown).toEqual({
       title: "Value of this selection",
       amount: "€1,240",
       count: "10 bottles · 4 wines",
-      notes: [],
+      notes: [
+        "These are estimates, not amounts someone offered for them. Each wine's page shows where its value comes from.",
+      ],
     });
     expect(
-      shownWords(words("en"), { wines: 4, bottles: 10, worth: worth() }, { ...at, narrowed: false })
-        .title,
+      shownWords(
+        words("en"),
+        { wines: 4, bottles: 10, worth: worth(), basis: null },
+        { ...at, narrowed: false },
+      ).title,
     ).toBe("Value of your cellar");
   });
 
   it("names the bottles the amount leaves out, in both languages and in Insights' words", () => {
-    const shown = { wines: 4, bottles: 31, worth: worth({ unknown: 20, otherCurrency: 1 }) };
+    const shown = {
+      wines: 4,
+      bottles: 31,
+      worth: worth({ unknown: 20, otherCurrency: 1 }),
+      basis: null,
+    };
     expect(shownWords(words("en"), shown, at).notes).toEqual([
       "Without 20 bottles whose value is not known.",
       "1 bottle valued in another currency not included.",
@@ -59,15 +73,30 @@ describe("the line above the list", () => {
 
   it("shows no amount, and no notes about one, when nothing is known", () => {
     for (const none of [null, worth({ cents: null, counted: 0, unknown: 10 })])
-      expect(shownWords(words("en"), { wines: 4, bottles: 10, worth: none }, at)).toMatchObject({
+      expect(
+        shownWords(words("en"), { wines: 4, bottles: 10, worth: none, basis: null }, at),
+      ).toMatchObject({
         amount: null,
         notes: [],
         count: "10 bottles · 4 wines",
       });
   });
 
+  it("says whose values the amount is made of", () => {
+    expect(basisWords(words("en"), { own: 3, estimated: 0 })).toBe("Your own values.");
+    expect(basisWords(words("en"), { own: 1, estimated: 4 })).toBe(
+      "Your own value for 1 bottle, an estimate for 4. Each wine's page shows where its value comes from.",
+    );
+    expect(basisWords(words("nl"), { own: 2, estimated: 4 })).toContain("voor 2 flessen");
+    expect(basisWords(words("en"), { own: 0, estimated: 0 })).toBeNull();
+    expect(basisWords(words("en"), null)).toBeNull();
+  });
+
   it("writes a wine's own worth while the list is in that order, or that it is not known", () => {
-    expect(worthWords(words("en"), worth({ cents: 36000 }), at)).toBe("€360");
+    expect(worthWords(words("en"), worth({ cents: 36000 }), at)).toBe("€360, estimate");
+    expect(worthWords(words("en"), worth({ cents: 36000, own: true }), at)).toBe(
+      "€360, your own value",
+    );
     const none = worth({ cents: null, counted: 0, unknown: 2 });
     expect(worthWords(words("nl"), none, { ...at, locale: "nl" })).toBe("Waarde onbekend");
     expect(worthWords(words("en"), undefined, at)).toBe("Value not known");

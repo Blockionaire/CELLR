@@ -74,6 +74,8 @@ export interface ScanDraft {
    */
   sent: ScanAdd | null;
   placed: { spot: Spot; label: string } | null;
+  /** It went to the wishlist instead of the cellar: leaving the scanner ends it. */
+  wished?: boolean;
   busy: "reading" | "saving" | "placing" | null;
   /** The last failure, for the screen to word. Cleared by the next attempt. */
   error: unknown;

@@ -8,11 +8,11 @@ import {
   type Measurement,
   type RoundOutcome,
 } from "@cellr/domain";
-import { getHealthEnv, getServerEnv, type HealthEnv } from "@/server/env";
+import { getAiBudgetEnv, getAiEnv, getHealthEnv, getServerEnv, type HealthEnv } from "@/server/env";
 import { logError, logWarn } from "@/server/log";
 import { healthPort, HealthNotInstalledError, type HealthPort } from "@/server/privileged/health";
 import { PROBES } from "./catalogue";
-import { reasonOf, runProbes, withTimeout } from "./probes";
+import { reasonOf, runProbes, withTimeout, type WatchSettings } from "./probes";
 
 /**
  * ONE ROUND OF HEALTH CHECKS (System Intelligence sprint 2). Started by the heartbeat (GET /api/cron/health with
@@ -50,6 +50,16 @@ export interface RoundDeps {
   now: () => Date;
   timeoutMs: number;
   minGapSec: number;
+  watch: WatchSettings;
+}
+
+/** The AI budget and whether an AI is configured, as /admin judges its warnings (server/admin/service.ts). */
+function watchSettings(): WatchSettings {
+  const budget = getAiBudgetEnv();
+  return {
+    budget: { daily: budget.dailyUsdMicro, monthly: budget.monthlyUsdMicro },
+    ai: getAiEnv().apiKey !== null,
+  };
 }
 
 /** The real dependencies, for whatever the caller did not give (tests give them all). */
@@ -64,6 +74,7 @@ function resolve(o: Partial<RoundDeps>): RoundDeps {
     now: o.now ?? (() => new Date()),
     timeoutMs: o.timeoutMs ?? HEALTH_PROBE_TIMEOUT_MS,
     minGapSec: o.minGapSec ?? HEALTH_MIN_ROUND_GAP_SEC,
+    watch: o.watch ?? watchSettings(),
   };
 }
 
@@ -115,6 +126,7 @@ export async function runHealthRound(
     now: d.now(),
     timeoutMs: d.timeoutMs,
     writeLatencyMs,
+    watch: d.watch,
   });
   const probeErrors = samples.filter((s) => s.reason === "probe_error").length;
   const outcome: RoundOutcome = probeErrors > 0 ? "partial" : "ok";
