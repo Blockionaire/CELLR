@@ -109,7 +109,7 @@ describe("the live camera", () => {
     expect(screen).toContain('const done = () =>\n    leave("close"');
     expect(screen).toContain('const byHand = () => leave("byHand"');
     expect(screen).toContain("(list || (asks && !shooting))");
-    expect(screen).toContain("<Stack.Screen options={{ gestureEnabled: !shooting }} />");
+    expect(screen).toContain("gestureEnabled: !shooting");
   });
 
   it("shows which button waits for the photo, and leaves once", () => {

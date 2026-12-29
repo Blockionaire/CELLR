@@ -136,6 +136,10 @@ describe("what the scanner says before and after", () => {
       nl("mobile.add.leave.kept"),
     );
     expect(leaveLabel(en, { busy: null, saved: saved(), attempts: 1 })).toBe("Done");
+    expect(leaveLabel(en, { busy: null, saved: null, attempts: 0, wished: true })).toBe("Done");
+    expect(leaveLabel(en, { busy: null, saved: null, attempts: 0 }, true)).toBe(
+      en("mobile.add.leave.kept"),
+    );
   });
 
   it("a repeated save says that nothing was added twice", () => {

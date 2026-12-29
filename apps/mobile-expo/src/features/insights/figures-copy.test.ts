@@ -72,15 +72,20 @@ describe("the cellar's other figures in words", () => {
       title: "Worth most now",
       wine: "Domaine A · Rouge · 2018",
       amount: "€30",
+      source: null,
       without: ["Without 1 bottle whose value is not known."],
     });
     expect(cost).toMatchObject({
       title: "Cost most",
       wine: "Domaine A · Rouge · NV · 1.5 l",
       amount: "€400",
+      source: "What was paid",
       without: ["1 bottle without a price not included."],
     });
     expect(standOutRows(en, { worthMost: null, costMost: null }, "EUR", "en")).toEqual([]);
+    const source = (own: boolean) => standOutRows(en, figures, "EUR", "en", () => own)[0]!.source;
+    expect(source(true)).toBe("Your own value");
+    expect(source(false)).toBe("Estimate; its source is on the wine's page");
   });
 
   it("every reason a bottle is left out, a sentence each, in both languages", () => {

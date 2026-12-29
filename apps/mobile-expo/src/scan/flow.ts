@@ -11,6 +11,7 @@ import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
+import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
 import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
@@ -103,6 +104,22 @@ export const spotRefused = (draft: ScanDraft | null): boolean =>
  */
 export const placeOpen = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.busy === null && (draft.attempts === 0 || draft.sent === null));
+
+/**
+ * Something was filled in under a photo that was not read (`byHand`), and nothing was done with it yet. Without a
+ * connection it cannot be saved, so leaving the scanner keeps it, in memory only: "Try another photo" ends it.
+ */
+export const filledIn = (draft: ScanDraft | null): boolean =>
+  Boolean(
+    draft &&
+    isByHand(draft.result) &&
+    draft.saved === null &&
+    !draft.wished &&
+    (draft.choice !== null ||
+      draft.year !== null ||
+      draft.fields.producer.trim() !== "" ||
+      draft.fields.name.trim() !== ""),
+  );
 
 /** What `start` did. */
 export type StartResult =
@@ -198,6 +215,11 @@ export interface ScanFlow {
    * does nothing unless `again` says the person confirmed it (it may count as another scan).
    */
   read(options?: { again?: boolean }): Promise<void>;
+  /**
+   * The photo was not read (a failure, or no consent): the person fills the wine in under it (scan/by-hand.ts). Sends
+   * nothing. The draft, its photo on screen and its key stay.
+   */
+  byHand(): void;
   choose(choice: WineChoice): void;
   /**
    * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
@@ -214,9 +236,12 @@ export interface ScanFlow {
   save(add?: ScanAdd): Promise<void>;
   /** Puts the saved bottle on this spot. */
   place(spot: Spot, label: string): Promise<void>;
+  /** The scan went to the wishlist (true), or was taken off it again. */
+  wished(on: boolean): void;
   /**
    * Leaves the scan screen. A scan whose save may have gone through is KEPT, with its key, so that coming back and
-   * trying again cannot add a second bottle; any other scan is discarded. Answers whether it was kept.
+   * trying again cannot add a second bottle, and so is a wine filled in by hand (`filledIn`); any other scan is
+   * discarded. Answers whether it was kept.
    */
   leave(): Promise<boolean>;
   /** Ends the scan whatever its state: forgets the draft (and its key) and deletes its photo files. */
@@ -422,6 +447,24 @@ export function createScanFlow(deps: {
 
     read,
 
+    byHand() {
+      const draft = store.get();
+      if (!draft || draft.busy || draft.saved || draft.result) return;
+      store.update(draft.id, {
+        result: BY_HAND,
+        fields: EMPTY_FIELDS,
+        editingNew: true,
+        readUncertain: false,
+        consentNeeded: false,
+        error: null,
+      });
+    },
+
+    wished(on) {
+      const draft = store.get();
+      if (draft) store.update(draft.id, { wished: on });
+    },
+
     choose(choice) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved) return;
@@ -477,7 +520,7 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const imageId = draft.result?.image.id ?? null;
+          const imageId = photoIdOf(draft.result);
           const saved = sending
             ? await addBottles(
                 api,
@@ -525,7 +568,7 @@ export function createScanFlow(deps: {
       ),
 
     async leave() {
-      if (uncertain(store.get())) return true;
+      if (uncertain(store.get()) || filledIn(store.get())) return true;
       preparing += 1; // a photo still being taken or prepared is not used
       const draft = store.get();
       store.clear();

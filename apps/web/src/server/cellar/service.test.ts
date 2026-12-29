@@ -232,8 +232,19 @@ function fakeRepo(
     async updateWine() {
       return null;
     },
-    async setWineGrapes(wineId, names, mode) {
-      state.grapes.push([wineId, mode, ...names]);
+    async findGrapes(names) {
+      const table = ["merlot", "syrah", "malbec"];
+      const at = (name: string) => table.indexOf(name.toLowerCase());
+      return {
+        ids: names.map(at).filter((i) => i >= 0),
+        missing: names.filter((name) => at(name) < 0),
+      };
+    },
+    async fillWineGrapes(wineId, ids) {
+      state.grapes.push([wineId, "fill", ...ids.map(String)]);
+    },
+    async changeWineGrapes(wineId, add, remove) {
+      state.grapes.push([wineId, "add", ...add.map(String), "remove", ...remove.map(String)]);
     },
     async listRecentlyOpened() {
       return [];
@@ -1543,8 +1554,8 @@ describe("the shared catalogue", () => {
     await service.createWine({ ...typed, name: "Something New", grapes: ["Syrah"] });
     // (only filled in: what the wine has stays, repository.test.ts)
     expect(state.grapes).toEqual([
-      [made.id, "fill", "Merlot"],
-      [made.id, "fill", "Syrah"],
+      [made.id, "fill", "0"],
+      [made.id, "fill", "1"],
     ]);
     expect((await service.createWine({ ...typed, grapes: ["Merlot"] })).id).toBe("cw");
     await service.createWine({ ...typed, name: "Third" });
@@ -1553,10 +1564,21 @@ describe("the shared catalogue", () => {
 
   it("grapes that could not be kept never stop the person adding the wine", async () => {
     const { repo } = fakeRepo();
-    repo.setWineGrapes = () => Promise.reject(new Error("down"));
+    repo.fillWineGrapes = () => Promise.reject(new Error("down"));
     const service = createCellarService(repo, { userId: "me" });
     const made = await service.createWine({ ...typed, name: "Something New", grapes: ["Merlot"] });
     expect(made.name).toBe("Something New");
+  });
+
+  it("a new wine keeps the grapes that are there when another is not in the database yet", async () => {
+    const { repo, state } = fakeRepo();
+    const service = createCellarService(repo, { userId: "me" });
+    const made = await service.createWine({
+      ...typed,
+      name: "Something New",
+      grapes: ["Saperavi", "Merlot"],
+    });
+    expect(state.grapes).toEqual([[made.id, "fill", "0"]]);
   });
 
   it("an unknown or only similar wine is made privately, as before", async () => {

@@ -1,6 +1,7 @@
 import "server-only";
 import {
   DomainError,
+  grapeKey,
   legacyEditProblem,
   normalizeText,
   textureRevision,
@@ -242,6 +243,15 @@ export function createCellarRepository(
     if (!calls) throw new DomainError("INTERNAL");
     return calls;
   };
+  async function addGrapes(wineId: string, ids: readonly number[]) {
+    if (ids.length === 0) return;
+    const { error } = await db.from("wine_grapes").upsert(
+      ids.map((grape_id) => ({ wine_id: wineId, grape_id })),
+      { onConflict: "wine_id,grape_id", ignoreDuplicates: true },
+    );
+    if (error) throw mapDbError(error);
+  }
+
   async function usedByLocation(householdId: string): Promise<Map<string, number>> {
     const { data, error } = await allRows((from, to) =>
       db
@@ -1071,40 +1081,45 @@ export function createCellarRepository(
       return data?.length ?? 0;
     },
 
-    async setWineGrapes(wineId, names, mode) {
-      const kept = await db.from("wine_grapes").select("grape_id").eq("wine_id", wineId);
-      if (kept.error) throw mapDbError(kept.error);
-      const has = new Set(kept.data.map((g) => g.grape_id));
-      if (mode === "fill" && (has.size > 0 || names.length === 0)) return;
-      const grapes =
-        names.length === 0
-          ? []
-          : await db
-              .from("grapes")
-              .select("id")
-              .in("name", [...names])
-              .then(({ data, error }) => {
-                if (error) throw mapDbError(error);
-                return data.map((g) => g.id);
-              });
+    async findGrapes(names) {
+      if (names.length === 0) return { ids: [], missing: [] };
+      // A row that has exactly this name comes first (the names a wine has are the table's own), then the grape the
+      // name is another word for.
+      const keys = names.map((name) => [normalizeText(name), grapeKey(name)] as const);
+      const { data, error } = await db
+        .from("grapes")
+        .select("id, normalized_name")
+        .in("normalized_name", [...new Set(keys.flat())]);
+      if (error) throw mapDbError(error);
+      const rows = new Map(data.map((g) => [g.normalized_name, g.id]));
+      const found = keys.map(([own, known]) => rows.get(own) ?? rows.get(known));
+      return {
+        ids: [...new Set(found.filter((id) => id !== undefined))],
+        missing: names.filter((_, i) => found[i] === undefined),
+      };
+    },
+
+    async fillWineGrapes(wineId, ids) {
+      const { data, error } = await db
+        .from("wine_grapes")
+        .select("grape_id")
+        .eq("wine_id", wineId)
+        .limit(1);
+      if (error) throw mapDbError(error);
+      if (data.length === 0) await addGrapes(wineId, ids);
+    },
+
+    async changeWineGrapes(wineId, add, remove) {
       // first what is new, then what is gone: cut off halfway, the wine has a grape too many and never none
-      const added = grapes.filter((id) => !has.has(id));
-      if (added.length > 0) {
-        const { error } = await db.from("wine_grapes").upsert(
-          added.map((grape_id) => ({ wine_id: wineId, grape_id })),
-          { onConflict: "wine_id,grape_id", ignoreDuplicates: true },
-        );
-        if (error) throw mapDbError(error);
-      }
-      const gone = [...has].filter((id) => !grapes.includes(id));
-      if (mode === "replace" && gone.length > 0) {
-        const { error } = await db
-          .from("wine_grapes")
-          .delete()
-          .eq("wine_id", wineId)
-          .in("grape_id", gone);
-        if (error) throw mapDbError(error);
-      }
+      await addGrapes(wineId, add);
+      const gone = remove.filter((id) => !add.includes(id));
+      if (gone.length === 0) return;
+      const { error } = await db
+        .from("wine_grapes")
+        .delete()
+        .eq("wine_id", wineId)
+        .in("grape_id", gone);
+      if (error) throw mapDbError(error);
     },
 
     async updateWine(wineId, patch: UpdateWine) {

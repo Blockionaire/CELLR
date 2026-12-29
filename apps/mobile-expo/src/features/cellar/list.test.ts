@@ -176,8 +176,20 @@ describe("the cellar list", () => {
       wines: 2,
       bottles: 6,
       worth: { cents: 1200, counted: 4, unknown: 2, otherCurrency: 0 },
+      basis: { own: 0, estimated: 4 },
     });
-    expect(shownOf([item({ count: 3 })])).toEqual({ wines: 1, bottles: 3, worth: null });
+    expect(shownOf([item({ count: 3 })])).toEqual({
+      wines: 1,
+      bottles: 3,
+      worth: null,
+      basis: null,
+    });
+    expect(
+      shownOf([
+        item({ worth: { ...worth(500), own: true } }),
+        item({ worth: { ...worth(700), counted: 3 } }),
+      ]).basis,
+    ).toEqual({ own: 2, estimated: 3 });
     expect(shownOf([]).worth).toBeNull();
   });
 

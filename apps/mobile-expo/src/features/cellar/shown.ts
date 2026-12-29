@@ -1,5 +1,5 @@
 import type { Worth } from "@cellr/domain";
-import { leftOutWords, wholeMoney } from "../insights/copy";
+import { basisWords, leftOutWords, wholeMoney } from "../insights/copy";
 import type { Translate } from "../places/copy";
 import type { Shown } from "./list";
 
@@ -14,7 +14,7 @@ export interface ShownWords {
   amount: string | null;
   /** "12 bottles · 8 wines". */
   count: string;
-  /** The bottles the amount leaves out, in Insights' words; empty when every bottle counts. */
+  /** What the amount is made of, then the bottles it leaves out, in Insights' words. */
   notes: string[];
 }
 
@@ -30,16 +30,21 @@ export function shownWords(
     title: t(narrowed ? "mobile.cellar.shown.selection" : "mobile.cellar.shown.cellar"),
     amount,
     count: t("cellar.summary", { bottles: shown.bottles, wines: shown.wines }),
-    notes: amount ? leftOutWords(t, worth) : [],
+    notes: amount
+      ? [basisWords(t, shown.basis), ...leftOutWords(t, worth)].filter((note) => note !== null)
+      : [],
   };
 }
 
-/** One wine's own worth while the list is ordered by it: "€ 360", that it is in another currency, or not known. */
+/** One wine's own worth while the list is ordered by it: "€ 360, estimate", or whose value it is, that it is in another currency, or not known. */
 export function worthWords(
   t: Translate,
   worth: Worth | undefined,
   { currency, locale }: { currency: string | null; locale: string },
 ): string {
-  if (worth && worth.cents !== null && currency) return wholeMoney(worth.cents, currency, locale);
+  if (worth && worth.cents !== null && currency)
+    return t(worth.own ? "mobile.cellar.basis.oneOwn" : "mobile.cellar.basis.oneEstimate", {
+      amount: wholeMoney(worth.cents, currency, locale),
+    });
   return t(worth && worth.otherCurrency > 0 ? "cellar.worthElsewhere" : "cellar.noWorth");
 }

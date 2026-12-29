@@ -1,3 +1,4 @@
+import { markWidth } from "@cellr/domain";
 import { useId, type CSSProperties } from "react";
 import { cn } from "./cn";
 
@@ -52,7 +53,7 @@ interface BottleGlyphProps {
   tint?: WineTint;
   /** Show the label panel (the "no photo yet" look). */
   label?: boolean;
-  /** Short producer mark printed on the label, e.g. "LÉOVILLE". */
+  /** The house printed on the label, on one line or two with a line break between (the domain's labelMark). */
   mark?: string | undefined;
   year?: string | undefined;
   /** The straightened label cut-out; when present it IS the label. */
@@ -85,8 +86,9 @@ export function BottleGlyph({
   const [bl, br] = k.wall;
   const lx = bl + 3;
   const lw = br - bl - 6;
-  const text = (mark ?? "").trim();
-  const fontSize = Math.min(6.2, (lw - 2) / (Math.max(text.length, 1) * 0.74));
+  const lines = (mark ?? "").trim().split("\n");
+  const text = lines.join(" ");
+  const fontSize = Math.min(6.2, (lw - 4) / (markWidth(lines.join("\n")) * 0.8));
   const shade = `${id}-shade`;
   const clip = `${id}-label`;
   return (
@@ -138,20 +140,22 @@ export function BottleGlyph({
               fill={PAPER_INK}
               opacity="0.55"
             />
-            {text && (
-              <text
-                x="50"
-                y={k.label.y + k.label.h * 0.52}
-                textAnchor="middle"
-                fontFamily="Georgia, serif"
-                fontWeight="700"
-                fontSize={fontSize}
-                letterSpacing="0.3"
-                fill={PAPER_INK}
-              >
-                {text}
-              </text>
-            )}
+            {text &&
+              lines.map((line, i) => (
+                <text
+                  key={i}
+                  x="50"
+                  y={k.label.y + k.label.h * 0.52 - (lines.length - 1 - i) * 7.6}
+                  textAnchor="middle"
+                  fontFamily="Georgia, serif"
+                  fontWeight="700"
+                  fontSize={fontSize}
+                  letterSpacing="0.3"
+                  fill={PAPER_INK}
+                >
+                  {line}
+                </text>
+              ))}
             {text && year && (
               <text
                 x="50"
