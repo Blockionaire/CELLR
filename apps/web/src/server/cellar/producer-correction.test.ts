@@ -87,7 +87,7 @@ describe("whether a producer can be corrected here", () => {
 
     const tried = correction([{ data: { result: "not_found" } }, closed]);
     expect(await tried.producers.available()).toBe(true);
-    expect((await failure(tried.producers.correct("w", "a", "b", false)))?.message).toBe(
+    expect((await failure(tried.producers.correct("w", "a", "b")))?.message).toBe(
       "The producer can't be corrected here yet.",
     );
     expect(await tried.producers.available()).toBe(false);
@@ -119,12 +119,6 @@ describe("what the database answers", () => {
     ["something new", "INTERNAL"],
   ])("%s", (result, code) => {
     expect(refusalOf({ result })?.code ?? null).toBe(code);
-  });
-
-  it("a clash on the old name, while the edit gives a new one, is another wine: nothing is said of moving", () => {
-    const message = (renamed: boolean) => refusalOf({ result: "conflict" }, renamed)!.message;
-    expect(knownMessage(message(false))).toBe("makerWine");
-    expect(knownMessage(message(true))).toBe("makerOldName");
   });
 
   it("only what passes by itself can be tried again as it is", () => {
@@ -164,22 +158,26 @@ describe("an edit that corrects the producer", () => {
     available = true,
     refused,
     ofHousehold = "h1",
+    broken = [],
   }: {
     wine?: WineSummary;
     there?: WineSummary[];
     available?: boolean;
     refused?: DomainError;
     ofHousehold?: string;
+    /** What fails after the correction; taken out of the list it works again. */
+    broken?: ("fields" | "grapes" | "reading")[];
   } = {}) {
     const calls: string[] = [];
     const households: string[] = [];
-    const renames: boolean[] = [];
     let now = wine;
+    const failing = (what: "fields" | "grapes" | "reading") => {
+      if (broken.includes(what)) throw new Error("connection lost");
+    };
     const producers: ProducerCorrection = {
       available: async () => available,
       current: async () => ({ id: "p-wrong", name: now.producer, householdId: ofHousehold }),
-      correct: async (_wine, from, to, renamed) => {
-        renames.push(renamed);
+      correct: async (_wine, from, to) => {
         if (refused) throw refused;
         calls.push(`correct ${from} -> ${to}`);
         now = { ...now, producer: to.replace("made ", "") };
@@ -187,9 +185,16 @@ describe("an edit that corrects the producer", () => {
     };
     const repo = {
       getActiveHousehold: async () => ({ id: "h1", name: "Home", currency: "EUR" }),
-      getWine: async () => now,
+      getWine: async () => {
+        if (calls.length > 0) failing("reading");
+        return now;
+      },
+      changeWineGrapes: async (_id: string, add: string[], remove: string[]) => {
+        failing("grapes");
+        calls.push(`grapes +${add.join()} -${remove.join()}`);
+      },
       findGrapes: async (names: readonly string[]) => ({
-        ids: [],
+        ids: names,
         missing: names.filter((n) => n === "Nonsense"),
       }),
       findWinesByIdentity: async (household: string) => {
@@ -202,6 +207,7 @@ describe("an edit that corrects the producer", () => {
         return `made ${name}`;
       },
       updateWine: async (_id: string, patch: UpdateWine) => {
+        failing("fields");
         calls.push(`fields ${Object.keys(patch).join(" ")}`);
         now = { ...now, ...(patch.name ? { name: patch.name } : {}) };
         return now;
@@ -209,17 +215,58 @@ describe("an edit that corrects the producer", () => {
     } as unknown as CellarRepository;
     const service = createCellarService(repo, { userId: "u1", producers });
     const edit = (patch: UpdateWine) => service.updateWine("w1", patch);
-    return { calls, edit, households, renames };
+    return { calls, edit, households };
   }
   const right = { producer: "Trimbach", producerWas: "Gewurztraminer" };
 
   it("hangs the wine under the right one first, then changes the rest", async () => {
     const { calls, edit } = setup();
-    expect(await edit({ ...right, name: "Gewurztraminer Réserve" })).toMatchObject({
-      producer: "Trimbach",
-      name: "Gewurztraminer Réserve",
-    });
-    expect(calls).toEqual(["producer Trimbach", "correct p-wrong -> made Trimbach", "fields name"]);
+    // the name in another spelling is no other name
+    const patch = { ...right, name: "RÉSERVE", region: "Elzas", grapes: ["Riesling"] };
+    expect(await edit(patch)).toMatchObject({ producer: "Trimbach", name: "RÉSERVE" });
+    expect(calls).toEqual([
+      "producer Trimbach",
+      "correct p-wrong -> made Trimbach",
+      "fields name region",
+      "grapes +Riesling -",
+    ]);
+  });
+
+  it("never changes the name as well: refused before anything is written, whatever is there", async () => {
+    const { calls, edit } = setup();
+    const refusal = await failure(edit({ ...right, name: "Cuvée", region: "Elzas" }));
+    expect(knownMessage(refusal?.message)).toBe("makerNameFirst");
+    expect(calls).toEqual([]);
+    // the name first, then the producer, as it says
+    await edit({ name: "Cuvée" });
+    await edit(right);
+    expect(calls).toEqual(["fields name", "producer Trimbach", "correct p-wrong -> made Trimbach"]);
+  });
+
+  it.each(["fields", "grapes"] as const)(
+    "says that the producer was saved when the %s were not, and the same edit again finishes it",
+    async (what) => {
+      const broken = [what];
+      const { calls, edit } = setup({ broken });
+      const patch = { ...right, region: "Elzas", grapes: ["Riesling"] };
+      const refusal = await failure(edit(patch));
+      expect(knownMessage(refusal?.message)).toBe("makerSaved");
+      expect(refusal?.retryable).toBe(true);
+      broken.length = 0;
+      expect(await edit(patch)).toMatchObject({ producer: "Trimbach" });
+      expect(calls.filter((c) => c.startsWith("correct"))).toHaveLength(1);
+      expect(calls.slice(-2)).toEqual(["fields region", "grapes +Riesling -"]);
+    },
+  );
+
+  it("without a correction a failure stays what it was", async () => {
+    const { edit } = setup({ broken: ["fields"] });
+    expect((await failure(edit({ region: "Elzas" })))?.message).toBe("connection lost");
+  });
+
+  it("is no failure when only reading the wine back afterwards fails", async () => {
+    const { edit } = setup({ broken: ["reading"] });
+    expect(await edit(right)).toMatchObject({ id: "w1", producer: "Trimbach", name: "Réserve" });
   });
 
   it("alone it answers with the wine as it is now, and writes no other field", async () => {
@@ -234,15 +281,6 @@ describe("an edit that corrects the producer", () => {
     expect(households).toEqual(["h2", "h2"]);
   });
 
-  it("says whether the same edit renames the wine: another spelling of its name is no other name", async () => {
-    const { edit, renames } = setup();
-    await edit({ ...right, name: "RESERVE" });
-    expect(renames).toEqual([false]);
-    const other = setup();
-    await other.edit({ ...right, name: "Cuvée" });
-    expect(other.renames).toEqual([true]);
-  });
-
   it("sent once more after a lost answer changes nothing more", async () => {
     const { calls, edit } = setup({ wine: { ...WINE, producer: "Trimbach" } });
     expect(await edit(right)).toMatchObject({ producer: "Trimbach" });
@@ -250,8 +288,7 @@ describe("an edit that corrects the producer", () => {
   });
 
   it("is refused before anything is made or written", async () => {
-    // by the name this same edit gives the wine
-    const own = { ...WINE, id: "w2", producer: "Trimbach", name: "Other" };
+    const own = { ...WINE, id: "w2", producer: "Trimbach" };
     const cases: [Parameters<typeof setup>[0], UpdateWine, string][] = [
       // somebody else changed it since
       [{ wine: { ...WINE, producer: "Hugel" } }, right, "Someone else changed the producer"],
@@ -265,14 +302,14 @@ describe("an edit that corrects the producer", () => {
     ];
     for (const [given, patch, message] of cases) {
       const { calls, edit } = setup(given);
-      expect((await failure(edit({ ...patch, name: "Other" })))?.message).toContain(message);
+      expect((await failure(edit({ ...patch, region: "Elzas" })))?.message).toContain(message);
       expect(calls).toEqual([]);
     }
   });
 
   it("refused by the database: the other fields of the edit are not saved either", async () => {
     const { calls, edit } = setup({ refused: refusalOf({ result: "busy" })! });
-    expect(await failure(edit({ ...right, name: "Other" }))).toMatchObject({ retryable: true });
+    expect(await failure(edit({ ...right, region: "Elzas" }))).toMatchObject({ retryable: true });
     expect(calls).toEqual(["producer Trimbach"]);
   });
 

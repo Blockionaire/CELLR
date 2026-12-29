@@ -143,6 +143,9 @@ says i second corrected
 [ "$(su "select my_value_cents || ' ' || (output is null) from public.vintage_insights where vintage_id = '$V'")" = "250 true" ] || fail "i: the own value saved at that moment was lost"
 ok "i: the own value saved at that moment is kept, the profile goes"
 
+# deadlocked WHO WHICH: without its own answer, a worker must say that the database undid it. An empty answer, or a
+# connection that was lost, is a failure and never counts as a deadlock.
+deadlocked() { grep -q 'deadlock detected' "$OUT/$2" || { cat "$OUT/first" "$OUT/second"; fail "$1 gave neither its answer nor a deadlock"; }; }
 corrected=0; undone=0
 for round in $(seq 1 15); do
   A_W="$(wine "Wine J$round")"; B_W="$(wine "Right J$round")"
@@ -156,11 +159,13 @@ for round in $(seq 1 15); do
   if grep -q '"corrected"' "$OUT/first"; then
     corrected=$((corrected + 1)); [ "$(maker_of "$B_W")" = "$RIGHT" ] || fail "j: round $round: corrected, and the maker is the old one"
   else
+    deadlocked "j: round $round: the correction" first
     undone=$((undone + 1)); [ "$(maker_of "$B_W")" = "$WRONG" ] || fail "j: round $round: undone, and the maker changed"
   fi
   if grep -q '^moved 1$' "$OUT/second"; then
     [ "$(bottles_of "$B_W")" = 2 ] || fail "j: round $round: merged, and a bottle is missing"
   else
+    deadlocked "j: round $round: the merge" second
     undone=$((undone + 1)); [ "$(bottles_of "$A_W")" = 1 ] && [ "$(bottles_of "$B_W")" = 1 ] || fail "j: round $round: undone, and bottles moved"
   fi
 done
@@ -233,7 +238,7 @@ whole() {
     [ "$now" = "published Better $T2" ] || fail "$1: published again, and the review is now: $now"
   else
     undone=$((undone + 1))
-    grep -q 'deadlock detected' "$OUT/first" || { cat "$OUT/first"; fail "$1: the author got another answer"; }
+    deadlocked "$1: the author" first
     [ "$now" = "published Lovely $T" ] || fail "$1: publishing was undone, and the review is now: $now"
   fi
   if grep -q 'deadlock detected' "$OUT/second"; then undone=$((undone + 1)); else says "$1" second reviewed; fi

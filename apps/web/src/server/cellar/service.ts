@@ -84,6 +84,8 @@ import type { FoundBy, SearchedWine } from "./found-by";
 import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
 import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import {
+  nameFirst,
+  onlyProducerSaved,
   producerChanged,
   wineOfThatProducer,
   type ProducerCorrection,
@@ -601,8 +603,9 @@ export function createCellarService(
   /**
    * Hangs a wine of the household's own under the producer who really made it (producer-correction.ts). The producer is
    * found or made as when a wine is added. False when that is its producer already: an edit sent once more after a
-   * lost answer. `edit`: the name and country the same edit gives it, for the question whether that wine is there already.
-   * All of it in the household the wine is of, which is not the active one in a tab that was open before a switch.
+   * lost answer. `edit`: the country the same edit gives it, for the question whether that wine is there already, and the
+   * name, which may only be spelled another way (`nameFirst`). All of it in the household the wine is of, which is not
+   * the active one in a tab that was open before a switch.
    */
   const correctProducer = async (
     wine: WineSummary,
@@ -618,6 +621,7 @@ export function createCellarService(
       );
     if (same(producer, wine.producer)) return false;
     if (!same(seen, wine.producer)) throw producerChanged();
+    if (edit.name !== undefined && !same(edit.name, wine.name)) throw nameFirst();
     if (!producers || !(await producers.available()))
       throw new DomainError("CONFLICT", "The producer can't be corrected here yet.");
     const from = await producers.current(wine.id);
@@ -626,7 +630,7 @@ export function createCellarService(
     const { householdId } = from;
     const wanted = {
       producer,
-      name: edit.name ?? wine.name,
+      name: wine.name,
       type: wine.type,
       countryCode: edit.countryCode === undefined ? wine.countryCode : edit.countryCode,
     };
@@ -648,7 +652,7 @@ export function createCellarService(
       wanted.countryCode ?? null,
       own.some((w) => countryConflict(wanted.countryCode, w.countryCode)),
     );
-    await producers.correct(wine.id, from.id, to, !same(wanted.name, wine.name));
+    await producers.correct(wine.id, from.id, to);
     return true;
   };
   /** A repeated add whose bottles can no longer be read back: what was added cannot be told, and nothing is added. */
@@ -1396,16 +1400,27 @@ export function createCellarService(
         producer !== undefined &&
         (await correctProducer(wine, fields, producer, producerWas ?? ""));
       const changesFields = Object.values(fields).some((v) => v !== undefined);
-      const updated = changesFields
-        ? await repo.updateWine(wineId, fields)
-        : corrected
-          ? await repo.getWine(wineId)
-          : wine;
-      if (!updated) throw shared();
+      const saveTheRest = async (): Promise<WineSummary> => {
+        const updated = changesFields ? await repo.updateWine(wineId, fields) : wine;
+        if (!updated) throw shared();
+        if (add.ids.length || remove.ids.length)
+          await repo.changeWineGrapes(wineId, add.ids, remove.ids);
+        return updated;
+      };
+      let updated: WineSummary;
+      try {
+        updated = await saveTheRest();
+      } catch (error) {
+        if (!corrected) throw error;
+        // the correction stands, so the person is never told that nothing was saved
+        logError("producer_corrected_rest_not_saved", error);
+        throw onlyProducerSaved(error);
+      }
+      // read again for the producer; that this fails is not the correction failing
+      if (corrected && producer !== undefined)
+        updated = (await repo.getWine(wineId).catch(() => null)) ?? { ...updated, producer };
       if (changesFields || corrected)
         noteOpenChecks("edit", { ...updated, appellation: fields.appellation, grapes });
-      if (add.ids.length || remove.ids.length)
-        await repo.changeWineGrapes(wineId, add.ids, remove.ids);
       return updated;
     },
 

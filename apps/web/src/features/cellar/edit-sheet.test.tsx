@@ -16,13 +16,13 @@ vi.mock("@/ui/button", async (real) =>
 vi.mock("@/ui/field", async (real) => (await import("@/test/pressing")).typableField(await real()));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("./go-on", () => ({ goOnFrom: vi.fn() }));
-const server = vi.hoisted(() => ({ save: vi.fn(), wines: [] as unknown[] }));
+const server = vi.hoisted(() => ({ save: vi.fn(), purchase: vi.fn(), wines: [] as unknown[] }));
 vi.mock("./hooks", () => {
   const nothing = () => ({ isPending: false, mutateAsync: vi.fn() });
   return {
     useWines: () => ({ data: server.wines }),
     useUpdateWine: () => ({ isPending: false, mutateAsync: server.save }),
-    useUpdatePurchase: nothing,
+    useUpdatePurchase: () => ({ isPending: false, mutateAsync: server.purchase }),
     useSetBottleYear: nothing,
   };
 });
@@ -37,13 +37,13 @@ const right: WineSummary = {
 };
 const TAKEN = en.errors.known.makerWine;
 
-function page(producerEditable: boolean, producer = "Riesling") {
+function page(producerEditable: boolean, producer = "Riesling", bottles: unknown[] = []) {
   const onMove = vi.fn();
   const onClose = vi.fn();
   const detail = {
     vintageId: "v1",
     year: 2019,
-    bottles: [],
+    bottles,
     currency: "EUR",
     wine: {
       id: "w1",
@@ -149,6 +149,32 @@ describe("who made it, in the edit sheet", () => {
     // of another producer it was not said
     await sheet.type("Producer", "Domaine Exemple");
     expect(sheet.html()).not.toContain(`>${en.editWine.makerMove}<`);
+  });
+
+  it("says what the server refused or saved only in part, and stays open to finish it", async () => {
+    const { makerNameFirst, makerSaved } = en.errors.known;
+    const sheet = page(true);
+    await sheet.type("Producer", "Maison Voorbeeld");
+    for (const message of [makerNameFirst, makerSaved]) {
+      server.save.mockRejectedValue(new ApiError("CONFLICT", message, false));
+      await sheet.save();
+      expect(sheet.text()).toContain(message);
+    }
+    expect(sheet.onClose).not.toHaveBeenCalled();
+  });
+
+  it("says that the producer was saved when what was paid is refused after it", async () => {
+    server.purchase.mockRejectedValue(new ApiError("CONFLICT", "We couldn't save that.", false));
+    const bottle = { id: "b1", priceCents: null, purchasedAt: null, locationLabel: null };
+    const sheet = page(true, "Riesling", [bottle]);
+    await sheet.type(en.editWine.shopLabel, "Wijnhandel");
+    await sheet.save();
+    // no producer was saved, so nothing is said of one
+    expect(sheet.text()).not.toContain(en.errors.known.makerSaved);
+    await sheet.type("Producer", "Maison Voorbeeld");
+    await sheet.save();
+    expect(sheet.text()).toContain(`${en.errors.known.makerSaved} ${en.errors.known.saveFailed}`);
+    expect(sheet.onClose).not.toHaveBeenCalled();
   });
 
   it("holds nothing back: a producer that looks like a place is saved when they say so", async () => {

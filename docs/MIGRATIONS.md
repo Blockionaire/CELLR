@@ -3417,8 +3417,10 @@ Corrections already made stay, and what was cleared was only ever looked up: it 
 - A producer that the server made for a correction that the database then refused stays, with no wine under it. Only that
   household can see it, it shows nowhere as a wine, and the next try or the next bottle of that maker uses it. Removing it
   would need a second write that can itself meet a wine being added there.
-- Producer and name changed in one edit: the database compares the name the wine still has. When another wine there has that
-  old name, the person is told to save the new name first. Nothing is said of moving bottles, for it is another wine.
+- Producer and name are never changed in one edit: they are two writes, and the name could be refused after the correction
+  took the old profile and prices away. The server refuses such an edit before it writes anything and asks for the new name
+  first. The other fields (country, region, appellation, grapes) are saved after the correction. When that fails, the person
+  reads that the new producer was saved and the rest was not, and saving once more finishes it.
 - No line is written in the admin's audit log. That log is for what an admin changes in the catalogue and in other people's
   wines; a household's edits of its own wine are not logged either (its name, region or grapes).
 - The database does not compare other names (aliases), as the admin's reassignment does. The server compares the wine's name

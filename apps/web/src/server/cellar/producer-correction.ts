@@ -16,11 +16,8 @@ export interface ProducerCorrection {
   available(): Promise<boolean>;
   /** The producer a wine hangs under now, and the household the wine is of: null for the shared catalogue's. */
   current(wineId: string): Promise<{ id: string; name: string; householdId: string | null } | null>;
-  /**
-   * From the producer that was seen to the right one. Every refusal is a DomainError, with nothing changed. `renamed`:
-   * the same edit gives the wine another name, which the database does not know of yet.
-   */
-  correct(wineId: string, from: string, to: string, renamed: boolean): Promise<void>;
+  /** From the producer that was seen to the right one. Every refusal is a DomainError, with nothing changed. */
+  correct(wineId: string, from: string, to: string): Promise<void>;
 }
 
 /** No wine has this id, so asking about it only shows whether the function is there. */
@@ -60,17 +57,28 @@ export const producerChanged = (): DomainError =>
   );
 
 /**
- * Another wine there has the name this one has now, and the person is giving this one a new name in the same edit: it is
- * not the same wine, so nothing is said of moving bottles.
+ * Producer and name are both what the wine is, and they are two writes: the name could still be refused (another member
+ * just made that wine) when the correction is done and the old profile and prices are gone. So never both in one edit.
  */
-export const oldNameThere = (): DomainError =>
+export const nameFirst = (): DomainError =>
   new DomainError(
     "CONFLICT",
-    "Under that producer there is already a wine with the old name. Save the new name first, then change the producer.",
+    "The name and the producer can't be changed together. Save the new name first, then change the producer.",
+  );
+
+/**
+ * The correction is done and what else the edit holds is not, or not all of it. The same edit sent again finishes it:
+ * the producer is the right one by then.
+ */
+export const onlyProducerSaved = (cause: unknown): DomainError =>
+  new DomainError(
+    "CONFLICT",
+    "The new producer was saved, but not all of the other changes. Save again to finish.",
+    { cause, retryable: true },
   );
 
 /** What the database answered, as an error to show; null when the producer is the right one now. */
-export function refusalOf(answer: unknown, renamed = false): DomainError | null {
+export function refusalOf(answer: unknown): DomainError | null {
   const result = (answer as { result?: unknown } | null)?.result;
   switch (result) {
     case "corrected":
@@ -85,8 +93,7 @@ export function refusalOf(answer: unknown, renamed = false): DomainError | null 
     case "stale":
       return producerChanged();
     case "conflict":
-      // the database compares the name the wine has now; the new one was looked at before it was asked
-      return renamed ? oldNameThere() : wineOfThatProducer();
+      return wineOfThatProducer();
     case "busy":
       return new DomainError(
         "CONFLICT",
@@ -164,7 +171,7 @@ export function createProducerCorrection(
         : null;
     },
 
-    async correct(wineId, from, to, renamed) {
+    async correct(wineId, from, to) {
       const { data, error } = await calls.correctProducer({
         p_wine_id: wineId,
         p_from: from,
@@ -172,7 +179,7 @@ export function createProducerCorrection(
       });
       // no field for it from the next page on
       if (error && isClosed(error)) state.known = { there: false, at: now() };
-      const refused = error ? correctionError(error) : refusalOf(data, renamed);
+      const refused = error ? correctionError(error) : refusalOf(data);
       if (refused) throw refused;
     },
   };

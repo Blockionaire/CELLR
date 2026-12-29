@@ -142,7 +142,17 @@ export function createCellarWrites(deps: {
     deleteTasting: (bottleId, only) => changed(() => deleteTasting(api, bottleId, only)),
     saveMyValue: (vintageId, cents) => changed(() => saveMyValue(api, vintageId, cents)),
     setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite), keepHeart),
-    updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
+    updateWine: async (wineId, patch) => {
+      const generation = api.generation();
+      try {
+        return await changed(() => updateWine(api, wineId, patch));
+      } catch (error) {
+        // the producer is saved and the rest of the edit is not: the pages show it, with the profile and prices gone
+        if (knownOf(error) === "makerSaved" && api.generation() === generation)
+          await refresh().catch(() => undefined);
+        throw error;
+      }
+    },
     updatePurchase: (vintageId, patch) => changed(() => updatePurchase(api, vintageId, patch)),
     saveExtras: (bottleId, extras) => changed(() => saveExtras(api, bottleId, extras)),
     removePhoto: (vintageId, side) => changed(() => removePhoto(api, vintageId, side)),

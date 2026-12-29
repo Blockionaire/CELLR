@@ -137,9 +137,12 @@ export function EditForm({ detail, onClose, onMove }: Omit<EditSheetProps, "open
     if (purchaseParsed && !purchaseParsed.success)
       return setError(checkMessage(purchaseParsed.error.issues, te));
 
+    let makerSaved = false;
     try {
-      if (wineParsed?.success)
+      if (wineParsed?.success) {
         await updateWine.mutateAsync({ wineId: wine.id, patch: wineParsed.data });
+        makerSaved = wineParsed.data.producer !== undefined;
+      }
       if (purchaseParsed?.success)
         await updatePurchase.mutateAsync({
           vintageId: detail.vintageId,
@@ -156,7 +159,9 @@ export function EditForm({ detail, onClose, onMove }: Omit<EditSheetProps, "open
     } catch (e) {
       if (e instanceof ApiError && knownMessage(e.serverMessage) === "makerWine")
         setTaken(producer);
-      setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
+      const message = errorMessage(e, (k) => te(k), ERROR_MESSAGES);
+      // what was paid or the year was refused after the producer was saved: never as if nothing was
+      setError(makerSaved ? `${te("errors.known.makerSaved")} ${message}` : message);
     }
   }
 
