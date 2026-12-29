@@ -20,6 +20,21 @@ import type { AbstractIntlMessages } from "next-intl";
  * An entry is a namespace ("scan") or one path inside a namespace ("ratings.title"). Name the namespace, unless
  * that sends more than `SPARE_LIMIT` bytes the page never reads: then name the paths.
  *
+ * A new feature:
+ *
+ *  - gives its sentences a namespace of their own, and names it in the `<ClientMessages>` of the pages that show it,
+ *    not here;
+ *  - when Home or the page of a wine shows a small part of it (a banner, a button, a toast), names only those paths in
+ *    `SHARED_MESSAGES`, as "friends" and "addBottle" do, and the whole namespace on its own pages;
+ *  - when it is a sheet on the page of a wine, however rarely opened, names the paths it reads in `SHARED_MESSAGES`
+ *    too: that page names nothing itself, and the test holds it to that;
+ *  - writes its keys out: `t("saved")`. A key that is chosen or filled in, `t(a ? "b" : "c")` or a template, takes the
+ *    whole namespace of its translator along, because the test cannot tell which sentences it reads: give those
+ *    sentences a part of their own, `useTranslations("addBottle.fieldCheck")`. `t("status." + x)` takes only "status"
+ *    of its translator's namespace, but the whole namespace when the translator is the root one.
+ *
+ * What each page needs: `SHOW_NEEDS=1 vitest run src/i18n/client-messages.test.ts --silent=false`.
+ *
  * `client-messages.test.ts` reads the code and holds all of this: it fails when a client component uses a
  * translation that no layer above it hands over, when a layer hands over what nothing under it uses, when the same
  * entry is handed over twice, and when the shared layer outgrows `SHARED_BUDGET`.
@@ -47,7 +62,20 @@ export const FRAME_MESSAGES: readonly string[] = [
 
 /** What the client components of Home (`app/(app)/page.tsx`) and of a wine (`cellar/[vintageId]/page.tsx`) use. */
 export const SHARED_MESSAGES: readonly string[] = [
-  "addBottle",
+  // the fields that correcting a wine shares with adding one; the rest travels with the pages that add a wine
+  "addBottle.countryLabel",
+  "addBottle.countryNone",
+  "addBottle.fieldCheck",
+  "addBottle.grapesHeld",
+  "addBottle.grapesHint",
+  "addBottle.grapesLabel",
+  "addBottle.grapesLook",
+  "addBottle.grapesSavedAs",
+  "addBottle.grapesUnknown",
+  "addBottle.nameLabel",
+  "addBottle.placeCheck",
+  "addBottle.priceError",
+  "addBottle.regionLabel",
   // the card asking consent for wine information (a profile and a value on the page of a wine; also scanning and the
   // Koopcheck): only its own purpose's text, the Sommelier's and the profile's travel with their pages
   "aiConsent.allow",
@@ -68,7 +96,34 @@ export const SHARED_MESSAGES: readonly string[] = [
   "errors",
   "favorite",
   "framer",
-  "friends",
+  // the friends' banner of Home, recommending a wine, and the toasts of features/friends/hooks.ts; the rest travels
+  // with the friends' pages
+  "friends.accept",
+  "friends.activityCount",
+  "friends.activityInvite",
+  "friends.activityRecommendation",
+  "friends.activityTitle",
+  "friends.decline",
+  "friends.declined",
+  "friends.entryBody",
+  "friends.entryRecommendations",
+  "friends.entryRequests",
+  "friends.entryTitle",
+  "friends.handleSaved",
+  "friends.manageFriends",
+  "friends.nowFriends",
+  "friends.recommend",
+  "friends.recommendBody",
+  "friends.recommendNote",
+  "friends.recommendNotePlaceholder",
+  "friends.recommendPick",
+  "friends.recommendSend",
+  "friends.recommendTitle",
+  "friends.recommendTo",
+  "friends.recommended",
+  "friends.requestSent",
+  "friends.savedToWishlist",
+  "friends.someone",
   "home",
   "insights",
   "merge",

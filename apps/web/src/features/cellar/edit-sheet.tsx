@@ -45,6 +45,7 @@ export function EditSheet({ open, onClose, detail }: EditSheetProps) {
 function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => void }) {
   const t = useTranslations("editWine");
   const te = useTranslations();
+  const tCheck = useTranslations("addBottle.fieldCheck");
   const locale = useLocale();
   const toast = useToast();
   const updateWine = useUpdateWine();
@@ -291,10 +292,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
           <FieldNotes>
             {yearLook && (
               <FieldNote
-                text={te(
-                  `addBottle.fieldCheck.${yearLook.kind === "future" ? "yearFuture" : "yearOld"}`,
-                  { year: String(yearLook.year) },
-                )}
+                text={tCheck(yearLook.kind === "future" ? "yearFuture" : "yearOld", {
+                  year: String(yearLook.year),
+                })}
               />
             )}
           </FieldNotes>
