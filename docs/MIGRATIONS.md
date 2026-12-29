@@ -2600,7 +2600,8 @@ producer that it normalises differently from the domain (a few letters outside L
 under another spelling than the household has ("Californië", "Westkaap", "Lower Austria", "IGP Oc"). A wine without a country
 is a third. None of these is an error: the lookup answers `none` and the claim `private`, without a claim. The same answers
 come for a bottle that really is another wine; the database cannot tell the two apart. The claim answers `private` too when the
-bottle or its photo is somebody else's, or the person gave no permission in that wording. An identity or a reading that is
+bottle or its photo is somebody else's, the person gave no permission in that wording, or its front photo has no reading.
+An identity or a reading that is
 too long is refused as `invalid_identity` or `invalid_reading`, before any table is asked.
 
 **Conditions for the first server that calls it.**
@@ -2616,7 +2617,21 @@ too long is refused as `invalid_identity` or `invalid_reading`, before any table
   stands, so it may publish once more with the same token.
 - Its research has a time limit well under the 300 seconds of a claim, with room left for the check and the publication. After
   that the claim is somebody else's, and the wine is paid for twice.
+- It calls these functions with a statement timeout. `55P03`, `40P01` and a timeout mean "try again with the same token", never
+  "drop the paid profile".
+- It holds its `ai_spend_claims` row (0087) until after the publication. A merge (0096) refuses while that claim runs, so
+  the two cannot deadlock.
+- A second language for the same bottle takes a new scan: a publication empties the reading, and without one the claim answers
+  `private` (or `ready`, when that language is there already).
 - And those of `RECOGNITION-ROADMAP.md` (B), such as a measured label reader or a second scan.
+
+**When the identity rules get a new version.**
+
+- A household keeps reading a profile made under the older version, through the link it has. When the new version ships because
+  the old one took two wines for one, raise the profile rules with it, or delete the old rows. A later migration can also give
+  the read a lowest version.
+- A version that changes the normalised words themselves gives the wine another `wine_key`. Withdrawals do not follow by
+  themselves: that version needs a migration that carries them along.
 
 **Known limit.** A household with a bottle and a magnum of one vintage gets no shared profile for it: a profile belongs to one
 size, and the household has one place for both. Its own profile counts.
