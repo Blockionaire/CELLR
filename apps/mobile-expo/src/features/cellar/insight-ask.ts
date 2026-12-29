@@ -181,8 +181,12 @@ export function createInsightAsk(options: {
       if (!mine()) return away(null);
       unclear = null;
       write.reset();
-      keep(view);
+      // One the server could not keep (`kept`) is only in this answer: shown after the page was read again, not before,
+      // since that reads the profile too and would take it away at once.
+      const only = view.insight?.kept === false;
+      if (!only) keep(view);
       await refresh().catch(() => undefined);
+      if (only && mine()) keep(view);
       return set({ step: "done" });
     }
 

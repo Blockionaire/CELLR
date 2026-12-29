@@ -112,6 +112,12 @@ describe("the buttons under a wine's profile", () => {
     expect(buttons(nodes)).toEqual([]);
   });
 
+  it("one that could not be kept says so, and any other does not", () => {
+    const words = (insight: object) => draw(insight).map((n) => n.props["children"]);
+    expect(words(stored({ language: "en", kept: false }))).toContain(catalog.en.insights.notKept);
+    expect(words(stored({ language: "en" }))).not.toContain(catalog.en.insights.notKept);
+  });
+
   it("every other button names no language, whatever the tap hands over", () => {
     press(buttons(draw(null))[0]);
     press(buttons(draw(stored({ language: "en" })))[0]);

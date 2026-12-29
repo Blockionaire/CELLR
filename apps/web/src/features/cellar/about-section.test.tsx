@@ -73,6 +73,13 @@ describe("asking for a wine's profile", () => {
     expect(page.write.mock.calls).toEqual([[{ rewriteIn: "en" }]]);
   });
 
+  it("one that could not be kept says so, and any other does not", () => {
+    page.insight = stored({ language: "en", kept: false });
+    expect(open().text()).toContain(en.insights.notKept);
+    page.insight = stored({ language: "en" });
+    expect(open().text()).not.toContain(en.insights.notKept);
+  });
+
   it("without consent for it, the same is asked again once it is given: in that language", async () => {
     page.insight = stored({ language: "nl", rewriteIn: "en" });
     page.write.mockRejectedValueOnce(noConsent());

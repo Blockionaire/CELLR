@@ -74,6 +74,13 @@ export function WineProfile({
       {stored ? (
         <>
           <Profile out={stored.output} />
+          {stored.kept === false ? (
+            <View style={styles.box}>
+              <Text tone="ink2" variant="small">
+                {t("notKept")}
+              </Text>
+            </View>
+          ) : null}
           {foreign ? (
             <View style={styles.box}>
               <Text tone="ink2" variant="small">

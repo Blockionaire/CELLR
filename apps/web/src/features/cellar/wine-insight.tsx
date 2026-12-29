@@ -118,6 +118,14 @@ export function AboutSection({
               <div lang={foreign ?? undefined} className="flex flex-col gap-5">
                 <Profile out={out} />
               </div>
+              {view.insight?.kept === false && (
+                <p
+                  className="rounded-[16px] bg-raised p-3 text-small text-ink-2"
+                  data-testid="insight-not-kept"
+                >
+                  {t("notKept")}
+                </p>
+              )}
               {foreign && (
                 <div className="flex flex-col items-start gap-2 rounded-[16px] bg-raised p-3">
                   <p className="text-small text-ink-2" data-testid="insight-foreign">
