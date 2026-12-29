@@ -1246,6 +1246,11 @@ export function createBatchFlow(deps: {
         patchBatch(batch, {
           stop: { reason: "limit", until: wait === null ? null : now() + wait * 1000 },
         });
+      } else if (error instanceof ApiError && error.code === "STORAGE_FULL") {
+        // The household's photos are full: refused before any reading (nothing paid), and no next photo would be
+        // kept either. This one waits with the others, what was read stays, and the batch stops until the person taps.
+        patch(batch, key, { read: "paused", readError: error });
+        patchBatch(batch, { stop: { reason: "storage" } });
       } else {
         patch(batch, key, { read: "failed", readError: error });
         void releasePhoto(batch, key);

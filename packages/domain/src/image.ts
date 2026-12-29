@@ -37,6 +37,28 @@ export const IMAGE_LIMITS = {
 } as const;
 
 /**
+ * What one household may keep of label photos in all (the photo, its thumbnail and its label texture: bucket
+ * bottle-images), and from which share of it the household is told it is getting full. 1 GiB is some 2,000 to 3,000
+ * label photos with their thumbnails. Profile photos are not counted (one per person, at most 512 KB, replaced).
+ * The server checks it before a photo is kept (server/images/service.ts), with public.household_photo_use (0095).
+ */
+export const HOUSEHOLD_PHOTO_STORAGE = { bytes: 1024 ** 3, noticeShare: 0.8 } as const;
+
+export type PhotoStorageState = "ok" | "notice" | "full";
+
+/** How full a household's photo storage is: `full` once nothing more fits, `notice` from 80%. */
+export function photoStorageState(usedBytes: number): PhotoStorageState {
+  if (usedBytes >= HOUSEHOLD_PHOTO_STORAGE.bytes) return "full";
+  return usedBytes >= HOUSEHOLD_PHOTO_STORAGE.bytes * HOUSEHOLD_PHOTO_STORAGE.noticeShare
+    ? "notice"
+    : "ok";
+}
+
+/** Whether `addingBytes` more still fit next to `usedBytes`. */
+export const photoFits = (usedBytes: number, addingBytes: number): boolean =>
+  usedBytes + addingBytes <= HOUSEHOLD_PHOTO_STORAGE.bytes;
+
+/**
  * The revision of a straightened label, from where it is kept: every straightening is kept under a new name, so a
  * new one is another revision. A short hash (FNV-1a, 32 bits), so the place a file is kept is never shown.
  */

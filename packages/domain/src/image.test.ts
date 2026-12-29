@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { IMAGE_LIMITS, sanitizeJpeg, textureRevision } from "./image";
+import {
+  HOUSEHOLD_PHOTO_STORAGE,
+  IMAGE_LIMITS,
+  photoFits,
+  photoStorageState,
+  sanitizeJpeg,
+  textureRevision,
+} from "./image";
 
 const bytes = (...parts: Array<number | number[] | string>) =>
   Uint8Array.from(
@@ -189,5 +196,23 @@ describe("the revision of a straightened label", () => {
     expect(textureRevision(a)).not.toBe(textureRevision(b));
     expect(textureRevision(a)).toMatch(/^[0-9a-f]{8}$/);
     expect(textureRevision(a)).not.toContain("texture");
+  });
+});
+
+describe("a household's photo storage", () => {
+  const GiB = HOUSEHOLD_PHOTO_STORAGE.bytes;
+  it("is 1 GiB, with a notice from 80% and full once nothing more fits", () => {
+    expect(GiB).toBe(1024 ** 3);
+    expect(photoStorageState(0)).toBe("ok");
+    expect(photoStorageState(Math.ceil(GiB * 0.8) - 1)).toBe("ok");
+    expect(photoStorageState(Math.ceil(GiB * 0.8))).toBe("notice");
+    expect(photoStorageState(GiB - 1)).toBe("notice");
+    expect(photoStorageState(GiB)).toBe("full");
+    expect(photoStorageState(GiB + 5)).toBe("full");
+  });
+  it("lets a photo in that fits exactly, and not one byte more", () => {
+    expect(photoFits(GiB - 100, 100)).toBe(true);
+    expect(photoFits(GiB - 100, 101)).toBe(false);
+    expect(photoFits(0, 0)).toBe(true);
   });
 });

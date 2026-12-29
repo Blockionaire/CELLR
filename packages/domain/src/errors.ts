@@ -38,6 +38,11 @@ export const ERROR_CODES = [
    * retryable as it is: the client reads GET /me again first.
    */
   "HOUSEHOLD_CHANGED",
+  /**
+   * The household's label photos fill its storage (HOUSEHOLD_PHOTO_STORAGE, ./image): the photo was not kept, and
+   * nothing was read or paid for it. Not retryable as it is: the wine can be added without a photo.
+   */
+  "STORAGE_FULL",
   "INTERNAL",
 ] as const;
 
@@ -63,6 +68,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   PERSON_CHANGED: 409,
   ACCOUNT_NOT_DELETED: 409,
   HOUSEHOLD_CHANGED: 409,
+  STORAGE_FULL: 409,
   INTERNAL: 500,
 };
 
@@ -94,6 +100,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   ACCOUNT_NOT_DELETED: "Your account is still there: deleting it didn't work this time. Try again.",
   HOUSEHOLD_CHANGED:
     "Your active household changed, so this was not saved in it: check that you are in the right one.",
+  STORAGE_FULL:
+    "Your household's photos have reached their limit of 1 GB, so this photo wasn't kept. You can still add the wine without a photo. Need more room? Ask us through Support.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 
