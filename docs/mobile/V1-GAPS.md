@@ -70,7 +70,7 @@ Whether a reviewer asks for more in a household app is a judgement, not somethin
 Everything else is a **no** above and can follow version 1: shortcuts to the wishlist from the cellar
 (10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L),
 external sources in the search from a scan's review (22, S: a record chosen there starts a new wine, with its credit;
-the records the scan itself found are offered since register 1.122.0).
+the records the scan itself found are offered since register 1.131.0).
 
 The moving cellar list, for later (none blocks): a second swipe does nothing while the heart of the first is still being
 saved, which lasts until the cellar is read again, so it may feel dead on a slow connection; in a cellar of up to 60 wines a
