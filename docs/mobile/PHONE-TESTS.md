@@ -100,6 +100,10 @@ Back in the first household the app says once that the bottle may be in the cell
 | At the largest text: the wishlist and a wine on it               | Nothing is cut off; the buttons go under each other                                                             |
 | With VoiceOver, on a wine with two wishes (any vintage, a year)  | Each wish is one element that opens, and its three buttons name the vintage                                     |
 | With VoiceOver, swipe up and down on the value line in Insights  | It reads the months one by one                                                                                  |
+| My taste, with at least three wines of one region rated highly   | Bottles in your cellar that suit it, each with the reason; a wine you gave few stars is not among them          |
+| My taste, tap **Show in my cellar** under a favourite            | The Cellar tab with that search on; clear it, go back to My taste and tap it again: the same                    |
+| The same with the cellar left on **Racks** or **3D**             | The wines themselves, not the places                                                                            |
+| The wishlist, with a wish from a region you rate highly          | "Suits your taste" on its card, and on its page the reason                                                      |
 | At the largest text: My ratings, the taste profile and its sheet | Names and answers go on over more lines                                                                         |
 | Airplane mode on, pull down on each screen                       | What was there stays, with a line that it may be out of date                                                    |
 

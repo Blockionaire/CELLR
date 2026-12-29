@@ -30,6 +30,7 @@ export function WishedWineCard({
   wine,
   currency,
   saysWho,
+  suits,
   busyWith,
   failed,
   t,
@@ -39,6 +40,8 @@ export function WishedWineCard({
   currency: string;
   /** Whether several people put wines on this list, so that a card says who. */
   saysWho: boolean;
+  /** Whether it suits the taste of whoever looks. */
+  suits: boolean;
   /** The wish that is being taken off. */
   busyWith: string | null;
   /** What went wrong with a wish's removal, under that wish. */
@@ -100,6 +103,7 @@ export function WishedWineCard({
           where,
           topTags.price,
           topTags.have,
+          suits ? t("mobile.mine.taste.suits") : null,
           only?.note,
           only ? who(only) : null,
         ]
@@ -124,9 +128,9 @@ export function WishedWineCard({
             <Text tone="ink2" variant="small">
               {[only ? vintageOf(only) : null, where].filter(Boolean).join(" · ")}
             </Text>
-            {topTags.price || topTags.have ? (
+            {topTags.price || topTags.have || suits ? (
               <View style={styles.tags}>
-                <WishTags currency={currency} item={top} t={t} />
+                <WishTags currency={currency} item={top} suits={suits} t={t} />
               </View>
             ) : null}
           </View>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CellarItem } from "./cellar";
 import { bestValue, buildTasteProfile, NO_PREFERENCES, type TasteTasting } from "./taste";
-import { cellarForTaste, isAbout, suitsTaste } from "./taste-match";
+import { cellarForTaste, isAbout, ratedLow, suitsTaste } from "./taste-match";
 
 let n = 0;
 const tasted = (over: Partial<TasteTasting>): TasteTasting => {
@@ -115,6 +115,16 @@ describe("the bottles in my cellar that suit my taste", () => {
       "rioja-later",
       "barolo",
     ]);
+  });
+
+  it("knows which wines I rated low, by the mean of my stars; one without stars says nothing", () => {
+    const low = ratedLow([
+      { wineId: "bad", score: 4 },
+      { wineId: "mixed", score: 6 },
+      { wineId: "mixed", score: 9 },
+      { wineId: "words-only", score: null },
+    ]);
+    expect([...low]).toEqual(["bad"]);
   });
 
   it("nothing without a favourite", () => {

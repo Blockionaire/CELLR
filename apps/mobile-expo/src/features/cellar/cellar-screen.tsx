@@ -1,6 +1,6 @@
 import { countryName, NO_FILTERS, sortFor, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   memo,
   startTransition,
@@ -43,6 +43,7 @@ import { CellarRacksPage } from "./cellar-racks";
 import { CellarTiles } from "./cellar-tiles";
 import { FilterSheet } from "./filter-sheet";
 import { looked } from "./last-look";
+import { choiceOfLink } from "./link";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
   activeChoices,
@@ -161,6 +162,23 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
     if (next === "racks" || next === "3d") looked(next);
     setChosenView(next);
   };
+  // A favourite of the taste profile opens its wines here (link.ts): taken once, then out of the address, so that the
+  // search is the person's own again and the same favourite can ask another time.
+  const { find, kind } = useLocalSearchParams<{ find?: string; kind?: string }>();
+  const asked = find || kind ? `${kind ?? ""}:${find ?? ""}` : null;
+  const [taken, setTaken] = useState<string | null>(null);
+  if (asked !== taken) {
+    setTaken(asked);
+    const wanted = choiceOfLink({ find, kind });
+    if (wanted) {
+      setChoice(wanted);
+      // the racks and 3D show places, not what was found
+      setChosenView(view);
+    }
+  }
+  useEffect(() => {
+    if (asked !== null) router.setParams({ find: undefined, kind: undefined });
+  }, [asked, router]);
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
   const staleAt = staleNoteAt(Boolean(cellar.error), offline, fontScale);

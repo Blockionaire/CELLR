@@ -1,9 +1,17 @@
-import { saysWhoAdded, wishedWines, type WishlistItem, type WishlistView } from "@cellr/domain";
+import {
+  saysWhoAdded,
+  suitsTaste,
+  wishedWines,
+  type TasteProfileView,
+  type WishlistItem,
+  type WishlistView,
+} from "@cellr/domain";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
-import { wishlistKey } from "../../api/keys";
+import { tasteKey, wishlistKey } from "../../api/keys";
+import { fetchTasteProfile } from "../../api/taste";
 import { fetchWishlist } from "../../api/wishlist";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
@@ -46,6 +54,8 @@ type Outcome = { kind: "removed"; back: PutBack } | { kind: "updated" } | null;
 function Wishlist({ scope }: { scope: AccountScope }) {
   const t = useText();
   const read = useRead<WishlistView>(scope, wishlistKey, fetchWishlist);
+  // only for a tag on a card: without it the list is whole
+  const taste = useRead<TasteProfileView>(scope, tasteKey, fetchTasteProfile);
   const mounted = useMounted();
   const current = useSameHousehold(scope);
   const [editing, setEditing] = useState<WishlistItem | null>(null);
@@ -116,6 +126,7 @@ function Wishlist({ scope }: { scope: AccountScope }) {
             onRemove={(item) => void remove(item)}
             removal={removal.state}
             t={t}
+            taste={taste.data}
           />
         )}
       </ReadScreen>
@@ -143,9 +154,12 @@ function WishlistBody({
   target,
   onEdit,
   onRemove,
+  taste,
   t,
 }: {
   data: WishlistView;
+  /** My own taste profile, once it is there. */
+  taste: TasteProfileView | undefined;
   removal: ReturnType<typeof useRefreshingWrite<"removed">>["state"];
   /** The wish `removal` is about. */
   target: string | null;
@@ -239,6 +253,7 @@ function WishlistBody({
                   }
                   onRemove={onRemove}
                   saysWho={saysWho}
+                  suits={taste !== undefined && suitsTaste(taste, wine) !== null}
                   t={t}
                   wine={wine}
                 />

@@ -76,7 +76,20 @@
   },
   "taste": {
     "loading": "Opening your taste profile…",
-    "failed": "Your taste profile couldn't be loaded"
+    "failed": "Your taste profile couldn't be loaded",
+    "inCellar": "In your cellar, to your taste",
+    "inCellarNote": "Bottles that fit what you rated highly, those you can open now first.",
+    "openHint": "Opens the wine",
+    "reason": "{name}: {stars}★ from you, over {count, plural, one {# wine} other {# wines}}",
+    "suits": "Suits your taste",
+    "standsOut": "What stands out",
+    "producers": "Favourite producers",
+    "nearly": "Almost a favourite",
+    "nearlyLine": "{name}: you rated {count, plural, one {# wine} other {# wines}} highly. One more and it is a favourite.",
+    "bestValue": "Best value for you",
+    "bestValueNote": "The wines you gave 4 stars or more that cost the least per bottle, by what was paid.",
+    "show": "Show in my cellar",
+    "partFailed": "What fits in your cellar and what stands out couldn't be loaded."
   },
   "insights": {
     "row": "Your cellar in numbers",

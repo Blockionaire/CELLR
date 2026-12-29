@@ -3,7 +3,7 @@
  * stars I gave; no AI, and nothing is guessed: without a favourite that fits there is no answer. Pure.
  */
 import { normalizeText, type CellarItem, type WineType } from "./cellar";
-import type { Favourite, TasteProfileView } from "./taste";
+import { FAVOURITE_MIN_SCORE, type Favourite, type TasteProfileView } from "./taste";
 
 export type FavouriteKind = "producer" | "region" | "grape" | "style";
 
@@ -55,6 +55,20 @@ export function suitsTaste(
     ...of("grape", section.favouriteGrapes),
   ];
   return reasons.sort((a, b) => b.average - a.average || b.wines - a.wines)[0] ?? null;
+}
+
+/** The wines whose mean of my stars is below what a favourite needs: not to be offered as "to my taste". */
+export function ratedLow(
+  entries: readonly { wineId: string; score: number | null }[],
+): Set<string> {
+  const scores = new Map<string, number[]>();
+  for (const { wineId, score } of entries)
+    if (score !== null) scores.set(wineId, [...(scores.get(wineId) ?? []), score]);
+  return new Set(
+    [...scores]
+      .filter(([, of]) => of.reduce((a, b) => a + b, 0) / of.length < FAVOURITE_MIN_SCORE)
+      .map(([wineId]) => wineId),
+  );
 }
 
 export interface SuitedItem {

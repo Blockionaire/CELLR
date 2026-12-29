@@ -76,7 +76,20 @@
   },
   "taste": {
     "loading": "Je smaakprofiel openen…",
-    "failed": "Je smaakprofiel kon niet worden geladen"
+    "failed": "Je smaakprofiel kon niet worden geladen",
+    "inCellar": "In je kelder, naar jouw smaak",
+    "inCellarNote": "Flessen die passen bij wat je hoog beoordeelde, eerst wat je nu kunt openen.",
+    "openHint": "Opent de wijn",
+    "reason": "{name}: {stars}★ van jou, over {count, plural, one {# wijn} other {# wijnen}}",
+    "suits": "Past bij je smaak",
+    "standsOut": "Wat opvalt",
+    "producers": "Favoriete producenten",
+    "nearly": "Bijna een favoriet",
+    "nearlyLine": "{name}: je beoordeelde {count, plural, one {# wijn} other {# wijnen}} hoog. Nog één en het is een favoriet.",
+    "bestValue": "Beste prijs voor jouw smaak",
+    "bestValueNote": "De wijnen die je 4 sterren of meer gaf en die per fles het minst kostten, naar wat ervoor is betaald.",
+    "show": "Toon in mijn kelder",
+    "partFailed": "Wat er in je kelder past en wat opvalt kon niet worden geladen."
   },
   "insights": {
     "row": "Je kelder in cijfers",

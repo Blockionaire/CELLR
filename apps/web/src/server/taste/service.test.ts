@@ -195,6 +195,7 @@ describe("the taste queries", () => {
           select: () => q,
           eq: (c: string, v: unknown) => (call.filters.push(["eq", c, v]), q),
           in: (c: string, v: unknown) => (call.filters.push(["in", c, v]), q),
+          gt: (c: string, v: unknown) => (call.filters.push(["gt", c, v]), q),
           not: () => q,
           order: () => q,
           range: () => q,
@@ -256,6 +257,28 @@ describe("the taste queries", () => {
       ["in", "status", ["in_cellar", "opened"]],
     ]);
     expect([...found]).toEqual(["v2"]);
+  });
+
+  it("what was paid: the household's standard bottles with a price in its currency, the mean per vintage", async () => {
+    const { db, calls } = recordingDb({
+      bottles: [
+        { id: "b1", vintage_id: "v1", purchase_price_cents: 1000 },
+        { id: "b2", vintage_id: "v1", purchase_price_cents: 2000 },
+        { id: "b3", vintage_id: "v2", purchase_price_cents: 900 },
+      ],
+    });
+    const paid = await createTasteRepository(db).listPaid("h1", ["v1", "v2", "v1"], "EUR");
+    expect(calls[0]!.filters).toEqual([
+      ["eq", "household_id", "h1"],
+      ["in", "vintage_id", ["v1", "v2"]],
+      ["eq", "currency", "EUR"],
+      ["eq", "format_ml", 750],
+      ["gt", "purchase_price_cents", 0],
+    ]);
+    expect([...paid]).toEqual([
+      ["v1", 1500],
+      ["v2", 900],
+    ]);
   });
 
   it("preferences: keyed by my own id; unset stays unset", async () => {

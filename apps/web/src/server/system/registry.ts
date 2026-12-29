@@ -1017,8 +1017,8 @@ const components = [
     status: "implemented",
     summary: "buildTasteProfile from own tastings + answers",
     responsibility:
-      "Deterministic personalisation: the person's own tastings and stated preferences become a taste profile that the sommelier, Tonight and Koopcheck use. No model training.",
-    inputs: ["Tastings", "Preference answers", "Vintage insights"],
+      "Deterministic personalisation: the person's own tastings and stated preferences become a taste profile that the sommelier, Tonight and Koopcheck use. Since 1.188.0 also favourite producers, what is one wine short of a favourite, and the well-rated wines that cost the household least. No model training.",
+    inputs: ["Tastings", "Preference answers", "Vintage insights", "What bottles cost"],
     outputs: ["Taste profile and evidence"],
     sources: [W + "server/taste/"],
     routes: ["/api/v1/taste-profile", "/api/v1/taste-profile/preferences"],
@@ -2321,7 +2321,7 @@ const edges: SystemEdge[] = [
     "app-expo-proof",
     "domain-rules",
     "request",
-    "the API's response types, error sentences and the sentences it translates, input schemas, image limits and the storage templates; since 1.34.0 the cellar's filters, sorts, place and score summaries, display helpers and the tasting, favourite and wine-edit schemas; since 1.35.0 the onboarding checks and the reminder wording; since 1.36.0 the scan's provenance and the kind from the grape or the appellation, since 1.136.0 what an external source's record fills in for a new wine and where it differs, since 1.139.0 what to look at in a wine's fields and the check list before an add, the catalogue search's query rules, money and the add's limits; since 1.45.0 the wish and taste-preference schemas, the journal's and the ratings' summaries and what the taste gauges and Insights' charts draw; since 1.47.0 the friends' names, codes, filter, sharing comparison and what waits, shared with the web; since 1.67.0 what the cellar is searched by and how the worth of a selection adds up; since 1.71.0 what to drink with dinner, computed on the phone from GET /cellar (its own entry, @cellr/domain/dinner)",
+    "the API's response types, error sentences and the sentences it translates, input schemas, image limits and the storage templates; since 1.34.0 the cellar's filters, sorts, place and score summaries, display helpers and the tasting, favourite and wine-edit schemas; since 1.35.0 the onboarding checks and the reminder wording; since 1.36.0 the scan's provenance and the kind from the grape or the appellation, since 1.136.0 what an external source's record fills in for a new wine and where it differs, since 1.139.0 what to look at in a wine's fields and the check list before an add, the catalogue search's query rules, money and the add's limits; since 1.45.0 the wish and taste-preference schemas, the journal's and the ratings' summaries and what the taste gauges and Insights' charts draw; since 1.47.0 the friends' names, codes, filter, sharing comparison and what waits, shared with the web; since 1.67.0 what the cellar is searched by and how the worth of a selection adds up; since 1.71.0 what to drink with dinner, computed on the phone from GET /cellar (its own entry, @cellr/domain/dinner); since 1.188.0 which bottles and wishes suit the person's own taste, worked out on the phone from GET /taste-profile",
     expo("app/sign-in.tsx", "OtpCodeSchema.safeParse(code)"),
     expo("features/dinner/answer-screen.tsx", "pairDinner(items, dish)"),
     expo("features/dinner/answer-screen.tsx", 'from "@cellr/domain/dinner"'),
@@ -2368,6 +2368,8 @@ const edges: SystemEdge[] = [
     expo("api/wishlist.ts", "AddWishSchema.parse(wish)"),
     expo("api/taste.ts", "SaveTastePreferencesSchema.parse(preferences)"),
     expo("features/taste/gauge.tsx", "import { gaugeArc, gaugePoint"),
+    expo("features/taste/for-you.tsx", "cellarForTaste("),
+    expo("features/wishlist/wishlist-screen.tsx", "suitsTaste(taste, wine)"),
     expo("features/insights/charts.tsx", "import { ringSegments, valueLineShape, windowAxis"),
     expo("features/insights/price-rounds.ts", "new PriceRounds({"),
     expo("features/ratings/insights-card.tsx", "import { hasRatingInsights"),
@@ -3232,8 +3234,9 @@ const edges: SystemEdge[] = [
     "svc-taste",
     "data-cellar",
     "data-read",
-    "bottles behind tastings",
+    "bottles behind tastings, and what the well-rated ones cost",
     web("server/taste/repository.ts", '.from("bottles")'),
+    web("server/taste/repository.ts", '.gt("purchase_price_cents", 0)'),
   ),
   edge(
     "svc-taste",
@@ -4565,7 +4568,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.187.0",
+  version: "1.188.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

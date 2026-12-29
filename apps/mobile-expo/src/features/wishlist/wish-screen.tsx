@@ -2,6 +2,9 @@ import {
   formatDay,
   formatVintage,
   placeLine,
+  suitsTaste,
+  type TasteProfileView,
+  type TasteReason,
   type WishCardView,
   type WishlistItem,
   type WishlistView,
@@ -12,7 +15,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Animated, RefreshControl, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
-import { wishKey, wishlistKey, wishRatingsKey, wishSourcesKey } from "../../api/keys";
+import { tasteKey, wishKey, wishlistKey, wishRatingsKey, wishSourcesKey } from "../../api/keys";
+import { fetchTasteProfile } from "../../api/taste";
 import { fetchWish } from "../../api/wishlist";
 import { SavedBanner } from "../../ui/banner";
 import { tintOf } from "../../ui/bottle";
@@ -50,6 +54,7 @@ import { useRead, useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
 import { errorText, type Translate } from "../places/copy";
 import { ReportButton } from "../report/report-button";
+import { reasonLine } from "../taste/copy";
 import { cardFromList, profileYear, sourcedCard, sourcedProfile } from "./card";
 import { EditWishSheet } from "./edit-wish-sheet";
 import { leaveWish, otherWishes, wishPage } from "./wish-page";
@@ -93,6 +98,7 @@ function Wish({
     (userId, householdId) => wishKey(userId, householdId, wishId),
     (api, signal) => fetchWish(api, wishId, signal),
   );
+  const taste = useRead<TasteProfileView>(scope, tasteKey, fetchTasteProfile);
   const [editing, setEditing] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const [removed, setRemoved] = useState<PutBack | null>(null);
@@ -188,6 +194,9 @@ function Wish({
         onSaidGone={() => setSaid(null)}
         read={read}
         said={said}
+        suits={
+          taste.data ? suitsTaste(taste.data, { ...card.wish, grapes: card.wine.grapes }) : null
+        }
         t={t}
       />
       {editing ? (
@@ -233,9 +242,12 @@ function FullCard({
   onSaidGone,
   onEdit,
   onRemove,
+  suits,
   t,
 }: {
   card: WishCardView;
+  /** Why this wine suits my taste; null when nothing says so. */
+  suits: TasteReason | null;
   /** The other wishes for this wine. */
   also: WishlistItem[];
   /** The card's own answer: until it is there, `card` is what the list knew. */
@@ -391,7 +403,7 @@ function FullCard({
                 {t(`wineTypes.${wish.type}`)}
               </Text>
             </View>
-            <WishTags currency={card.currency} item={wish} t={t} />
+            <WishTags currency={card.currency} item={wish} suits={suits !== null} t={t} />
           </View>
         </View>
 
@@ -400,7 +412,7 @@ function FullCard({
           <StaleNote message={errorText(t, read.error)} stale={t("mobile.mine.stale")} />
         ) : null}
 
-        {wish.note || who || also.length > 0 ? (
+        {wish.note || who || suits || also.length > 0 ? (
           <Section title={t("wishlist.detailsTitle")}>
             {wish.note ? (
               <Card padding="sm" variant="tile">
@@ -409,6 +421,7 @@ function FullCard({
             ) : null}
             <Facts
               rows={[
+                ...(suits ? [[t("mobile.mine.taste.suits"), reasonLine(t, suits)] as const] : []),
                 ...(who
                   ? [
                       [
