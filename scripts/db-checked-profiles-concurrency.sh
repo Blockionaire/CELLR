@@ -11,6 +11,8 @@
 #   6. A publication that was first: who withdraws the permission or leaves waits until it is done. Somebody who is leaving
 #      at that moment, alone or not: no deadlock, and nothing is shared.
 #   7. A wine that is corrected while its profile is looked up: the link that is made does not count for it.
+#   8. Two households at once, one in English and one in Dutch, of a wine nobody knows from outside: they see each other,
+#      so the second of them shares it. Never both waiting, never two rows.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-checked-profiles-concurrency.sh
 set -euo pipefail
@@ -67,7 +69,7 @@ create function test.fresh() returns void language sql security definer as \$\$
   delete from private.checked_wine_profiles;
   delete from private.checked_profile_claims;
   update public.bottle_images set label_reading = '{"facts": {}, "text": "Sol"}';
-  update public.vintage_insights set checked_profile_id = null, checked_wine = null;
+  update public.vintage_insights set checked_profile_id = null, checked_identity = null, checked_wine = null;
 \$\$;
 create function test.ident(rules int default 1) returns jsonb language sql as \$\$
   select jsonb_build_object('rules', rules) || '{"producer": "bodegas uno", "name": "sol", "country": "ES", "place": "rioja", "type": "red", "colour": "red",
@@ -85,10 +87,10 @@ create function test.prof(lang text, rules int default 1) returns jsonb language
 create function test.claim(k int, lang text, rules int default 1) returns jsonb language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
   return public.claim_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(rules), lang, 1, 'share-1'); end \$\$;
-create function test.publish(k int, lang text, t uuid, rules int default 1) returns text language plpgsql security definer as \$\$
+create function test.publish(k int, lang text, t uuid, rules int default 1, outside boolean default true) returns text language plpgsql security definer as \$\$
 declare x test.homes; j jsonb; begin select * into x from test.homes where n = k;
   j := public.publish_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(rules), lang, t, test.prof(lang, rules),
-                                           'share-1');
+                                           'share-1', outside);
   return 'state=' || concat_ws(':', j ->> 'state', j ->> 'reason'); end \$\$;
 create function test.uses(k int, lang text, rules int default 1) returns text language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
@@ -264,6 +266,20 @@ gate_open; wait "$held_pid"
 [ "$(as_server "select test.reads(9, 'en')")" = "state=none" ] || fail "a corrected wine kept the profile of the wine it was"
 [ "$(as_server "select test.reads(1, 'en')")" = "state=ready" ] || fail "somebody else's correction took a profile away"
 echo "• a wine corrected while its profile is looked up: the profile does not count for it"
+
+# ---- 8. Two households, two languages, nothing known from outside -----------------------------------------------------
+for round in $(seq 1 8); do
+  su "select test.fresh()" >/dev/null
+  t1=$(claim 1 en); t2=$(claim 2 nl)
+  gate_close
+  at_barrier "select test.publish(1, 'en', '$t1', outside => false)" >"$OUT/p1" &
+  at_barrier "select test.publish(2, 'nl', '$t2', outside => false)" >"$OUT/p2" &
+  release_barrier 2; wait
+  got=$(cat "$OUT/p1" "$OUT/p2" | grep '^state=' | sort | tr '\n' ' ')
+  [ "$got" = "state=published state=waiting " ] || fail "round $round: two households at once: $got $(cat "$OUT/p1" "$OUT/p2" | head -3)"
+  [ "$(su "select count(*) from private.checked_wine_profiles")" = 1 ] || fail "round $round: not one row"
+done
+echo "• two households at once, one per language: the first waits, the second shares it"
 
 [ "$(su "select count(*) from pg_stat_database where datname = current_database() and deadlocks > 0")" = 0 ] || fail "a deadlock happened"
 echo "• no deadlock"
