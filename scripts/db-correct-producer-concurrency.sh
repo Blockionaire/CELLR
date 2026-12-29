@@ -14,7 +14,10 @@
 #   k. a review being published from a tasting of it (0052): the correction waits, and is refused ("reviewed");
 #   l. a hidden review being put back by a moderator: the same;
 #   m. a review being hidden: the correction waits, goes on, and detaches it with its words;
-#   n. the correction first: a moderator who puts the hidden review back waits, and is refused.
+#   n. the correction first: a moderator who puts the hidden review back waits, and is refused;
+#   o. an author publishing their review again from another tasting of it: they lock in the opposite order, so one of
+#      the two can be undone, whole: the review is there once, published, and the wine keeps its maker. Once in exactly
+#      that order, with a retry of the one that was undone, and 10 rounds in no order.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-correct-producer-concurrency.sh
 set -euo pipefail
@@ -173,10 +176,26 @@ review() {   # $1 = the tasting, $2 = the year, $3 = the status
 moderate() { echo "select public.admin_moderate_community_review(id, '$2', 'test', 'test')::text from public.community_reviews where vintage_year = $1"; }
 review_of() { su "select status || ' ' || coalesce(body, '-') || ' ' || case when tasting_id is null then 'detached' else 'attached' end from public.community_reviews where vintage_year = $1"; }
 
-A_W="$(wine 'Wine K')"; T="$(tasting "$A_W")"
-order k "$(review "$T" 2001 published)" "$(correct 1 "$A_W" "$RIGHT")"
+# Publishing for real (k and o): signed in as the author, about the outside record that the household's wine names.
+as_author() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $1; commit;" 2>&1 | grep -v '^$' || true; }
+publish() { echo "select public.publish_community_review('$1', '$2', true)::text"; }
+record() {   # $1 = a wine of the wrong maker, $2 = its name: the record it was made from
+  su "with r as (insert into public.catalog_external_records (provider_id, external_id, producer, name, wine_type, country_code, content_hash)
+        values ('fixture', replace('$2', ' ', '-'), 'Gewurztraminer', '$2', 'white', 'FR', md5('$2')) returning *),
+      o as (insert into public.wine_record_origins (wine_id, household_id, record_id, provider_id, external_id, license, record_producer, record_name, record_type, matches_record)
+        select '$1', '$H', id, provider_id, external_id, 'CC0-1.0', producer, name, wine_type, true from r)
+      select id from r"
+}
+reviews_about() { su "select string_agg(status || ' ' || body || ' ' || coalesce(tasting_id::text, 'detached'), ', ') from public.community_reviews where subject_record_id = '$1'"; }
+su "select public.catalog_provider_register('{\"id\":\"fixture\",\"name\":\"Test fixture\"}')" >/dev/null
+as_server "select public.admin_community_open(true, 'test', 'test')" >"$OUT/open"
+if grep -qi error "$OUT/open"; then cat "$OUT/open"; fail "the community did not open"; fi
+
+A_W="$(wine 'Wine K')"; T="$(tasting "$A_W")"; R="$(record "$A_W" 'Wine K')"
+SESSION_ACTOR=as_user order k "$(publish "$T" Lovely)" "$(correct 1 "$A_W" "$RIGHT")"
+grep -q '"status": "published"' "$OUT/first" || { cat "$OUT/first"; fail "k: the review was not published"; }
 says k second reviewed
-[ "$(maker_of "$A_W")" = "$WRONG" ] && [ "$(review_of 2001)" = 'published Lovely attached' ] || fail "k: something changed although it was refused"
+[ "$(maker_of "$A_W")" = "$WRONG" ] && [ "$(reviews_about "$R")" = "published Lovely $T" ] || fail "k: something changed although it was refused"
 ok "k: a review being published is waited for, and refuses the correction"
 
 A_W="$(wine 'Wine L')"; T="$(tasting "$A_W")"; su "$(review "$T" 2002 hidden)" >/dev/null
@@ -198,3 +217,60 @@ says n first corrected
 grep -q '^refused 23514:.*community_reviews_published_has_tasting' "$OUT/second" || { cat "$OUT/second"; fail "n: the moderator was not refused by the rule that a published review has a tasting"; }
 [ "$(review_of 2004)" = 'hidden Lovely detached' ] || fail "n: the hidden review is now: $(review_of 2004)"
 ok "n: a hidden review is not put back on the wine once its maker is corrected"
+
+# One wine with a published review (tasting $T) and a second tasting of the same year ($T2) to publish it again from.
+reviewed_wine() {   # $1 = its name; sets A_W, T, T2 and R
+  A_W="$(wine "$1")"; T="$(tasting "$A_W")"; T2="$(tasting "$A_W")"; R="$(record "$A_W" "$1")"
+  su "insert into public.community_reviews (tasting_id, user_id, subject_record_id, vintage_year, score, body, tasted_on)
+      values ('$T', test.uid(1), '$R', 2019, 8, 'Lovely', '2026-12-01')" >/dev/null
+}
+# whole WHEN: the author's answer is in $OUT/first, the correction's in $OUT/second. Each happened whole or not at all.
+whole() {
+  local now
+  if grep -i error "$OUT/first" "$OUT/second" | grep -qv 'deadlock detected'; then cat "$OUT/first" "$OUT/second"; fail "$1: another error than a deadlock"; fi
+  now="$(reviews_about "$R")"
+  if grep -q '"status": "updated"' "$OUT/first"; then
+    [ "$now" = "published Better $T2" ] || fail "$1: published again, and the review is now: $now"
+  else
+    undone=$((undone + 1))
+    grep -q 'deadlock detected' "$OUT/first" || { cat "$OUT/first"; fail "$1: the author got another answer"; }
+    [ "$now" = "published Lovely $T" ] || fail "$1: publishing was undone, and the review is now: $now"
+  fi
+  if grep -q 'deadlock detected' "$OUT/second"; then undone=$((undone + 1)); else says "$1" second reviewed; fi
+  [ "$(maker_of "$A_W")" = "$WRONG" ] && [ "$(prices_of "$A_W")" = 1000 ] || fail "$1: the wine changed although a published review rests on it"
+}
+
+# The author holds the review, as publishing does first; the correction holds the tastings and waits for the review; then
+# the author goes on to the second tasting.
+undone=0
+reviewed_wine 'Wine O'
+gate_close
+held 1 "select test.su(); select 1 from public.community_reviews where subject_record_id = '$R' for update; select test.as_user(1)" "$(publish "$T2" Better)" >"$OUT/first" &
+a=$!
+parked "$a"
+( export PGAPPNAME=cellr_second; as_server "$(correct 1 "$A_W" "$RIGHT")" >"$OUT/second" ) &
+b=$!
+blocked_or_done "$b"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/first" "$OUT/second"; fail "o: the correction did not wait for the review"; }
+gate_open
+wait "$a" || true
+wait "$b" || true
+whole o
+[ "$undone" = 1 ] || { cat "$OUT/first" "$OUT/second"; fail "o: $undone of the two were undone, not one"; }
+as_author "$(publish "$T2" Better)" >"$OUT/first"
+as_server "$(correct 1 "$A_W" "$RIGHT")" >"$OUT/second"
+whole "o, tried again"
+[ "$undone" = 1 ] || fail "o: trying again did not work"
+
+undone=0
+for round in $(seq 1 10); do
+  reviewed_wine "Wine O$round"
+  as_author "$(publish "$T2" Better)" >"$OUT/first" &
+  a=$!
+  as_server "$(correct 1 "$A_W" "$RIGHT")" >"$OUT/second" &
+  b=$!
+  wait "$a" || true
+  wait "$b" || true
+  whole "o, round $round"
+done
+ok "o: a review published again from another tasting: one of the two undone whole and right on a retry; 10 rounds at once, $undone undone"

@@ -3297,8 +3297,9 @@ the author takes it back first, since a review names the wine to strangers and i
 **Reviews that are hidden or removed.** A moderator can put a hidden review back as long as it hangs on a tasting. It is about
 the wine as it was named, so on a corrected wine it would come back under the wrong maker. A correction therefore
 detaches every review of that wine that is not published, as 0052 does when a tasting moves to another wine: its text, its
-reason and the moderator's decision stay in the table, and it cannot be published again. A review being published, hidden or
-put back at that very moment is waited for first.
+reason and the moderator's decision stay in the table, and it cannot be published again. A review being published for the
+first time, hidden or put back at that very moment is waited for first. One being published again from another tasting can
+meet the correction head-on instead (below).
 
 **Beside 0094 to 0099, which are installed on staging and on production.** It uses nothing of them, so the same file also
 works on a database built without them, such as a restored older copy:
@@ -3390,6 +3391,13 @@ Corrections already made stay, and what was cleared was only ever looked up: it 
   second between the two lets it look up the old maker once more. The new server reads the wine again once it has the claim.
 - A review being published at the very moment of a correction can be about the record that the wine named just before. Its
   author can take it back, and publishing it again judges the wine anew.
+- `publish_community_review` (0062) locks the author's existing review first and the tasting afterwards, the opposite of the
+  correction. An author who publishes their review again from another tasting of the same wine and year during a correction
+  can therefore meet it head-on. The database undoes one of the two whole after about a second (40P01). Nothing is lost: the
+  review stays published once, the wine keeps its maker, and trying again works.
+- A moderator who puts a hidden review back while a correction holds it waits, and is then refused by the rule that a published
+  review has a tasting (23514), not by the function's own message (22023). The admin's screen says the same for both: not
+  saved, its tasting may be gone.
 - A published review stops the correction for as long as it stands, also when its author has left the household. No bottle or
   tasting is touched by that, and the bottles can still be moved to the right wine if nobody else's review rests on it.
 - A correction frees the wait for a new price, since it is another question. Every lookup still counts towards the person's
