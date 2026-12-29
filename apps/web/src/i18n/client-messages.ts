@@ -26,10 +26,12 @@ import type { AbstractIntlMessages } from "next-intl";
  *    not here;
  *  - when Home or the page of a wine shows a small part of it (a banner, a button, a toast), names only those paths in
  *    `SHARED_MESSAGES`, as "friends" and "addBottle" do, and the whole namespace on its own pages;
- *  - when it is a sheet on the page of a wine that few people open, names it on that page instead of here; the test
- *    says what that page may name;
- *  - writes its keys out: `t("saved")`. A key that is put together, `t("status." + x)` or `t(a ? "b" : "c")`, takes the
- *    whole namespace along, because the test cannot tell which sentences it reads.
+ *  - when it is a sheet on the page of a wine, however rarely opened, names the paths it reads in `SHARED_MESSAGES`
+ *    too: that page names nothing itself, and the test holds it to that;
+ *  - writes its keys out: `t("saved")`. A key that is chosen or filled in, `t(a ? "b" : "c")` or a template, takes the
+ *    whole namespace of its translator along, because the test cannot tell which sentences it reads: give those
+ *    sentences a part of their own, `useTranslations("addBottle.fieldCheck")`. `t("status." + x)` takes only "status"
+ *    of its translator's namespace, but the whole namespace when the translator is the root one.
  *
  * What each page needs: `SHOW_NEEDS=1 vitest run src/i18n/client-messages.test.ts --silent=false`.
  *
@@ -63,6 +65,7 @@ export const SHARED_MESSAGES: readonly string[] = [
   // the fields that correcting a wine shares with adding one; the rest travels with the pages that add a wine
   "addBottle.countryLabel",
   "addBottle.countryNone",
+  "addBottle.fieldCheck",
   "addBottle.grapesHeld",
   "addBottle.grapesHint",
   "addBottle.grapesLabel",
@@ -70,6 +73,7 @@ export const SHARED_MESSAGES: readonly string[] = [
   "addBottle.grapesSavedAs",
   "addBottle.grapesUnknown",
   "addBottle.nameLabel",
+  "addBottle.placeCheck",
   "addBottle.priceError",
   "addBottle.regionLabel",
   // the card asking consent for wine information (a profile and a value on the page of a wine; also scanning and the

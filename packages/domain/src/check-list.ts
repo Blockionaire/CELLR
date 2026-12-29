@@ -1,4 +1,4 @@
-import type { WineType } from "./cellar";
+import { normalizeText, type WineSummary, type WineType } from "./cellar";
 import { checkFields, type CheckedFields, type FieldCheck } from "./field-checks";
 import { grapeNotes, readGrapes } from "./grapes";
 import type { NewWineField } from "./scan-provenance";
@@ -17,7 +17,7 @@ export interface CheckLine {
   state: CheckState;
   /** The field to go to; null when there is nothing to change. */
   field: NewWineField | "year" | null;
-  /** The sentence of a field's own check, or one of the list's (`addBottle.checkList.*`), with what it names. */
+  /** The sentence of a field's own check, or one of the list's (`bottleCheck.*`), with what it names. */
   says:
     | { check: FieldCheck }
     | { text: CheckText; values?: Record<string, string | number> }
@@ -58,6 +58,8 @@ export interface CheckInput {
   label: "read" | "hard" | "unread" | null;
   /** The vintage: null for none (NV), undefined while there is no answer yet. */
   year: number | null | undefined;
+  /** The vintage is asked on a later step (the website's new wine): no line for it yet. */
+  yearLater?: boolean;
   /** The vintage was hard to read and nobody confirmed it yet. */
   yearUnsure?: boolean;
   /** Null when it cannot be said yet: a wine without a producer or a name. */
@@ -129,17 +131,18 @@ export function checkListOf(input: CheckInput, now: Date = new Date()): CheckLin
   }
 
   const vintage = flagged("year");
-  lines.push(
-    year === undefined
-      ? line("year", "check", "yearMissing", "year")
-      : vintage
-        ? asked("year", vintage)
-        : year === null
-          ? line("year", "ok", "yearNone")
-          : input.yearUnsure
-            ? line("year", "check", "yearHard", "year", { year: String(year) })
-            : line("year", "ok", "yearOk", null, { year: String(year) }),
-  );
+  if (!input.yearLater)
+    lines.push(
+      year === undefined
+        ? line("year", "check", "yearMissing", "year")
+        : vintage
+          ? asked("year", vintage)
+          : year === null
+            ? line("year", "ok", "yearNone")
+            : input.yearUnsure
+              ? line("year", "check", "yearHard", "year", { year: String(year) })
+              : line("year", "ok", "yearOk", null, { year: String(year) }),
+    );
   if (inCellar)
     lines.push(
       inCellar.kind === "has"
@@ -183,3 +186,28 @@ function placeLineOf(
 /** How many lines ask for a look: what the list says first, and what stands on a photo's card in a batch. */
 export const toLookAt = (lines: readonly CheckLine[]): number =>
   lines.filter((l) => l.state === "check" || l.state === "impossible").length;
+
+/**
+ * Whether the household has this wine, for the check list. Null when there is no answer to give yet: a new wine
+ * without a producer or a name. `near`: how many of theirs it nearly is (near-wine.ts, `nearlyOwn`).
+ */
+export function inCellarOf(
+  wine: Pick<WineSummary, "producer" | "name"> & { id?: string; type: WineSummary["type"] | null },
+  own: {
+    wines: readonly WineSummary[];
+    bottles: ReadonlyMap<string, number>;
+    loaded: boolean;
+  },
+  near = 0,
+): InCellar | null {
+  if (!wine.producer.trim() || !wine.name.trim()) return null;
+  const key = (w: Pick<WineSummary, "producer" | "name">) =>
+    `${normalizeText(w.producer)}|${normalizeText(w.name)}`;
+  const same = own.wines.filter((w) =>
+    wine.id ? w.id === wine.id : w.type === wine.type && key(w) === key(wine),
+  );
+  const bottles = same.reduce((n, w) => n + (own.bottles.get(w.id) ?? 0), 0);
+  if (bottles > 0) return { kind: "has", bottles };
+  if (near > 0) return { kind: "near" };
+  return { kind: own.loaded ? "new" : "unknown" };
+}

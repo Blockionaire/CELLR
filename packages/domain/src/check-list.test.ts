@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import "./cellar"; // first, as in the index: it and grapes.ts need each other
-import { checkListOf, toLookAt, type CheckInput } from "./check-list";
+import type { WineSummary } from "./cellar";
+import { checkListOf, inCellarOf, toLookAt, type CheckInput } from "./check-list";
 
 const NOW = new Date("2026-12-29T12:00:00Z");
 const input = (over: Partial<CheckInput> = {}, fields = {}): CheckInput => ({
@@ -94,5 +95,38 @@ describe("the check list of a bottle", () => {
     expect(
       said({ fields: null, label: null, year: 2017, inCellar: { kind: "has", bottles: 3 } }),
     ).toEqual(["year ok yearOk", "cellar ok cellarHas"]);
+  });
+});
+
+describe("whether the household has the wine", () => {
+  const own = (id: string, name: string): WineSummary => ({
+    id,
+    producer: "Château Fictif",
+    name,
+    type: "red",
+    countryCode: null,
+    region: null,
+  });
+  const cellar = {
+    wines: [own("a", "Grand Vin"), own("b", "Second Vin")],
+    bottles: new Map([["a", 3]]),
+    loaded: true,
+  };
+  const typed = { producer: "chateau fictif", name: "Grand vin", type: "red" as const };
+
+  it("says how many there are of exactly this wine, however it is written", () => {
+    expect(inCellarOf(typed, cellar)).toEqual({ kind: "has", bottles: 3 });
+    expect(inCellarOf(own("a", "Grand Vin"), cellar)).toEqual({ kind: "has", bottles: 3 });
+    // another kind of the same name is another wine; one without bottles is not in the cellar
+    expect(inCellarOf({ ...typed, type: "white" }, cellar)).toEqual({ kind: "new" });
+    expect(inCellarOf(own("b", "Second Vin"), cellar)).toEqual({ kind: "new" });
+  });
+
+  it("says that it is nearly one of theirs, and never 'new' without the cellar", () => {
+    expect(inCellarOf({ ...typed, name: "Grand Vins" }, cellar, 1)).toEqual({ kind: "near" });
+    expect(inCellarOf(typed, { wines: [], bottles: new Map(), loaded: false })).toEqual({
+      kind: "unknown",
+    });
+    expect(inCellarOf({ ...typed, producer: " " }, cellar)).toBeNull();
   });
 });

@@ -1,4 +1,7 @@
-import { ESTATE_WORDS, normalizeText, type WineSummary } from "@cellr/domain";
+import { normalizeText, type WineSummary } from "./cellar";
+import type { DraftFields } from "./scan-provenance";
+import { ESTATE_WORDS, MATCH } from "./scan";
+import { resolveWine, type ResolveReason } from "./wine-resolver";
 
 /**
  * A wine's names as they are compared, made once per wine: a cellar of some thousands of wines is looked through at
@@ -11,7 +14,7 @@ interface WineText {
 
 const texts = new WeakMap<WineSummary, WineText>();
 
-export function textOf(wine: WineSummary): WineText {
+export function wineTextOf(wine: WineSummary): WineText {
   let text = texts.get(wine);
   if (!text) {
     text = { producer: normalizeText(wine.producer), name: normalizeText(wine.name) };
@@ -51,7 +54,50 @@ export function mayBeStrong(
   // a label's one big name may be the estate: the name read counts as the producer too, as in `scoreWine`
   const estate = [...producer, ...name];
   return wines.filter((wine) => {
-    const text = textOf(wine);
+    const text = wineTextOf(wine);
     return someWordIn(name, text.name, 0.45) && someWordIn(estate, text.producer, 0.55);
   });
+}
+
+export interface NearWine {
+  wine: WineSummary;
+  /** What tells them apart; `own_identity` when nothing does. */
+  reasons: ResolveReason[];
+}
+
+/**
+ * The household's own wines this new wine nearly is, by the server's own rule for one certain answer (`MATCH.strong`):
+ * a misreading put right, or a wine that came into the cellar after this photo was read (an earlier photo of the same
+ * batch). The server keeps one wine for exactly the same producer, name and kind; for a spelling it cannot, so it is
+ * asked here, before there are two. Only once producer and name are both there, and never a wine `shown` already. One
+ * letter in a very short producer's name can be too much of it for this rule: the search is there for that.
+ */
+export function nearlyOwn(
+  fields: DraftFields,
+  own: readonly WineSummary[],
+  shown: readonly WineSummary[],
+): NearWine[] {
+  const [producer, name] = [fields.producer.trim(), fields.name.trim()];
+  if (producer.length < 2 || name.length < 2) return [];
+  const known = new Set(shown.map((w) => w.id));
+  const { candidates } = resolveWine(
+    {
+      producer,
+      name,
+      type: fields.type,
+      countryCode: fields.countryCode.trim() || null,
+      region: null, // says nothing here: a name is there
+      year: null,
+      nonVintage: false,
+      appellation: null,
+      grapes: [],
+      abv: null,
+      volumeMl: null,
+      confidence: { producer: "high", name: "high", year: "high" },
+    },
+    mayBeStrong({ producer, name }, own).filter((w) => !known.has(w.id)),
+  );
+  return candidates
+    .filter((c) => c.score >= MATCH.strong)
+    .map(({ wine, reasons }) => ({ wine, reasons }));
 }

@@ -2,8 +2,9 @@
 
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
-import { grapeNotes, grapesEdit } from "@cellr/domain";
+import { grapeNotes, grapeSlips, grapesEdit } from "@cellr/domain";
 import { Field } from "@/ui/field";
+import { FieldCheckNotes } from "./field-checks";
 
 /**
  * A wine's grapes, with commas between them, and under it what is saved under another name ("Shiraz is saved as
@@ -35,6 +36,7 @@ export function GrapesField({
     <div className="flex flex-col gap-1.5">
       <Field
         label={t("grapesLabel")}
+        data-check="grapes"
         hint={hint ?? t("grapesHint")}
         autoComplete="off"
         autoCapitalize="words"
@@ -56,6 +58,13 @@ export function GrapesField({
           <p>{t("grapesHeld", { names: held.join(", "), count: held.length })}</p>
         )}
       </div>
+      {/* a slip of the pen for a grape we do know: offered, never filled in */}
+      <FieldCheckNotes
+        checks={typing ? [] : grapeSlips(value)}
+        field="grapes"
+        fields={{ type: null }}
+        onChange={(patch) => onChange(patch.grapes ?? value)}
+      />
     </div>
   );
 }

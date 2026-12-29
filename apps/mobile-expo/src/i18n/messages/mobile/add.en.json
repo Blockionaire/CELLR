@@ -52,11 +52,6 @@
     "interrupted": "{app} was closed before the label was read. Your photo is still here.",
     "asking": "Checking whether the bottle was already added…"
   },
-  "record": {
-    "differs": "{provider} says “{value}”. Check it.",
-    "nothing": "Nothing here is filled in from {provider}: the label or you said it already. Where {provider} says something else, you see it at the field.",
-    "without": "Go on without {provider}"
-  },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
     "again": "Read it again",

@@ -1,15 +1,14 @@
 import {
   CreateWineSchema,
+  creditOf,
   draftOrigins,
   existingWineOrigins,
-  fieldsOfHit,
-  fillFromRecord,
+  filledBy,
   grapesInput,
-  MATCH,
   RESOLVE_REASONS,
-  resolveWine,
   suggestWine,
   typeHint,
+  fillRecord,
   vintageOrigin,
   WINE_FIELDS,
   WINE_TYPES,
@@ -23,11 +22,22 @@ import {
   type ResolveReason,
   type ScanResult,
   type TypeHint,
+  type UsedRecord,
   type WineField,
   type WineSummary,
   type WineType,
 } from "@cellr/domain";
-import { mayBeStrong } from "./wine-text";
+
+export {
+  creditOf,
+  filledBy,
+  nearlyOwn,
+  recordAfter,
+  takeFromRecord,
+  withoutRecord,
+  type NearWine,
+  type UsedRecord,
+} from "@cellr/domain";
 
 /**
  * THE REVIEW OF A SCAN: what the label said, and how sure each part of it is, by the web's own rules
@@ -167,36 +177,6 @@ export function reviewOf(result: ScanResult): Review {
 }
 
 /**
- * An external source's record the person used for the new wine. `before`: the fields that hold its values now, with
- * what each held before, so that going on without it puts back exactly that. A field the person changed since is
- * theirs, also when they typed the same words.
- */
-export interface UsedRecord {
-  id: string;
-  before: Partial<Pick<DraftFields, WineField>>;
-}
-
-/** The fields that hold the record's values now. */
-export const filledBy = (record: UsedRecord | null): WineField[] =>
-  record ? WINE_FIELDS.filter((f) => f in record.before) : [];
-
-/** The record to credit: the one used, while something of it is in the fields. */
-export const creditOf = (record: UsedRecord | null): string | null =>
-  filledBy(record).length > 0 ? record!.id : null;
-
-/** The record used after the fields changed: `given` says which from now on; left out, less what the person changed. */
-export function recordAfter(
-  now: UsedRecord | null,
-  was: DraftFields,
-  fields: DraftFields,
-  given?: UsedRecord | null,
-): UsedRecord | null {
-  if (given !== undefined || !now) return given ?? null;
-  const kept = filledBy(now).filter((f) => fields[f] === was[f]);
-  return { id: now.id, before: Object.fromEntries(kept.map((f) => [f, now.before[f]])) };
-}
-
-/**
  * The new wine these fields make, as the server takes it; null while something it needs is missing or wrong.
  * `record`: the external source's record used, which the server credits when something of it is in the fields.
  */
@@ -278,32 +258,8 @@ export function withRecord(
   fields: DraftFields,
   hit: CatalogSearchHit,
 ): { fields: DraftFields; record: UsedRecord } {
-  const filled = fillFromRecord(fields, review.start, result.facts, hit);
-  const changed = WINE_FIELDS.filter((f) => filled[f] !== fields[f]);
-  return {
-    fields: filled,
-    record: { id: hit.recordId!, before: Object.fromEntries(changed.map((f) => [f, fields[f]])) },
-  };
+  return fillRecord(fields, review.start, result.facts, hit);
 }
-
-/** One value of the record taken over where it said something else than the fields. */
-export function takeFromRecord(
-  fields: DraftFields,
-  record: UsedRecord,
-  field: WineField,
-  hit: CatalogSearchHit,
-): { fields: DraftFields; record: UsedRecord } {
-  return {
-    fields: { ...fields, [field]: fieldsOfHit(hit)[field] },
-    record: { id: record.id, before: { [field]: fields[field], ...record.before } },
-  };
-}
-
-/** The fields without the record again: each that holds a value of it gets back what it held before. */
-export const withoutRecord = (fields: DraftFields, record: UsedRecord): DraftFields => ({
-  ...fields,
-  ...record.before,
-});
 
 /**
  * Where each field of the new wine comes from now: as started, unless the person changed it since; the fields the
@@ -337,52 +293,9 @@ export const whyOf = (result: ScanResult, wineId: string): ResolveReason[] =>
     (RESOLVE_REASONS as readonly string[]).includes(r),
   );
 
-export interface NearWine {
-  wine: WineSummary;
-  /** What tells them apart; `own_identity` when nothing does. */
-  reasons: ResolveReason[];
-}
-
 /** The wines the review offers already: known when the photo was read. */
 export const offeredBy = (review: Review): WineSummary[] =>
   review.match ? [review.match, ...review.offered] : review.offered;
-
-/**
- * The household's own wines this new wine nearly is, by the server's own rule for one certain answer (`MATCH.strong`):
- * a misreading put right, or a wine that came into the cellar after this photo was read (an earlier photo of the same
- * batch). The server keeps one wine for exactly the same producer, name and kind; for a spelling it cannot, so it is
- * asked here, before there are two. Only once producer and name are both there, and never a wine `shown` already. One
- * letter in a very short producer's name can be too much of it for this rule: the search is there for that.
- */
-export function nearlyOwn(
-  fields: DraftFields,
-  own: readonly WineSummary[],
-  shown: readonly WineSummary[],
-): NearWine[] {
-  const [producer, name] = [fields.producer.trim(), fields.name.trim()];
-  if (producer.length < 2 || name.length < 2) return [];
-  const known = new Set(shown.map((w) => w.id));
-  const { candidates } = resolveWine(
-    {
-      producer,
-      name,
-      type: fields.type,
-      countryCode: fields.countryCode.trim() || null,
-      region: null, // says nothing here: a name is there
-      year: null,
-      nonVintage: false,
-      appellation: null,
-      grapes: [],
-      abv: null,
-      volumeMl: null,
-      confidence: { producer: "high", name: "high", year: "high" },
-    },
-    mayBeStrong({ producer, name }, own).filter((w) => !known.has(w.id)),
-  );
-  return candidates
-    .filter((c) => c.score >= MATCH.strong)
-    .map(({ wine, reasons }) => ({ wine, reasons }));
-}
 
 /** A wine's parts grouped by where they come from ("From the label: producer, name"), in the fields' order. */
 export function groupedSources(

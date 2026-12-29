@@ -129,7 +129,7 @@ export function lineText(
     });
   return says.text === "yearHard"
     ? t("addBottle.fieldCheck.yearHard", says.values)
-    : t(`addBottle.checkList.${says.text}`, says.values);
+    : t(`bottleCheck.${says.text}`, says.values);
 }
 
 /**
@@ -163,14 +163,14 @@ export function CheckList({
 }) {
   const styles = useStyles();
   const locale = useLocale();
-  const summary = t("addBottle.checkList.summary", { count: toLookAt(lines) });
+  const summary = t("bottleCheck.summary", { count: toLookAt(lines) });
   // not as it opens: the screen says then what it is about
   const [first] = useState(summary);
   useAnnounceSettled(summary === first ? null : summary, "check-list");
   return (
     <Card>
       <View accessible style={styles.head}>
-        <Eyebrow accessibilityRole="header">{t("addBottle.checkList.title")}</Eyebrow>
+        <Eyebrow accessibilityRole="header">{t("bottleCheck.title")}</Eyebrow>
         <Text weight="medium">{summary}</Text>
       </View>
       <View style={styles.lines}>
@@ -194,7 +194,7 @@ export function CheckList({
               {field ? <Icon color="ink3" name="chevron.right" size={12} /> : null}
             </>
           );
-          const label = `${text}, ${t(`addBottle.checkList.state.${line.state}`)}`;
+          const label = `${text}, ${t(`bottleCheck.state.${line.state}`)}`;
           return field ? (
             <Pressable
               accessibilityLabel={label}
@@ -222,7 +222,7 @@ export function CheckList({
                 <Button
                   disabled={disabled}
                   kind="secondary"
-                  label={t("addBottle.checkList.labelSeen")}
+                  label={t("bottleCheck.labelSeen")}
                   onPress={onSeen}
                 />
               ) : null}

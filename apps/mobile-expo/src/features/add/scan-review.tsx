@@ -1,6 +1,7 @@
 import {
   checkListOf,
   countryName,
+  inCellarOf,
   placeLine,
   recordDifferences,
   type ResolveReason,
@@ -53,7 +54,7 @@ import {
 } from "./fields";
 import { useOwnCellar, type AddScope } from "./hooks";
 import { OwnWineSearch } from "./own-wine-search";
-import { fieldsAfterSearch, inCellarOf, searchStart } from "./own-wines";
+import { fieldsAfterSearch, searchStart } from "./own-wines";
 import { RecordSuggestions, RecordUsed } from "./record-suggestions";
 
 /**

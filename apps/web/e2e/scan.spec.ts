@@ -299,6 +299,10 @@ test.describe("scanning a label", () => {
 
     await page.getByLabel("Producer").fill("Domaine Test");
     await page.getByLabel("Wine name").fill("Cuvée Maison");
+    await page
+      .getByRole("group", { name: "Colour or style" })
+      .getByRole("button", { name: "Red" })
+      .click();
     await page.getByLabel("Vintage").fill("2020");
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
     await expect(page.getByText(/1 bottle of Domaine Test Cuvée Maison 2020/)).toBeVisible();

@@ -1,7 +1,7 @@
 import { normalizeText, WINE_COUNTRIES } from "./cellar";
 import type { CatalogSearchHit } from "./catalog-search";
 import type { LabelFacts } from "./scan";
-import { sameName, type DraftFields, type WineField } from "./scan-provenance";
+import { sameName, WINE_FIELDS, type DraftFields, type WineField } from "./scan-provenance";
 import { knownPlace } from "./wine-places";
 
 /**
@@ -83,3 +83,67 @@ export function recordDifferences(fields: DraftFields, hit: CatalogSearchHit): R
       : [],
   );
 }
+
+/**
+ * An external source's record the person used for the new wine. `before`: the fields that hold its values now, with
+ * what each held before, so that going on without it puts back exactly that. A field the person changed since is
+ * theirs, also when they typed the same words.
+ */
+export interface UsedRecord {
+  id: string;
+  before: Partial<Pick<DraftFields, WineField>>;
+}
+
+/** The fields that hold the record's values now. */
+export const filledBy = (record: UsedRecord | null): WineField[] =>
+  record ? WINE_FIELDS.filter((f) => f in record.before) : [];
+
+/** The record to credit: the one used, while something of it is in the fields. */
+export const creditOf = (record: UsedRecord | null): string | null =>
+  filledBy(record).length > 0 ? record!.id : null;
+
+/** The record used after the fields changed: `given` says which from now on; left out, less what the person changed. */
+export function recordAfter(
+  now: UsedRecord | null,
+  was: DraftFields,
+  fields: DraftFields,
+  given?: UsedRecord | null,
+): UsedRecord | null {
+  if (given !== undefined || !now) return given ?? null;
+  const kept = filledBy(now).filter((f) => fields[f] === was[f]);
+  return { id: now.id, before: Object.fromEntries(kept.map((f) => [f, now.before[f]])) };
+}
+
+/** The fields with this record used: only what the label did not say is filled in. */
+export function fillRecord(
+  fields: DraftFields,
+  start: DraftFields,
+  facts: LabelFacts | null,
+  hit: CatalogSearchHit,
+): { fields: DraftFields; record: UsedRecord } {
+  const filled = fillFromRecord(fields, start, facts, hit);
+  const changed = WINE_FIELDS.filter((f) => filled[f] !== fields[f]);
+  return {
+    fields: filled,
+    record: { id: hit.recordId!, before: Object.fromEntries(changed.map((f) => [f, fields[f]])) },
+  };
+}
+
+/** One value of the record taken over where it said something else than the fields. */
+export function takeFromRecord(
+  fields: DraftFields,
+  record: UsedRecord,
+  field: WineField,
+  hit: CatalogSearchHit,
+): { fields: DraftFields; record: UsedRecord } {
+  return {
+    fields: { ...fields, [field]: fieldsOfHit(hit)[field] },
+    record: { id: record.id, before: { [field]: fields[field], ...record.before } },
+  };
+}
+
+/** The fields without the record again: each that holds a value of it gets back what it held before. */
+export const withoutRecord = (fields: DraftFields, record: UsedRecord): DraftFields => ({
+  ...fields,
+  ...record.before,
+});
