@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { artPicture, labelThumb, pictureHeaders } from "../features/cellar/image-source";
 import type { LabelPictures, PictureRef } from "../offline/filler";
 import type { SessionManager } from "../auth/session";
-import { pictureFolder } from "./image-cache";
+import { pictureFolder, PICTURES_AFTER, PICTURES_AT_MOST } from "./image-cache";
 
 /**
  * The pictures of the saved cellar: small label pictures, and bottle pictures of the shared library
@@ -55,6 +55,35 @@ export function createLabelPictures(deps: {
     async renew(picture) {
       const file = await cached(picture);
       if (file?.exists) await Image.writeToCacheAsync(file.uri, at(picture).cacheKey);
+    },
+    async makeRoom(keep) {
+      const kept = new Map<string, PictureRef["kind"]>();
+      let cache: File["parentDirectory"] | null = null;
+      for (const picture of keep) {
+        const file = await cached(picture);
+        if (!file?.exists) continue;
+        cache ??= file.parentDirectory;
+        kept.set(file.uri, picture.kind);
+      }
+      // none of this cellar is there: then iOS's own bound is enough
+      if (!cache) return;
+      const files = cache.list().filter((one) => one instanceof File);
+      let bytes = files.reduce((sum, { size }) => sum + size, 0);
+      if (bytes <= PICTURES_AT_MOST) return;
+      const others = files
+        .filter(({ uri }) => !kept.has(uri))
+        .sort((a, b) => (a.lastModified ?? 0) - (b.lastModified ?? 0));
+      const byUri = new Map(files.map((file) => [file.uri, file]));
+      const bottles = [...kept].flatMap(([uri, kind]) => {
+        const file = kind === "bottle" ? byUri.get(uri) : undefined;
+        return file ? [file] : [];
+      });
+      for (const file of [...others, ...bottles.reverse()]) {
+        if (bytes <= PICTURES_AFTER) return;
+        const { size } = file;
+        file.delete();
+        bytes -= size;
+      }
     },
   };
 }

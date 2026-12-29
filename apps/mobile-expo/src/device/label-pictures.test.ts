@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { imageCache, limitPictures } from "./image-cache";
+import { imageCache, limitPictures, PICTURES_AFTER, PICTURES_AT_MOST } from "./image-cache";
 import { createLabelPictures } from "./label-pictures";
 import { pictureSource } from "../features/cellar/image-source";
 
@@ -20,6 +20,11 @@ vi.mock("expo-file-system", () => {
       return [...phone.files.keys()].some((uri) => uri.startsWith(this.uri));
     }
     create() {}
+    list() {
+      return [...phone.files.keys()]
+        .filter((uri) => uri.startsWith(`${this.uri}/`))
+        .map((uri) => new File(uri));
+    }
     delete() {
       for (const uri of [...phone.files.keys()])
         if (uri.startsWith(this.uri)) phone.files.delete(uri);
@@ -32,6 +37,13 @@ vi.mock("expo-file-system", () => {
     }
     get exists() {
       return phone.files.has(this.uri);
+    }
+    get parentDirectory() {
+      const cut = this.uri.lastIndexOf("/");
+      return new Directory(
+        { uri: this.uri.slice(0, this.uri.lastIndexOf("/", cut - 1)) },
+        this.uri.slice(this.uri.lastIndexOf("/", cut - 1) + 1, cut),
+      );
     }
     get size() {
       return phone.files.get(this.uri)?.size ?? 0;
@@ -144,6 +156,51 @@ describe("a label picture for without internet", () => {
     phone.failing = true;
     await expect(of.store(LABEL)).rejects.toThrow();
     expect(phone.files.size).toBe(0);
+  });
+
+  describe("when all pictures together take too much", () => {
+    const MB = 1024 * 1024;
+    const file = (key: string) => `file://${phone.cachePath(key)}`;
+    const put = (key: string, mb: number, at: number) =>
+      phone.files.set(file(key), { size: mb * MB, at });
+    const keep = [
+      { kind: "label", id: "l1" },
+      { kind: "bottle", id: "b1" },
+      { kind: "bottle", id: "b2" },
+    ] as const;
+    const there = () => [...phone.files.keys()].map((uri) => uri.split("/").at(-1)).sort();
+
+    it("drops what is not of this cellar first, the oldest first, and no more than needed", async () => {
+      put("image:l1:thumb", 1, 1); // the oldest of all
+      put("art:b1", 40, 2);
+      put("art:b2", 30, 3);
+      put("art:elsewhere", 40, 4);
+      put("image:l1:photo", 30, 5);
+      put("art:new", 20, 6);
+      await pictures().makeRoom(keep);
+      // 161 MB: without the 40 it is still above what is left over, without the next 30 it is not
+      expect(PICTURES_AFTER / MB).toBe(120);
+      expect(there()).toEqual(["art_b1", "art_b2", "art_new", "image_l1_thumb"]);
+    });
+
+    it("then this cellar's bottle pictures from the last one back, and never a label", async () => {
+      put("image:l1:thumb", 50, 1);
+      put("art:b1", 60, 2);
+      put("art:b2", 60, 3);
+      await pictures().makeRoom(keep);
+      expect(there()).toEqual(["art_b1", "image_l1_thumb"]);
+    });
+
+    it("leaves everything within the bound, and labels even above it", async () => {
+      put("image:l1:thumb", 1, 1);
+      put("art:elsewhere", PICTURES_AT_MOST / MB - 1, 2);
+      await pictures().makeRoom(keep);
+      expect(there()).toHaveLength(2);
+      phone.files.clear();
+      put("image:l1:thumb", 200, 1);
+      await pictures().makeRoom(keep);
+      expect(there()).toEqual(["image_l1_thumb"]);
+    });
   });
 
   it("one that was only downloaded goes with a wipe, and at the next start", async () => {

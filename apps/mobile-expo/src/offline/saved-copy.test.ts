@@ -32,6 +32,7 @@ import {
   NOT_AGAIN_MS,
   PAUSE_MS,
   PICTURE_RENEW_MS,
+  RENEW_AT_ONCE,
   RENEW_AFTER_MS,
   WINES_AT_ONCE,
   type LabelPictures,
@@ -2230,6 +2231,8 @@ describe("the pages of every wine", () => {
       on.server.answers["/cellar"] = view;
       const cache = new Map<string, number>();
       const calls: string[] = [];
+      /** What was to be kept, each time the cache was brought within its bound. */
+      const rooms: string[][] = [];
       const pictures: LabelPictures = {
         find: async ({ id }) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
         download: async ({ id }) => void calls.push(`get ${id}`),
@@ -2238,8 +2241,9 @@ describe("the pages of every wine", () => {
           calls.push(`renew ${id}`);
           cache.set(id, Date.now());
         },
+        makeRoom: async (keep) => void rooms.push(keep.map(({ id }) => id)),
       };
-      return { on, cache, calls, pictures, items: view.items };
+      return { on, cache, calls, rooms, pictures, items: view.items };
     };
 
     it("come after the pages, on Wi-Fi only, once, and are put there again before iOS drops them", async () => {
@@ -2259,6 +2263,52 @@ describe("the pages of every wine", () => {
       next.signIn();
       await pass(FIRST + 60_000);
       expect(calls).toEqual([0, 1, 2, 3].map((i) => `renew photo-${i}`));
+    });
+
+    it("are put there again without Wi-Fi too, many in one go; what is missing waits for Wi-Fi", async () => {
+      const { on, cache, calls, pictures } = labelled(30);
+      for (let i = 0; i < 30; i += 1) if (i !== 3) cache.set(`photo-${i}`, Date.now());
+      await pass(PICTURE_RENEW_MS + 1000);
+      const moments = new Set<number>();
+      const renew: LabelPictures["renew"] = (one) => {
+        moments.add(Date.now());
+        return pictures.renew(one);
+      };
+      const app = launch(on, { pictures: { ...pictures, renew } });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      expect(calls).toHaveLength(29);
+      expect(moments.size).toBe(Math.ceil(29 / RENEW_AT_ONCE));
+      expect(calls.every((call) => call.startsWith("renew"))).toBe(true);
+      calls.length = 0;
+      await pass(DAY / 24);
+      expect(calls).toEqual([]);
+      app.connection.setWifi(true);
+      await pass(60_000);
+      expect(calls).toEqual(["get photo-3"]);
+    });
+
+    it("make room at a start, after much that is new and after a while away, labels named first", async () => {
+      const { on, rooms, pictures, items } = labelled(2);
+      items[0]!.art = { id: "bottle-0", width: 300, height: 900, shared: true };
+      const app = launch(on, {
+        wifi: true,
+        pictures: {
+          ...pictures,
+          store: async (one) => (await pictures.store(one), 11 * 1024 * 1024),
+        },
+      });
+      app.signIn();
+      await pass(FIRST + 60_000);
+      // at the start, and after each of the three
+      expect(rooms).toHaveLength(4);
+      expect(rooms[0]).toEqual(["photo-0", "photo-1", "bottle-0"]);
+      await pass(DAY / 24);
+      expect(rooms).toHaveLength(4); // at rest it does nothing
+      await app.copies.leaving();
+      app.copies.askAgain();
+      await pass(60_000);
+      expect(rooms).toHaveLength(5);
     });
 
     it("then the shared library's bottle pictures, each once; never one that is only the household's own", async () => {

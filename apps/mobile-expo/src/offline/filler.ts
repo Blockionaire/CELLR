@@ -15,7 +15,7 @@ import { bytesOf, isWhole, oldestOf, type Kept, type Shelf } from "./pages";
  * 3. ONLY WHILE the app is in front, the server has said who this is, and nobody waits for anything: no request of a
  *    screen is under way, no label is being scanned (busy.ts, which says when that is over). One that is on its way when
  *    the person asks something gets `GIVE_WAY_MS` more and is then stopped.
- * 4. LESS ON MOBILE DATA: what is new, changed or about to be thrown away, and no pictures. Everything else on Wi-Fi.
+ * 4. LESS ON MOBILE DATA: what is new, changed or about to be thrown away, and no new pictures. Everything else on Wi-Fi.
  * 5. IT STEPS BACK when the server is busy, cannot be reached or is slow (`BACK_OFF_MS`, or as long as the server
  *    says, which joining Wi-Fi does not shorten), and stops for this start of the app when the server does
  *    not know the question (an older one).
@@ -52,6 +52,10 @@ export const PICTURES_MAX_BYTES = 60 * 1024 * 1024;
 /** iOS's picture cache drops one a week after it was put there: then it is put there again, from the phone itself. */
 export const PICTURE_RENEW_MS = 4 * DAY_MS;
 export const PICTURE_PAUSE_MS = 150;
+/** So many are put there again in one go: someone who opens the app now and then loses none to iOS in between. */
+export const RENEW_AT_ONCE = 20;
+/** After this much that is new, whether the picture cache is still within its bound (device/image-cache.ts). */
+const ROOM_CHECK_BYTES = 10 * 1024 * 1024;
 
 /**
  * A label photo of the household (its small one), or the finished bottle picture CELLR's shared library has of the wine.
@@ -71,6 +75,11 @@ export interface LabelPictures {
   store(picture: PictureRef): Promise<number>;
   /** Puts the one that is there in again, so that it counts as new. */
   renew(picture: PictureRef): Promise<void>;
+  /**
+   * Brings the picture cache back within its bound: first goes what is not in `keep`, the oldest first, then the bottle
+   * pictures of `keep`, the last ones first. Never a label picture of `keep`: small, and the person's own.
+   */
+  makeRoom(keep: readonly PictureRef[]): Promise<void>;
 }
 
 const nameOf = ({ kind, id }: PictureRef) => `${kind}:${id}`;
@@ -193,11 +202,17 @@ export function createFiller(deps: {
   /** The pictures looked at in this session (`nameOf`), and how large they are together. */
   const looked = new Set<string>();
   let pictureBytes = 0;
+  /** The ones that are not on the phone, met while there was no Wi-Fi to fetch them on. */
+  const absent = new Set<string>();
+  /** How much came in the picture cache since its size was looked at; at a start and after a while away: who knows. */
+  let unchecked = Infinity;
 
   const forget = () => {
     asked.clear();
     looked.clear();
     pictureBytes = 0;
+    absent.clear();
+    unchecked = Infinity;
     failures = 0;
     restUntil = 0;
     held = false;
@@ -278,41 +293,62 @@ export function createFiller(deps: {
       if (slow) restUntil = now() + MINUTE_MS;
     });
 
-  /** The pictures that were not looked at yet; none when they take as much as they may. */
+  /**
+   * The pictures that were not looked at yet; none when they take as much as they may. Without Wi-Fi too: nothing is
+   * fetched then, but one that is there is put there again.
+   */
   const picturesLeft = (view: FillView): PictureRef[] =>
-    !pictures || !wifi() || pictureBytes >= PICTURES_MAX_BYTES
+    !pictures || pictureBytes >= PICTURES_MAX_BYTES
       ? []
-      : picturesOf(view.list.cellar.data.items).filter((one) => !looked.has(nameOf(one)));
-  /** Until one had to be fetched or put there again: those that are there cost nothing. */
+      : picturesOf(view.list.cellar.data.items).filter(
+          (one) => !looked.has(nameOf(one)) && (wifi() || !absent.has(nameOf(one))),
+        );
+  /**
+   * Until one had to be fetched: those that are there cost no internet, however old. A picture's id never gets another
+   * content, so what is there never has to be asked for again.
+   */
   const nextPicture = (view: FillView, left: PictureRef[], of: LabelPictures) =>
     giveWay(async (signal) => {
-      let next: PictureRef | undefined;
-      let there: Awaited<ReturnType<LabelPictures["find"]>> = null;
+      let missing: PictureRef | undefined;
+      let renewed = 0;
       for (const one of left) {
-        there = await of.find(one);
+        const there = await of.find(one);
         if (signal.aborted) return;
-        next = one;
-        if (!there || now() - there.at > PICTURE_RENEW_MS) break;
+        if (!there) {
+          if (!wifi()) {
+            absent.add(nameOf(one));
+            continue;
+          }
+          missing = one;
+          break;
+        }
+        if (now() - there.at > PICTURE_RENEW_MS) {
+          await write(view, () => of.renew(one));
+          renewed += 1;
+        }
         looked.add(nameOf(one));
         pictureBytes += there.bytes;
-        next = undefined;
-        if (pictureBytes >= PICTURES_MAX_BYTES) break;
+        if (signal.aborted || renewed >= RENEW_AT_ONCE || pictureBytes >= PICTURES_MAX_BYTES)
+          return;
       }
-      if (next === undefined) return;
-      const picture = next;
-      let bytes = there?.bytes ?? 0;
-      if (!there) {
-        await of.download(picture, signal).catch((error: unknown) => {
-          // this one cannot be had now: the next start asks again, and the others are not kept waiting for it
-          looked.add(nameOf(picture));
-          throw error;
-        });
-        if (signal.aborted) return;
-        bytes = (await write(view, () => of.store(picture))) ?? 0;
-      } else await write(view, () => of.renew(picture));
+      if (missing === undefined) return;
+      const picture = missing;
+      await of.download(picture, signal).catch((error: unknown) => {
+        // this one cannot be had now: the next start asks again, and the others are not kept waiting for it
+        looked.add(nameOf(picture));
+        throw error;
+      });
+      if (signal.aborted) return;
+      const bytes = (await write(view, () => of.store(picture))) ?? 0;
       looked.add(nameOf(picture));
       pictureBytes += bytes;
+      unchecked += bytes;
       failures = 0;
+    });
+  const makeRoom = (view: FillView, of: LabelPictures) =>
+    giveWay(async () => {
+      unchecked = 0;
+      await write(view, () => of.makeRoom(picturesOf(view.list.cellar.data.items)));
     });
 
   const step = async (): Promise<void> => {
@@ -325,13 +361,18 @@ export function createFiller(deps: {
     }
     const { ids } = unknown ? { ids: [] } : choose(view, { wifi: wifi(), now: now(), asked });
     const left = ids.length > 0 ? [] : picturesLeft(view);
-    if (ids.length === 0 && left.length === 0) return;
+    const full =
+      pictures !== undefined &&
+      ids.length === 0 &&
+      unchecked > (left.length > 0 ? ROOM_CHECK_BYTES : 0);
+    if (ids.length === 0 && left.length === 0 && !full) return;
     const rest = Math.max(restUntil, toldUntil) - now();
     if (rest > 0) return plan(rest);
     // no timer: a batch of labels can stay open for an hour
     held = busy.now();
     if (held) return;
-    if (left.length > 0 && pictures) await nextPicture(view, left, pictures);
+    if (full && pictures) await makeRoom(view, pictures);
+    else if (left.length > 0 && pictures) await nextPicture(view, left, pictures);
     else await pages(view, ids.slice(0, wifi() ? WINES_AT_ONCE.wifi : WINES_AT_ONCE.mobile));
     if (!timer) plan(left.length > 0 ? PICTURE_PAUSE_MS : PAUSE_MS);
   };
@@ -355,12 +396,14 @@ export function createFiller(deps: {
     },
     setActive(next) {
       active = next;
+      unchecked = Infinity;
       if (next) this.wake();
       else this.stop();
     },
     onWifi() {
       failures = 0;
       restUntil = 0;
+      absent.clear();
       this.stop();
       this.wake();
     },

@@ -9,15 +9,23 @@ const emptyFolder = () => {
   if (folder.exists) folder.delete();
 };
 
-const PICTURES_AT_MOST = 150 * 1024 * 1024;
+/** How much all pictures may take, and to how much they are brought back above it (label-pictures.ts, `makeRoom`). */
+export const PICTURES_AT_MOST = 150 * 1024 * 1024;
+export const PICTURES_AFTER = 120 * 1024 * 1024;
+/**
+ * iOS's picture cache has a bound of its own, and above it drops the oldest first, whatever they are: the label pictures
+ * of the saved cellar come first, so they would go first. It is only the last resort, for one long look at large
+ * pictures before the app has made room itself.
+ */
+const LAST_RESORT = 250 * 1024 * 1024;
 
 /**
  * A bound on the disk cache, which has none by itself: the pictures already seen are what the saved cellar shows without
  * internet (docs/mobile/SAVED-CELLAR.md), with the pictures fetched for it. iOS's picture cache drops one a week
- * after it came, and the oldest first above this size. In `Library/Caches`, so in no back-up.
+ * after it came, and the oldest first above `LAST_RESORT`. In `Library/Caches`, so in no back-up.
  */
 export const limitPictures = (): void => {
-  Image.configureCache({ maxDiskSize: PICTURES_AT_MOST });
+  Image.configureCache({ maxDiskSize: LAST_RESORT });
   try {
     emptyFolder(); // what a kill halfway left
   } catch {
