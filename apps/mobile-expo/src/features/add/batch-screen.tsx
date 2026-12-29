@@ -7,7 +7,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { Image } from "expo-image";
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   Alert,
@@ -42,9 +42,10 @@ import {
   type AddResult,
   type Batch,
   type BatchItem,
-  type BatchStop,
+  type ItemState,
   type QuickLook,
 } from "../../scan/batch";
+import { refusedHalfway, stopOver } from "../../scan/batch-item";
 import {
   AUTO_PLACE,
   planPlaces,
@@ -59,17 +60,20 @@ import { say } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice, ChoiceGroup } from "../../ui/choice";
+import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { Reveal } from "../../ui/reveal";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { useNow } from "../home/hooks";
 import { whereLabel } from "../places/copy";
 import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
+import { PART, partOf, partsOf, type Part } from "./batch-parts";
 import {
   addErrorText,
   clockTime,
@@ -127,6 +131,13 @@ export function BatchList({
   /** The photo whose review is open, and the field it was opened at (what its card said is missing). */
   const [open, setOpen] = useState<{ key: string; focus: Focus } | null>(null);
   const items = batch.items.filter((i) => !i.dropped || i.saved || i.mayHaveSaved);
+  const parts = partsOf(items);
+  /** The part of a long list that is open: at first the one with the first photo to check, else the last. */
+  const [openPart, setOpenPart] = useState(() => {
+    const first = items.find((i) => stateOf(batch, i) === "check") ?? items.at(-1);
+    return partOf(parts, first?.key);
+  });
+  const partShown = Math.min(openPart, parts.length - 1);
   // Where every bottle goes: planned over the places as they are (scan/batch-places.ts), the same plan `save` sends.
   const racks = useRacks(scope);
   const units = useMemo(() => racks.data?.units ?? [], [racks.data]);
@@ -154,6 +165,7 @@ export function BatchList({
       return;
     }
     setOpen(next ? { key: next.key, focus: null } : null);
+    if (next) setOpenPart(partOf(parts, next.key));
     say(
       next
         ? t("mobile.batch.confirmedNext", { n: done?.n ?? 0, next: next.n })
@@ -209,29 +221,52 @@ export function BatchList({
 
       {items.length > 0 ? <Progress batch={batch} own={own} t={t} viewRef={progressRef} /> : null}
 
-      {items.map((item, index) => (
-        <Reveal index={index} key={item.key}>
-          <Row
-            batch={batch}
-            item={item}
-            focus={open?.key === item.key ? open.focus : null}
-            onClose={() => setOpen(null)}
-            onConfirmed={(fromCard) => confirmed(item.key, fromCard)}
-            onLook={onLook}
-            onOpen={(focus) => setOpen({ key: item.key, focus })}
-            open={open?.key === item.key}
-            own={own}
-            planItems={planItems}
-            // no plan shown before the places are read: "you have no places" would not be true
-            planned={racks.data ? (plan.get(item.key) ?? null) : null}
-            plan={plan}
-            racks={racks.data}
-            scope={scope}
-            t={t}
-            units={units}
+      {parts.map((part, at) =>
+        at === partShown ? (
+          <Fragment key={at}>
+            {parts.length > 1 ? (
+              <Text accessibilityRole="header" weight="medium">
+                {partTitle(t, part)}
+              </Text>
+            ) : null}
+            {part.map((item, index) => (
+              <Reveal index={index} key={item.key}>
+                <Row
+                  batch={batch}
+                  item={item}
+                  focus={open?.key === item.key ? open.focus : null}
+                  onClose={() => setOpen(null)}
+                  onConfirmed={(fromCard) => confirmed(item.key, fromCard)}
+                  onLook={onLook}
+                  onOpen={(focus) => setOpen({ key: item.key, focus })}
+                  open={open?.key === item.key}
+                  own={own}
+                  planItems={planItems}
+                  // no plan shown before the places are read: "you have no places" would not be true
+                  planned={racks.data ? (plan.get(item.key) ?? null) : null}
+                  plan={plan}
+                  racks={racks.data}
+                  scope={scope}
+                  t={t}
+                  units={units}
+                />
+              </Reveal>
+            ))}
+          </Fragment>
+        ) : (
+          <ListRow
+            accessibilityHint={t("mobile.batch.part.hint")}
+            key={at}
+            onPress={() => {
+              // a review left open goes as when it is closed: the last values that read stay
+              setOpen(null);
+              setOpenPart(at);
+            }}
+            subtitle={progressLines(batch, part, t).join(" ")}
+            title={partTitle(t, part)}
           />
-        </Reveal>
-      ))}
+        ),
+      )}
 
       {items.some(placeChangeable) ? (
         <PutAllIn
@@ -283,6 +318,9 @@ export function BatchList({
     </View>
   );
 }
+
+const partTitle = (t: Translate, part: Part): string =>
+  t("mobile.batch.part.title", { from: part[0]?.n ?? 0, to: part.at(-1)?.n ?? 0 });
 
 /** How Bulk Scan works, what it allows and what is kept: behind the viewfinder's "i". */
 export function BatchAbout({ limit, t }: { limit: number; t: Translate }) {
@@ -336,24 +374,58 @@ export function AddNotice({
 export const asksFirst = (batch: Batch | null): boolean =>
   batch?.stop?.reason === "consent" || batch?.stop?.reason === "refused";
 
-/** Why the batch sends no more photos, in words. */
-export const stopText = (t: Translate, stop: BatchStop, locale: string): string =>
-  stop.reason === "consent"
-    ? t("mobile.batch.state.consent")
-    : stop.reason === "limit"
-      ? stop.until !== null
+/** Why the batch sends no more photos, in words; or, for a limit whose time has passed, that it can go on. */
+export function stopText(
+  t: Translate,
+  batch: Batch,
+  locale: string,
+  now: number,
+  offline: boolean,
+): string {
+  const stop = batch.stop!;
+  if (stopOver(stop, now)) return t("mobile.batch.stop.over");
+  if (stop.reason === "unreached" && offline) return t("mobile.batch.stop.offline");
+  if (refusedHalfway(batch)) return t("mobile.batch.stop.refusedHalfway");
+  switch (stop.reason) {
+    case "consent":
+      return t("mobile.batch.state.consent");
+    case "limit":
+      return stop.until !== null
         ? t("mobile.batch.stop.limitUntil", { time: clockTime(stop.until, locale) })
-        : t("mobile.batch.stop.limit")
-      : stop.reason === "budget"
-        ? t("mobile.batch.stop.budget", { share: shareWord(stop.share) })
-        : t(`mobile.batch.stop.${stop.reason}`);
+        : t("mobile.batch.stop.limit");
+    case "budget":
+      return t("mobile.batch.stop.budget", { share: shareWord(stop.share) });
+    default:
+      return t(`mobile.batch.stop.${stop.reason}`);
+  }
+}
+
+/**
+ * What can be done while a limit holds, and how long the photos wait: the month's share may come back after the batch was
+ * deleted.
+ */
+function meanwhileText(t: Translate, { stop, kept }: Batch, now: number): string | null {
+  if (!stop || (stop.reason !== "limit" && stop.reason !== "budget") || stopOver(stop, now))
+    return null;
+  return [
+    t("mobile.batch.stop.meanwhile"),
+    kept ? t("mobile.batch.stop.waits") : null,
+    kept && stop.reason === "budget" && stop.share === "month"
+      ? t("mobile.batch.stop.waitsMonth")
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** Why the batch sends no more photos, and the tap that goes on. Consent is asked right here. */
 function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Translate }) {
   const locale = useLocale();
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
-  const text = stopText(t, stop, locale);
+  const now = useNow().getTime();
+  const text = stopText(t, batch, locale, now, useOffline());
+  const meanwhile = meanwhileText(t, batch, now);
   const unread = batch.items.filter(
     (i) => !i.dropped && (i.read === "waiting" || i.read === "paused"),
   ).length;
@@ -372,15 +444,17 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   return (
     <Card>
       <Text>{text}</Text>
-      {stop.reason === "resumed" ? (
+      {meanwhile ? <Text tone="ink2">{meanwhile}</Text> : null}
+      {stop.reason === "resumed" || stopOver(stop, now) ? (
         <Button
           needsConnection
           disabled={batch.saving}
           label={t("mobile.batch.actions.readRest", { count: unread })}
           onPress={flow.resume}
         />
-      ) : stop.reason !== "refused" ? (
+      ) : stop.reason !== "refused" || refusedHalfway(batch) ? (
         <Button
+          needsConnection
           disabled={batch.saving}
           kind="secondary"
           label={t("mobile.batch.actions.goOn")}
@@ -1266,6 +1340,22 @@ function Thumb({ uri, label, reading }: { uri: string; label: string; reading: b
   );
 }
 
+/** How many of these photos are ready, need checking, are still read, wait for a limit, or are added. */
+function progressLines(batch: Batch, items: readonly BatchItem[], t: Translate): string[] {
+  const states = items.map((i) => stateOf(batch, i));
+  const count = (...of: ItemState[]) => states.filter((state) => of.includes(state)).length;
+  const counts = {
+    ready: items.filter((i) => ready(batch, i)).length,
+    look: count("check"),
+    reading: count("waiting", "reading"),
+    paused: count("paused"),
+    added: count("saved"),
+  };
+  return (["ready", "look", "reading", "paused", "added"] as const)
+    .filter((line) => counts[line] > 0)
+    .map((line) => t(`mobile.batch.progress.${line}`, { count: counts[line] }));
+}
+
 /** Which photos are ready, which need checking, which are still read or added, and the one next step. */
 function Progress({
   batch,
@@ -1284,7 +1374,6 @@ function Progress({
   const readyCount = shown.filter((i) => ready(batch, i)).length;
   const look = states.filter((s) => s.state === "check");
   const reading = states.filter((s) => s.state === "waiting" || s.state === "reading").length;
-  const added = states.filter((s) => s.state === "saved").length;
   const first = look[0]?.item;
   const unclear = states.find((s) => s.state === "unclear")?.item;
   const quick = first ? quickLookOf(first) : null;
@@ -1307,12 +1396,7 @@ function Progress({
             : shown.length === 0
               ? t("mobile.batch.progress.nextNone")
               : null;
-  const lines = [
-    readyCount > 0 ? t("mobile.batch.progress.ready", { count: readyCount }) : null,
-    look.length > 0 ? t("mobile.batch.progress.look", { count: look.length }) : null,
-    reading > 0 ? t("mobile.batch.progress.reading", { count: reading }) : null,
-    added > 0 ? t("mobile.batch.progress.added", { count: added }) : null,
-  ].filter((line): line is string => line !== null);
+  const lines = progressLines(batch, shown, t);
   // VoiceOver hears the next step once, when it changes (a live region on a view says nothing on iOS)
   useAnnounce(next);
   return (
@@ -1510,7 +1594,7 @@ function Summary({
           <Text tone="ink2" variant="small">
             {t("mobile.batch.summary.unplacedBody")}
           </Text>
-          {unplaced.map(({ item, id }) => (
+          {unplaced.slice(0, PART).map(({ item, id }) => (
             <Unplaced
               bottleId={id}
               item={item}
@@ -1522,6 +1606,11 @@ function Summary({
               t={t}
             />
           ))}
+          {unplaced.length > PART ? (
+            <Text tone="ink2">
+              {t("mobile.batch.summary.unplacedMore", { count: unplaced.length - PART })}
+            </Text>
+          ) : null}
         </View>
       ) : null}
       <Button
