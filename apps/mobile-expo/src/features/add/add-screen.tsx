@@ -39,7 +39,7 @@ import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
 import { NewPlaceSheet } from "../places/new-place-sheet";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { BoughtWish } from "../wishlist/bought";
+import { WishesAfterAdd } from "../wishlist/wishes-after-add";
 import { boughtTheWish } from "../wishlist/writes";
 import { CheckList } from "./check-list";
 import { addErrorText, type Translate } from "./copy";
@@ -76,7 +76,8 @@ import { useWhichWine, WhichWine } from "./which-wine";
  * household: another one starts it again, empty.
  *
  * "Bought it" on the wishlist opens it with `wish`: the wish's wine is chosen already and its vintage filled in, and
- * once its bottles are saved the wish comes off the list (features/wishlist/bought.tsx), as on the web.
+ * once its bottles are saved it is asked whether the wish comes off the list or stays. The same is asked of any wine
+ * that turns out to be on the wishlist (features/wishlist/wishes-after-add.tsx).
  *
  * "Add more" on a wine's page opens it with `vintage`: that wine and vintage are filled in the same way
  * (features/add/start.ts), and when the bottles are saved "Done" goes back to the wine's page.
@@ -293,9 +294,6 @@ function AddByHand({
           t={t}
         />
       ) : null}
-      {step === "done" && wish && bought && add.saved === bought && boughtTheWish(wish, bought) ? (
-        <BoughtWish scope={scope} t={t} wish={wish} />
-      ) : null}
       {step === "done" && add.saved ? (
         <AddedDone
           anotherLabel={t("addBottle.addAnother")}
@@ -303,6 +301,17 @@ function AddByHand({
           onCellar={() => router.dismissTo("/cellar")}
           {...(origin.kind === "wine" ? { onClose: () => router.back() } : {})}
           saved={add.saved}
+          t={t}
+        />
+      ) : null}
+      {/* under the buttons: it comes once the list is read, and may not move what a finger is on its way to */}
+      {step === "done" && add.saved ? (
+        <WishesAfterAdd
+          asked={
+            wish && bought && add.saved === bought && boughtTheWish(wish, bought) ? wish : null
+          }
+          saved={[add.saved]}
+          scope={scope}
           t={t}
         />
       ) : null}

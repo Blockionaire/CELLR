@@ -4,14 +4,20 @@ import {
   offerTasteOnboarding,
   scalesOn,
   tasteTabs,
+  type CellarItem,
+  type CellarView,
   type Favourite,
+  type FavouriteKind,
+  type JournalView,
   type TasteProfileView,
   type WineType,
 } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { tasteKey } from "../../api/keys";
+import { useMemo, useState } from "react";
+import { View } from "react-native";
+import { fetchCellar } from "../../api/cellar";
+import { fetchJournal } from "../../api/journal";
+import { cellarKey, journalKey, tasteKey } from "../../api/keys";
 import { fetchTasteProfile } from "../../api/taste";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -21,25 +27,33 @@ import { Icon } from "../../ui/icon";
 import { useLargeText } from "../../ui/large-text";
 import { ListRow } from "../../ui/list-row";
 import { Section } from "../../ui/section";
+import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { MIN_TOUCH, radii, space } from "../../ui/tokens";
+import { radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
+import { linkTo, type CellarLink } from "../cellar/link";
+import { searchIndex } from "../cellar/list";
 import { wineFill } from "../mine/colours";
 import { useRead } from "../mine/hooks";
 import { ReadScreen } from "../mine/read-screen";
-import type { Translate } from "../places/copy";
-import { exampleStars, exampleTitle, heroLine, tastedLine, typeSummary } from "./copy";
+import { errorText, type Translate } from "../places/copy";
+import { heroLine, tastedLine, typeSummary } from "./copy";
+import { BestValue, InYourCellar, Nearly, WhatStandsOut, WineLine } from "./for-you";
 import { TasteGauge } from "./gauge";
 import { PreferencesSheet } from "./preferences-sheet";
-import { scoreNumber, starsNumber } from "../../i18n/stars";
+import { starsNumber } from "../../i18n/stars";
 
 type Tab = "overview" | WineType;
+const NO_ITEMS: readonly CellarItem[] = [];
 
 /**
  * MY TASTE PROFILE, as the web's (apps/web/src/features/taste/taste-screen.tsx): what I tasted, how I like a wine (my
  * own answers and the trend of my ratings, on four gauges), and the kinds, regions and grapes I rate highly, over
  * everything or for one kind of wine. "Edit" opens my answers; a newcomer is offered the short questions.
+ *
+ * The app's own on top of that: what it is good for (for-you.tsx), and from a favourite the way to its wines in the
+ * cellar. The profile stands without them: they need the cellar and my ratings too, which are read beside it.
  */
 export function TasteScreen() {
   const scope = useAccountScope();
@@ -50,17 +64,21 @@ export function TasteScreen() {
 function Taste({ scope }: { scope: AccountScope }) {
   const t = useText();
   const read = useRead<TasteProfileView>(scope, tasteKey, fetchTasteProfile);
+  const cellar = useRead<CellarView>(scope, cellarKey, fetchCellar);
+  const journal = useRead<JournalView>(scope, journalKey, fetchJournal);
   const [sheet, setSheet] = useState<null | "onboarding" | "edit">(null);
+  const beside = { cellar, journal };
   return (
     <>
       <ReadScreen
         failed={t("mobile.mine.taste.failed")}
         loading={t("mobile.mine.taste.loading")}
+        onRefresh={() => Promise.all([cellar.refetch(), journal.refetch()])}
         read={read}
         scope={scope}
         t={t}
       >
-        {(data) => <Profile data={data} onSheet={setSheet} t={t} />}
+        {(data) => <Profile beside={beside} data={data} onSheet={setSheet} t={t} />}
       </ReadScreen>
       {sheet && read.data ? (
         <PreferencesSheet
@@ -78,19 +96,31 @@ function Taste({ scope }: { scope: AccountScope }) {
 
 function Profile({
   data,
+  beside: { cellar, journal },
   onSheet,
   t,
 }: {
   data: TasteProfileView;
+  /** What is read beside the profile, each with its own answer. */
+  beside: {
+    cellar: ReturnType<typeof useRead<CellarView>>;
+    journal: ReturnType<typeof useRead<JournalView>>;
+  };
   onSheet: (sheet: "onboarding" | "edit") => void;
   t: Translate;
 }) {
   const styles = useStyles();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("overview");
+  const items = cellar.data?.items ?? NO_ITEMS;
+  const inCellar = useMemo(() => ({ items, index: searchIndex(items, () => null) }), [items]);
   if (!data.ready.tastings) return <EmptyState title={t("taste.notReady")} />;
   const section = tab === "overview" ? data.overview : data.byType[tab];
   const notEnough = t("taste.notEnough", { count: MIN_FAVOURITE_WINES });
+  const type = tab === "overview" ? null : tab;
+  const failed = [cellar, journal].filter((r) => r.error && r.data === undefined);
+  const linkOf = (kind: FavouriteKind, key: string) => linkTo(inCellar, kind, key, type);
+  const favourites = { empty: notEnough, linkOf, t };
   return (
     <>
       <Text tone="ink2">{t("taste.subtitle")}</Text>
@@ -138,6 +168,19 @@ function Profile({
               </Text>
             </Card>
           )}
+          <InYourCellar data={data} items={items} t={t} type={type} />
+          {failed[0] ? (
+            <Notice
+              action={{
+                label: t("offline.retry"),
+                onPress: () => failed.forEach((r) => void r.refetch()),
+                busy: failed.some((r) => r.isFetching),
+              }}
+              message={t("mobile.mine.taste.partFailed")}
+              note={errorText(t, failed[0].error)}
+              tone="info"
+            />
+          ) : null}
           <Section
             action={
               data.ready.preferences ? (
@@ -167,28 +210,42 @@ function Profile({
           </Section>
           {tab === "overview" ? (
             <>
+              {journal.data ? (
+                <WhatStandsOut data={data} entries={journal.data.entries} t={t} />
+              ) : null}
               <Distribution data={data} t={t} />
               <Favourites
-                empty={notEnough}
-                items={section.favouriteStyles}
+                {...favourites}
+                kind="style"
+                list={section.favouriteStyles}
                 name={(key) => t(`wineTypes.${key}`)}
-                t={t}
                 title={t("taste.styles")}
               />
             </>
           ) : null}
           <Favourites
-            empty={notEnough}
-            items={section.favouriteRegions}
-            t={t}
+            {...favourites}
+            kind="region"
+            list={section.favouriteRegions}
             title={t("taste.regions")}
           />
           <Favourites
+            {...favourites}
             empty={section.grapesKnown < MIN_FAVOURITE_WINES ? t("taste.grapesUnknown") : notEnough}
-            items={section.favouriteGrapes}
-            t={t}
+            kind="grape"
+            list={section.favouriteGrapes}
             title={t("taste.grapes")}
           />
+          {section.favouriteProducers ? (
+            <Favourites
+              {...favourites}
+              kind="producer"
+              list={section.favouriteProducers}
+              title={t("mobile.mine.taste.producers")}
+            />
+          ) : null}
+          <Nearly nearly={section.nearly} t={t} />
+          {tab === "overview" ? <BestValue data={data} t={t} /> : null}
           {section.mostTastedRegions.length > 0 ? (
             <Section description={t("taste.mostTastedNote")} title={t("taste.mostTasted")}>
               <View style={styles.tags}>
@@ -291,15 +348,21 @@ function Distribution({ data, t }: { data: TasteProfileView; t: Translate }) {
   );
 }
 
+/** Rated highly, with the best of its wines and, when the cellar has any, the way to those. */
 function Favourites({
   title,
-  items,
+  kind,
+  list,
+  linkOf,
   empty,
   name = (key) => key,
   t,
 }: {
   title: string;
-  items: Favourite[];
+  kind: FavouriteKind;
+  list: Favourite[];
+  /** The way to its bottles in the cellar; null when there are none. */
+  linkOf: (kind: FavouriteKind, key: string) => CellarLink | null;
   empty: string;
   name?: (key: string) => string;
   t: Translate;
@@ -308,59 +371,48 @@ function Favourites({
   const router = useRouter();
   return (
     <Section title={title}>
-      {items.length === 0 ? (
+      {list.length === 0 ? (
         <Text tone="ink2" variant="small">
           {empty}
         </Text>
       ) : (
-        items.map((f) => (
-          <Card key={f.key}>
-            <View
-              accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: starsNumber(t, f.average) })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
-              accessible
-            >
-              <View style={styles.favourite}>
-                <Text serif style={styles.name} variant="title">
-                  {name(f.key)}
-                </Text>
-                <Icon name="star.fill" size={13} />
-                <Text variant="small" weight="medium">
-                  {f.average}
+        list.map((f) => {
+          const link = linkOf(kind, f.key);
+          return (
+            <Card key={f.key}>
+              <View
+                accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: starsNumber(t, f.average) })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
+                accessible
+              >
+                <View style={styles.favourite}>
+                  <Text serif style={styles.name} variant="title">
+                    {name(f.key)}
+                  </Text>
+                  <Icon name="star.fill" size={13} />
+                  <Text variant="small" weight="medium">
+                    {starsNumber(t, f.average)}
+                  </Text>
+                </View>
+                <Text tone="ink2" variant="caption">
+                  {t("taste.favouriteBasis", { count: f.wines })}
                 </Text>
               </View>
-              <Text tone="ink2" variant="caption">
-                {t("taste.favouriteBasis", { count: f.wines })}
-              </Text>
-            </View>
-            <View>
-              {f.examples.map((e) => (
-                <Pressable
-                  accessibilityLabel={`${exampleTitle(e)}, ${t("tasting.rated", { stars: scoreNumber(t, e.score) })}`}
-                  accessibilityRole={e.available ? "button" : "text"}
-                  disabled={!e.available}
-                  key={e.vintageId}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/wine/[vintageId]",
-                      params: { vintageId: e.vintageId },
-                    })
-                  }
-                  style={({ pressed }) => [styles.example, pressed ? styles.pressed : null]}
-                >
-                  <Text style={styles.name} variant="small">
-                    {exampleTitle(e)}
-                  </Text>
-                  <Text tone="ink2" variant="small">
-                    {exampleStars(t, e)}
-                  </Text>
-                  {e.available ? (
-                    <Icon color="ink3" name="chevron.right" size={12} weight="semibold" />
-                  ) : null}
-                </Pressable>
-              ))}
-            </View>
-          </Card>
-        ))
+              <View>
+                {f.examples.map((e) => (
+                  <WineLine key={e.vintageId} t={t} wine={e} />
+                ))}
+              </View>
+              {link ? (
+                <Button
+                  accessibilityHint={name(f.key)}
+                  kind="quiet"
+                  label={t("mobile.mine.taste.show")}
+                  onPress={() => router.dismissTo({ pathname: "/cellar", params: { ...link } })}
+                />
+              ) : null}
+            </Card>
+          );
+        })
       )}
     </Section>
   );
@@ -389,12 +441,4 @@ const useStyles = makeStyles(({ colors }) => ({
   dot: { width: 12, height: 12, borderRadius: 6 },
   name: { flexGrow: 1, flexShrink: 1 },
   favourite: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  example: {
-    minHeight: MIN_TOUCH,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingVertical: space.xs,
-  },
-  pressed: { opacity: 0.7 },
 }));

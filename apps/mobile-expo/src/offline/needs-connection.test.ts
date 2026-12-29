@@ -257,7 +257,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "security/pin-offer-sheet.tsx": ['t("pin.notNow")'],
   "security/security-screen.tsx": ['t("common.retry")', 't("common.cancel")'],
   "taste/preferences-sheet.tsx": ['t("taste.onboarding.skipQuestion")'],
-  "taste/taste-screen.tsx": ['t("taste.toRatings")'],
+  "taste/for-you.tsx": ["exampleTitle(item)"],
+  "taste/taste-screen.tsx": ['t("mobile.mine.taste.show")', 't("taste.toRatings")'],
   "wishlist/add-wish-screen.tsx": [
     't("wishlist.back")',
     't("wishlist.addAnother")',
@@ -267,6 +268,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("cellarFilters.reset")',
     't("cellarFilters.show", { count: found })',
   ],
+  "wishlist/want-again.tsx": ['t("wishlist.savedTitle")'],
   "wishlist/wish-screen.tsx": ['t("wishlist.seeWishlist")', "formatVintage(v.year)"],
   "wishlist/wishlist-screen.tsx": ['t("mobile.mine.wishlist.clearSearch")'],
 };

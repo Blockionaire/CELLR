@@ -45,6 +45,8 @@ export interface WishlistItem {
   type: WineType;
   region: string | null;
   countryCode: string | null;
+  /** The wine's grapes, the largest share first. Absent from an older server. */
+  grapes?: string[];
   year: number | null;
   note: string | null;
   maxPriceCents: number | null;

@@ -28,6 +28,15 @@ export interface TasteRepository {
   listInsights(householdId: string, vintageIds: string[]): Promise<Map<string, InsightOutput>>;
   /** Of these vintages, the ones the household still has in the cellar or opened (their pages open). */
   listAvailableVintages(householdId: string, vintageIds: string[]): Promise<Set<string>>;
+  /**
+   * What the household paid per standard (75 cl) bottle of these vintages, on average, by vintage; only bottles with a
+   * price in this currency count.
+   */
+  listPaid(
+    householdId: string,
+    vintageIds: string[],
+    currency: string,
+  ): Promise<Map<string, number>>;
   /** Null before the taste-preferences step. */
   getPreferences(userId: string): Promise<TastePreferences | null>;
   /** False before the taste-preferences step. */

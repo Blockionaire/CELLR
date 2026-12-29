@@ -156,8 +156,7 @@ describe("the taste profile's words", () => {
     expect(heroLine(en, of(3))).toBe("Built from 3 tastings.");
     expect(typeSummary(en, of(3).overview)).toBe("3 wines tasted, 3 rated · average 4.5★");
     expect(tastedLine(en, 1, null)).toBe("1 wine");
-    const wine = { producer: "P", wineName: "W", year: null, score: 8, available: false };
-    expect(exampleTitle({ vintageId: "v", ...wine })).toBe("P W NV");
+    expect(exampleTitle({ producer: "P", wineName: "W", year: null })).toBe("P W NV");
   });
 });
 

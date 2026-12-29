@@ -1,6 +1,7 @@
 import { formatMoney, type WishlistItem } from "@cellr/domain";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
+import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
@@ -25,15 +26,18 @@ export function wishTags(
 export function WishTags({
   item,
   currency,
+  suits = false,
   t,
 }: {
   item: Pick<WishlistItem, "maxPriceCents" | "inCellar">;
   currency: string;
+  /** It suits my own taste, by my stars (packages/domain/src/taste-match.ts). */
+  suits?: boolean;
   t: Translate;
 }) {
   const styles = useStyles();
   const { price, have } = wishTags(t, item, { currency, locale: useLocale() });
-  if (!price && !have) return null;
+  if (!price && !have && !suits) return null;
   return (
     <View style={styles.tags}>
       {price ? (
@@ -48,6 +52,14 @@ export function WishTags({
           <View style={styles.dot} />
           <Text style={styles.haveText} variant="caption" weight="semibold">
             {have}
+          </Text>
+        </View>
+      ) : null}
+      {suits ? (
+        <View style={styles.tag}>
+          <Icon name="star.fill" size={11} />
+          <Text variant="caption" weight="semibold">
+            {t("mobile.mine.taste.suits")}
           </Text>
         </View>
       ) : null}

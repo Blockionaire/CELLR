@@ -57,6 +57,7 @@ export * from "./journal";
 export * from "./taste";
 export * from "./rating-insights";
 export * from "./taste-context";
+export * from "./taste-match";
 export * from "./feedback";
 export * from "./bottle-library";
 export * from "./wine-master";
