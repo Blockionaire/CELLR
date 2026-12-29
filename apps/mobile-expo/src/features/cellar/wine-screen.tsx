@@ -11,6 +11,7 @@ import {
   type VintageDetail,
   type VintageInsightView,
   todayLocal,
+  serverProfileWaitMs,
   type AddBottlesResult,
 } from "@cellr/domain";
 import { randomUUID } from "expo-crypto";
@@ -29,6 +30,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { addBottles } from "../../api/bottles";
+import { forgetServerProfile, serverProfileSince } from "../../api/server-profiles";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { ApiError } from "../../api/client";
 import { fetchExtras } from "../../api/extras";
@@ -36,6 +38,7 @@ import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
 import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
+import { useLargeText } from "../../ui/large-text";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
@@ -199,7 +202,24 @@ function Wine({
     queryKey: wineInsightKey(userId, household, vintageId),
     queryFn: ({ signal }) => fetchInsight(runtime.api, vintageId, signal),
     enabled: householdId !== null && wine.data !== undefined,
+    // The server writes this wine's profile itself (its add said so, api/server-profiles.ts): read again on the
+    // shared schedule while this page is open, every few seconds at first and for at most five minutes.
+    refetchInterval: (query) => {
+      const at = serverProfileSince(vintageId);
+      if (at === null || query.state.data?.insight) return false;
+      return serverProfileWaitMs(Date.now() - at) ?? false;
+    },
   });
+  // It landed: the page's own copy (the drinking window it sets) is read again, and nothing more is waited for.
+  const landed = Boolean(insight.data?.insight);
+  useEffect(() => {
+    if (!landed || serverProfileSince(vintageId) === null) return;
+    forgetServerProfile(vintageId);
+    void queryClient.invalidateQueries({
+      queryKey: wineKey(userId, household, vintageId),
+      exact: true,
+    });
+  }, [landed, vintageId, queryClient, userId, household]);
 
   const [pulling, setPulling] = useState(false);
   const refresh = async () => {
@@ -358,6 +378,7 @@ function Loaded({
   flyBack: (still: boolean) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   // the page's wine-coloured light from the top, on dark (ui/page-light.tsx): the stage stands in it, as on the web
   const light = usePageLight();
   const locale = useLocale();
@@ -984,6 +1005,7 @@ function Loaded({
                   onPress={() => openTile(to)}
                   style={({ pressed }) => [
                     styles.cell,
+                    large ? styles.cellWide : null,
                     styles.tile,
                     pressed ? styles.tileDown : null,
                   ]}
@@ -992,7 +1014,12 @@ function Loaded({
                   {label}
                 </Press>
               ) : (
-                <View accessibilityLabel={said} accessible key={cell.key} style={styles.cell}>
+                <View
+                  accessibilityLabel={said}
+                  accessible
+                  key={cell.key}
+                  style={[styles.cell, large ? styles.cellWide : null]}
+                >
                   {value}
                   {label}
                 </View>
@@ -1778,6 +1805,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomWidth: 1,
     borderColor: colors.hairline,
   },
+  // large text: one figure a row, or a price would break in the middle
+  cellWide: { flexBasis: "100%" },
   cell: { flexBasis: "50%", flexGrow: 1, gap: space.xxs, paddingHorizontal: space.xs },
   // a tile that goes somewhere: the web's TILE_BUTTON, a soft ground while pressed and room for a finger
   tile: { minHeight: MIN_TOUCH, justifyContent: "center", borderRadius: radii.control },

@@ -264,7 +264,10 @@ messages); what only the app says is in `mobile/places.*.json`.
   the shelves, so the server refuses another number of shelves without other zones: in `places/edit` that stepper is off
   for a fridge with zones. Another type or size is asked about first. Changed by somebody else meanwhile (409,
   `layoutStale`): nothing is saved, and the person loads the latest version or puts their changes on it. After no answer
-  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said.
+  the fridge is read again: found as it was sent, it is saved. Closed where the server does not save designs, and said; and for zones in a shape
+  this version cannot read (`zonesUnread`): they are never shown, or saved, as none. A smaller number of shelves and back again
+  gives the zones back as they were (`zonesBefore`), until something else about them is changed. In `places/edit` a number of
+  shelves typed before the fridge turned out to have zones is dropped with the stepper.
 - **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
   it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
@@ -277,9 +280,12 @@ messages); what only the app says is in `mobile/places.*.json`.
   page stays, says how many moved and why each of the others did not, and the next tap is for exactly those. When the bottles are not all
   ordinary ones, their sizes are named in the order they go, so a magnum is not placed unseen. A move that was not heard of
   stays open, also when the places do not have it there yet, and counts as moved as soon as they do; when it was the last one,
-  what stopped the run is no longer said (`how-far.ts`). What moved is
+  what stopped the run is no longer said (`how-far.ts`). A bottle that left the cellar meanwhile is said too, so "1 of 3 moved"
+  always has its reason. What moved is
   handed to the wine's page (`moved.ts`, in memory, for that household only, wiped), which says it with one Undo for all, also when the person went back
-  before the last one.
+  before the last one. A move that is still open goes along: the wine's page reads the places again after 2, 5, 10 and 20
+  seconds, says so while it waits, and then looks once for each tap on **Look again**. One that arrived after all is counted with
+  the others and their Undo is for it as well; one that did not is said to be where it was.
 - **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
   "Place a bottle here": a tap on it in the Cellar's racks, or on a place's own map or list, opens a sheet with the bottles
   that have no place, one tap each, and **Add a new bottle here**, which opens adding by hand with the spot chosen
@@ -352,7 +358,9 @@ messages); what only the app says is in `mobile/places.*.json`.
   (`take-many.ts`) is the single bottle's request for each, one after the other, with one refresh: a bottle that had left is
   passed over and said; any other failure stops there, and trying again goes on with the rest, after History was read for the
   one that was not heard of. Closing the sheet then keeps that one try: the page says so, with a way to try again. Take out for other bottles
-  first settles that one: the sheet says so, and the chosen ones stay chosen for after it. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
+  first settles that one: the sheet says so, and the chosen ones stay chosen for after it. **Leave it in the cellar** is the
+  other way out: it reads History once and sends nothing. Still there: that try is dropped and it goes on with the chosen ones. It had
+  left after all: said, and counted, with its Undo. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
   someone moved since.
 - **Not built here**, on purpose or for later: the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
@@ -387,7 +395,7 @@ messages); what only the app says is in `mobile/places.*.json`.
   again after it was closed; so is a merge whose answer was lost (`useMerging`). When it was the last bottle and none was opened, the
   page has nothing left to show, so closing the sheet goes back to the cellar.
 - **One bottle's vintage** (`vintage-sheet.tsx`, `PATCH /bottles/:id` with `setYear`) is a sheet of its own too: that
-  bottle moves to that year of the same wine, whose page comes in this one's place. The year may be next year's at
+  bottle moves to that year of the same wine, whose page comes in this one's place. The year may be this year's at
   most, as on the web. Sent again it is the same year, and the server names the vintage each time, so a try after a
   lost answer ends on the right page; the choice of bottle is held until then.
 - **Purchase is a sheet of its own**, not a part of Edit as on the web: a catalogue wine has no Edit in the app, but
@@ -583,6 +591,16 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   (`suggestedType` in `packages/domain/src/wine-type-hint.ts`: "Chardonnay" is white) starts as that kind, marked
   "suggested from the grape". The owner's test bottle came back without "white" and could not be added; now it starts
   as white.
+- **What was checked, and what to look at** (`features/add/check-list.tsx`, over `check-list.ts` and `field-checks.ts` in
+  `packages/domain`: one rule set, for a scan, by hand and in a batch). Above the wine stands a short list: label read,
+  producer, kind, country and region, grapes, vintage, already in your cellar. A tick stands only for a check that was
+  done with what is in the form and fitted; what we do not know says so and is not ticked. It is worked out on the
+  phone, so nothing is waited for and it works offline. A line that asks for a look leads to its field, where one tap
+  puts it right (a producer that is a grape, a place or a kind of wine; a kind the appellation or the grape does not go
+  with; a slip in a grape's name; a country and region that do not belong together). All of it may be left as it is:
+  only a vintage that is still to come cannot be saved, and the server refuses it too. A vintage that was hard to read
+  asks "Is it 2019?" until it is confirmed or changed. A grape or a kind of wine that was read as the producer is not
+  filled in: the form asks who made the wine, and "It is the producer's name" puts it back.
 - **Suggestions of an external source, after a scan** (`features/add/record-suggestions.tsx`, the web's
   `RecordSuggestions`; rules in `packages/domain/src/record-fill.ts` and `scan/review.ts`). Under a new wine only, in the
   single scan and in a batch: the server's `resolution.records`, at most three, as buttons, with the source credited. A
@@ -711,8 +729,9 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The same wine twice.** A later photo of the same wine and vintage offers **Count with photo N**; the batch never
   counts by itself. A counted photo follows the other's wine and year (a correction there applies to both) and can be
   counted separately again; leaving the first out gives it back as its own row.
-- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card always
-  says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
+- **Confirming.** A photo read with confidence is **Ready**, unless something in it asks for a look (`checksOf`, the
+  same field checks as above: the card says what); any other is **Needs checking**. What was worked out (kind, grape,
+  region, country) and a grape that will not be saved stand on every card. A card that needs checking always says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
   among the household's wines only when the label does not contradict it ("1 other wine could also be it"; a label
   without a name of its own is named by its appellation, as the server's match names it); else the
   label as read, as a new wine, with **Is it one of these?** as the second choice when the household has wines like
@@ -740,10 +759,21 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   an added bottle moved off its spot since frees that spot. A spot taken meanwhile (409, the server's own "spot taken"
   message, which it gives only for a key it did not know) adds nothing and undoes the key: the next free spot of the
   same place is proposed and the next tap sends the same key; a photo that may have been added is then no longer
-  frozen. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
-  server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
+  frozen. A place that somebody deleted (404, "We couldn't find that place.") or made smaller (422, "That spot
+  doesn't exist in this place.") is not "taken": nothing more is sent there (`placeGone`, `placesLeft`), also when the
+  places cannot be read again. The card says the place, or that spot of it, no longer exists, and the photo waits,
+  with everything read and filled in, until another place or no place is chosen; a photo the app itself had proposed
+  that place for shows its new proposal first and goes with the next press. That holds for every photo: one that would
+  go to another place than the screen showed at the press (the places read again after an add say so) waits for the
+  next. A spot that is gone is remembered for the read of the places that still showed it, a deleted place for good;
+  neither is offered in a picker. The server looks the key up first, and checks the place before it answers the repeat
+  of an add: so it can say this of a key that did add its bottles (the place was emptied and deleted since). A photo
+  that may have been added is therefore asked about by its key (`POST /bottles/lookup`): it shows as added, or its place
+  can be changed, but not before the try whose answer was lost can no longer be running (`ADDING_AT_MOST_MS`). Every
+  other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the server looks the key
+  up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
   its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
-  ready for **Try again** with the same body and key. A refusal a retry would only meet again (404, 422, a 409 but
+  ready for **Try again** with the same body and key. A refusal a retry would only meet again (another 404 or 422, a 409 but
   "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
   cannot be told; the photo is no longer counted as ready, and after a look in the cellar **Put this photo aside**
   (asked first) sets that photo alone aside: not added from this batch, and counted as put aside in the summary.
@@ -1457,15 +1487,15 @@ label photo in the iPhone's Photos, or print it.
 2. **Renewal.** Leave the app open past the access token's lifetime (an hour by default, shorter if the environment
    sets it), then pull down to refresh: the cellar loads without a new sign-in.
 3. **Scan.** Tap the **Scan** tab, allow the camera and press the shutter, or tap the picture button to choose a photo. The photo shows, then the
-   wine: "Recognised", a choice ("Which wine is it?") or "A wine you do not have yet", with the vintage.
-4. **One bottle after a retry.** Switch on **Drop the next write's answer**, then tap **Save one bottle**. The screen
-   says you seem to be offline and that trying again cannot add a second bottle; the switch has turned itself off.
-   Tap **Try saving again**: "Saved. The first try had gone through; trying again added no second bottle." Back in the
-   **Cellar** tab (Done), the count went up by exactly one. (A new wine also needs `POST /wines` first: with the switch on,
+   wine: "We found it", "Is it this wine?" or "A new wine", with the vintage.
+4. **One bottle after a retry.** Under "Where does it go?" tap a free (open) spot of the rack. Switch on **Drop the next
+   write's answer**, then tap **Add 1 bottle**. The screen says it may have been saved already and that trying again
+   cannot add a second bottle; the switch has turned itself off. Tap **Try saving again**: "Added to your cellar.", and
+   "The first try had gone through: trying again added nothing a second time." In the **Cellar** tab the count went up by
+   exactly one. (A new wine also needs `POST /wines` first: with the switch on,
    that is the answer dropped; the second try then adds the bottle, still exactly one.)
-5. **Placement.** On the same screen, under "Put it in a place", tap a free (open) spot of the rack. "Placed in …,
-   shelf …, spot …". To see a lost move: before tapping, switch the debug switch on again; tap the spot, then tap it
-   again after the error. The cellar shows the place's name for that wine.
+5. **Placement.** The bottle lies on the spot you chose: the done screen names it, and so does the wine's page. To see a
+   lost move: switch the debug switch on again, then **Move** the bottle on its wine's page. It is on its new spot once.
 6. **Restart.** Close the app from the app switcher (and for T8 in full, restart the iPhone). Open Expo Go and the
    project again: still signed in as A, and the cellar shows the bottle, placed.
 7. **Sign-out.** In **Profile**, tap **Sign out**: the sign-in screen. Optional, offline: switch on airplane mode first; sign-out
@@ -1806,7 +1836,8 @@ dark mode.
    notice and **Add it by hand**. The device test of the viewfinder itself is below.
 2. **Permission refused.** In iOS Settings › Expo Go, turn the camera off and open the scanner: the app says it may
    not use the camera, with **Open Settings**, which opens the settings; choosing a photo and **Add it by hand** still
-   work. Turn the camera on again and come back: it films.
+   work. Turn the camera on again and come back: it films. iOS may close the app when this setting changes; then open it and
+   the scanner again.
 3. **The white bottle.** Scan it. The review shows "A new wine" (or the wine found), the fields read from the label,
    each marked ("From the label", …), and the kind **White**, marked as suggested from the grape. Change a field: its
    mark goes. Save it: one bottle, white, in the cellar.
@@ -1817,7 +1848,9 @@ dark mode.
 6. **Lost answer.** Switch on **Drop the next write's answer**, save: the screen says it may have been saved and that
    trying again cannot add a second bottle. **Try saving again**: saved, and the cellar has exactly one more bottle.
 7. **Place it.** Under "Where does it go?" tap a free spot, or **Not placed yet**. "Added to your cellar." with where it
-   went, **Scan another** and **See my cellar**.
+   went, **Scan another** and **See my cellar**. Once more with **New place** there: it opens in a sheet, and after it you
+   are back at the same scan, with the new place in the picker. Then choose a place, delete it on the website and add: it
+   says so, and you can choose another.
 8. **Household switch.** Start a scan in A's first household and stop at the review. Switch to the second household
    (on the web, then open the scanner again on the phone, or in the app once WP8 has the switch). The scan is gone:
    the scanner starts empty, and nothing was added to either household.
@@ -1847,7 +1880,7 @@ dark mode.
 16. **To the wishlist, in a shop.** Scan a wine you do not have. Above the number of bottles: **To wishlist**. One tap: "On
     your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
     Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
-    wishlist already; **See your wishlist** there opens it over the scan, and back is the scan; another vintage takes the
+    wishlist already; **See your wishlist** there opens it over the scan, and **Close** there is the scan again; another vintage takes the
     message away. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
 17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
     myself**: the fields open with your photo above them; leave the scanner and open it again: what you filled in is
@@ -1878,7 +1911,7 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 4. **Switch.** In **Your households**, switch to A2. Every tab starts again: Places shows A2's places from its list,
    Cellar A2's cellar, and nothing of A1 shows anywhere. Switch back to A1.
 5. **Invite.** In A1, tap **Invite someone**: the code appears and the share sheet opens; send it to yourself.
-6. **Create and join.** **Start or join another household** → **Start a new household**, name it "Test 3": it
+6. **Create and join.** **Start or join another household** → **Start one**, name it "Test 3": it
    becomes the active one. With the debug switch **Drop the next write's answer** on (Scan tab), create "Test 4",
    then **Try again**: there is exactly one "Test 4" in Your households.
 7. **Members, remove, leave.** In A1 as A: C is listed as Member, with **Remove** (confirm; then invite C back).
@@ -2009,7 +2042,7 @@ largest text size, and once with VoiceOver.
 
 1. **First use.** As A (never asked), open **Scan**, take or choose a photo: the photo shows, and under it the whole
    text ("Let the AI help with your wines?", what is sent, to OpenAI, why, what happens without it) with **Allow**
-   and **Not now** side by side, the same size. Nothing was sent yet (no "Reading…").
+   and **Not now** one under the other, the same size. Nothing was sent yet (no "Reading…").
 2. **Not now.** Tap **Not now**: the scan ends and **Add by hand** opens. Profile → **Label reading** reads "Not
    chosen yet."
 3. **Allow, and the photo goes on.** Scan again, tap **Allow**: "Your choice is saved", then the same photo is read

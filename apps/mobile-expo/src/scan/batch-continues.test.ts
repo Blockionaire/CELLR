@@ -1,6 +1,7 @@
 import type {
   AddBottles,
   AddBottlesResult,
+  RackUnit,
   ScanResult,
   ScanSessionSummary,
   WineSummary,
@@ -12,7 +13,14 @@ import type { MultipartBody } from "../api/multipart";
 import type { LocalPhoto } from "../api/scan";
 import { bytesOf, fakePhone } from "../test/fake-batch";
 import { nodeCipher } from "../test/fake-copy";
-import { createBatchFlow, createBatchStore, SETTLE_MS, stateOf } from "./batch";
+import {
+  ADDING_AT_MOST_MS,
+  createBatchFlow,
+  createBatchStore,
+  placeGone,
+  SETTLE_MS,
+  stateOf,
+} from "./batch";
 import { wholeFiles } from "./batch-disk";
 import { BATCH_LIMIT, refusedHalfway } from "./batch-item";
 import {
@@ -82,6 +90,8 @@ function fakeServer() {
     /** How many photos the app may put in one, and how many the server takes. */
     holds: 20,
     takes: 30,
+    /** The household's places. */
+    places: [] as RackUnit[],
     /** How many photos may still be read before this person's AI is used up, and for how long it is then. */
     mayRead: Infinity,
     share: "day",
@@ -147,6 +157,13 @@ function fakeServer() {
     /** `add_bottles_once`: a key adds once, and answers what it added ever after. */
     add(body: AddBottles) {
       const known = adds.get(body.idempotencyKey!);
+      // looked at before the same request is answered again, as the real server does
+      if (
+        body.locationId &&
+        (!known || known.body.locationId === body.locationId) &&
+        !server.places.some((u) => u.id === body.locationId)
+      )
+        throw new ApiError("NOT_FOUND", "We couldn't find that place.", false, null, 404);
       if (known?.result) return { ...known.result, replayed: true };
       if (known)
         throw new ApiError("CONFLICT", "These bottles were already added.", false, null, 409);
@@ -277,6 +294,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     get: (path: string, options?: RequestOptions) =>
       request(() => {
         if (path.endsWith("/items")) return server.items(path.split("/")[2]!);
+        if (path === "/racks") return { units: server.places, unplaced: [] };
         throw new Error(`unexpected GET ${path}`);
       }, options),
     post: (path: string, body: never, options?: RequestOptions) =>
@@ -890,6 +908,83 @@ describe("going on with a batch", () => {
     await next.run(() => next.flow.save());
     expect(states()).toEqual(["saved", "saved"]);
     expect(at.server.bottles).toBe(7);
+  });
+
+  it("opened again with a place that was deleted since: everything is there, and nothing is sent to it", async () => {
+    const { at, app } = await twoRead();
+    const cellar = {
+      id: "rack-a",
+      label: "Cellar",
+      kind: "rack",
+      rows: 2,
+      cols: 6,
+      capacity: 12,
+      used: 0,
+      free: 12,
+      bottles: [],
+    } as RackUnit;
+    at.server.places = [cellar];
+    const there = { kind: "unit", locationId: "rack-a", label: "Cellar" } as const;
+    await app.run(async () => {
+      app.flow.confirm("key-1", true);
+      app.flow.confirm("key-2", true);
+      app.flow.setPlaceForAll(there);
+    });
+    // refused once, and the app closed: what it was refused for is kept with the photo
+    at.server.places = [];
+    await app.run(() => app.flow.save([cellar]));
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    const { items } = next.store.get()!;
+    expect(items.map((i) => [i.read, i.place, i.quantity])).toEqual([
+      ["read", there, 6],
+      ["read", there, 1],
+    ]);
+    expect(items.map((i) => placeGone(i.saveError))).toEqual(["place", null]);
+    // over the places as they are now: nothing leaves the phone
+    const sent = vi.spyOn(at.server, "add");
+    await next.run(() => next.flow.save([]));
+    expect(sent).not.toHaveBeenCalled();
+    // over the places as they were (a saved copy): one add finds out again, and the other waits
+    await next.run(() => next.flow.save([cellar]));
+    expect(sent).toHaveBeenCalledTimes(1);
+    await next.run(() => next.flow.save([cellar]));
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(at.server.bottles).toBe(0);
+    next.flow.setPlaceForAll({ kind: "none" });
+    await next.run(() => next.flow.save([cellar]));
+    expect(next.store.get()!.items.map((i) => stateOf(next.store.get()!, i))).toEqual([
+      "saved",
+      "saved",
+    ]);
+    expect(at.server.bottles).toBe(7);
+    expect([...at.server.readings.values()]).toEqual([1, 1]);
+  });
+
+  it("closed while an add was on its way, and its place deleted since: the add is given its time before it is let go", async () => {
+    const { at, app } = await twoRead();
+    await app.run(async () => {
+      app.flow.confirm("key-2", true);
+      app.flow.setPlaceFor("key-2", { kind: "unit", locationId: "rack-a", label: "Cellar" });
+      await app.flow.drop("key-1");
+    });
+    const cellar = { id: "rack-a", label: "Cellar", rows: 2, cols: 6, bottles: [] } as never;
+    at.offline = true;
+    await app.run(() => app.flow.save([cellar]));
+    at.offline = false;
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    const state = () => stateOf(next.store.get()!, next.store.get()!.items[0]!);
+    expect(state()).toBe("unsure");
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("unsure");
+    at.clock += ADDING_AT_MOST_MS;
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("notSaved");
+    next.flow.setPlaceFor("key-2", { kind: "none" });
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("saved");
+    expect(at.server.bottles).toBe(1);
   });
 
   it("on a phone put back from its own older back-up: what went in since is not read again", async () => {

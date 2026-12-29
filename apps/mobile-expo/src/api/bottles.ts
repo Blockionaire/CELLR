@@ -1,12 +1,14 @@
-import type {
-  AddBottlesResult,
-  BottleActionResult,
-  CreateWine,
-  RackUnit,
-  RackView,
-  WineSummary,
+import {
+  knownMessage,
+  type AddBottlesResult,
+  type BottleActionResult,
+  type CreateWine,
+  type RackUnit,
+  type RackView,
+  type WineSummary,
 } from "@cellr/domain";
-import type { ApiClient, RequestOptions } from "./client";
+import { ApiError, type ApiClient, type RequestOptions } from "./client";
+import { noteServerProfile } from "./server-profiles";
 
 /**
  * The writes this proof makes, through the same /api/v1 routes the web app uses, with the bearer token. Never a
@@ -39,18 +41,21 @@ export const addBottle = (
   bottle: NewBottle,
   options?: RequestOptions,
 ): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>(
-    "/bottles",
-    {
-      wineId: bottle.wineId,
-      year: bottle.year,
-      quantity: 1,
-      locationId: null,
-      ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
-      idempotencyKey: bottle.idempotencyKey,
-    },
-    options,
-  );
+  api
+    .post<AddBottlesResult>(
+      "/bottles",
+      {
+        wineId: bottle.wineId,
+        year: bottle.year,
+        quantity: 1,
+        locationId: null,
+        ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
+        idempotencyKey: bottle.idempotencyKey,
+      },
+      options,
+    )
+    // the server may write the profile itself: the wine's page reads it again for a while (server-profiles.ts)
+    .then(noteServerProfile);
 
 /** An add by hand (features/add/manual.ts): everything `POST /bottles` takes that the app offers. */
 export interface NewBottles {
@@ -75,6 +80,19 @@ export interface NewBottles {
 }
 
 /**
+ * Whether `addBottles` was refused for where the bottles were to go, as someone else changed it meanwhile: the spot was
+ * taken (409), the place was deleted (404), or it has fewer shelves now (422). This try added nothing, and another place
+ * may be chosen for the same key: an earlier try that did go through is then still answered from that key. Not the 409
+ * that says these bottles were added before and have left the cellar since: no other place changes that.
+ */
+export const placeRefused = (error: unknown): boolean => {
+  if (!(error instanceof ApiError)) return false;
+  const why = knownMessage(error.serverMessage);
+  if (error.code === "CONFLICT") return why !== "addedAndGone";
+  return why === "placeMissing" || why === "spotMissing";
+};
+
+/**
  * `POST /api/v1/bottles` for an add by hand, or a scan's add with its details (scan/flow.ts, scan/batch.ts):
  * `quantity` bottles, in one place (the first on `slot`, or the place's next free spots) or none. Once per
  * `idempotencyKey`, as `addBottle`. A spot taken meanwhile is a 409 and adds nothing (never another spot instead).
@@ -84,22 +102,25 @@ export const addBottles = (
   input: NewBottles,
   options?: RequestOptions,
 ): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>(
-    "/bottles",
-    {
-      wineId: input.wineId,
-      year: input.year,
-      quantity: input.quantity,
-      locationId: input.locationId,
-      ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
-      priceCents: input.priceCents,
-      purchasedAt: input.purchasedAt,
-      ...(input.imageId ? { imageId: input.imageId } : {}),
-      ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
-      idempotencyKey: input.idempotencyKey,
-    },
-    options,
-  );
+  api
+    .post<AddBottlesResult>(
+      "/bottles",
+      {
+        wineId: input.wineId,
+        year: input.year,
+        quantity: input.quantity,
+        locationId: input.locationId,
+        ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
+        priceCents: input.priceCents,
+        purchasedAt: input.purchasedAt,
+        ...(input.imageId ? { imageId: input.imageId } : {}),
+        ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
+        idempotencyKey: input.idempotencyKey,
+      },
+      options,
+    )
+    // the server may write the profile itself: the wine's page reads it again for a while (server-profiles.ts)
+    .then(noteServerProfile);
 
 /** `GET /api/v1/racks`: every place of the household with what sits in each spot. */
 export const fetchRacks = (api: ApiClient, signal?: AbortSignal): Promise<RackView> =>

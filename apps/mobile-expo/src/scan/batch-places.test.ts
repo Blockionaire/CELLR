@@ -2,6 +2,8 @@ import type { RackUnit } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import {
   AUTO_PLACE,
+  hasSpot,
+  placesLeft,
   planPlaces,
   savePlaceOf,
   sendOrder,
@@ -156,6 +158,44 @@ describe("the person chooses", () => {
     expect(savePlaceOf(plan.get("k3")!)).toBe("hold");
   });
 
+  it("a spot outside the place (it was made smaller) is gone, not taken, and that photo is held", () => {
+    const spot = { kind: "spot", locationId: "a", label: "Place a", row: 2, col: 1 } as const;
+    const plan = planPlaces([photo(1, { place: spot })], [unit("a", 1, 3)]);
+    expect(plan.get("k1")).toEqual({
+      kind: "gone",
+      label: "Place a",
+      slot: { row: 2, col: 1 },
+    });
+    expect(savePlaceOf(plan.get("k1")!)).toBe("hold");
+  });
+
+  it("what the server said is gone stays gone over places read before that, and never longer", () => {
+    const lost = [
+      { locationId: "a", slot: null },
+      { locationId: "b", slot: { row: 2, col: 1 }, readAt: 1000 },
+    ];
+    const old = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost, 1000);
+    expect(old.map((u) => u.id)).toEqual(["b"]);
+    expect(hasSpot(old[0]!, { row: 1, col: 2 })).toBe(true);
+    expect(hasSpot(old[0]!, { row: 2, col: 1 })).toBe(false);
+    expect(hasSpot(old[0]!, { row: 2, col: 2 })).toBe(false);
+    // no bottle is planned there: two fit, a third does not
+    expect(planPlaces([photo(1, { quantity: 2 })], old).get("k1")).toMatchObject({
+      kind: "placed",
+      unplaced: 0,
+    });
+    expect(planPlaces([photo(1, { quantity: 3 })], old).get("k1")).toEqual({
+      kind: "none",
+      reason: "noRoom",
+    });
+    // read again: that is how it is now, also when it is back at the size it had, and whatever the phone's clock did
+    for (const readAt of [2000, 500, null]) {
+      const now = placesLeft([unit("a", 1, 3), unit("b", 2, 2)], lost, readAt);
+      expect(now.map((u) => u.id)).toEqual(["b"]);
+      expect(hasSpot(now[0]!, { row: 2, col: 1 })).toBe(true);
+    }
+  });
+
   it("a place that is full leaves the bottles without a spot, and says how many", () => {
     const rack = unit("a", 1, 2, [
       { row: 1, col: 1 },
@@ -184,6 +224,32 @@ describe("the person chooses", () => {
     const forTwo = unitsForPicking([rack], plan, items, "k2", (n) => `Photo ${n}`);
     expect(forTwo[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([["Photo 1", 1, 1]]);
     expect(forTwo[0]!.free).toBe(2);
+  });
+
+  it("a place or spot the server said is gone is not offered, for a photo or for a bottle added already", () => {
+    const units = placesLeft(
+      [unit("a", 1, 3), unit("b", 2, 2, [{ row: 2, col: 2 }])],
+      [
+        { locationId: "a", slot: null },
+        { locationId: "b", slot: { row: 2, col: 1 }, readAt: 1 },
+      ],
+      1,
+    );
+    const items = [photo(1)];
+    const plan = planPlaces(items, units);
+    // "" is the summary's: a bottle that was added, and has no spot yet
+    for (const [key, free, planned] of [
+      ["k1", 2, []],
+      ["", 1, [["Photo 1", 1, 1]]],
+    ] as const) {
+      const shown = unitsForPicking(units, plan, items, key, (n) => `Photo ${n}`, "Gone");
+      expect(shown.map((u) => [u.id, u.free])).toEqual([["b", free]]);
+      expect(shown[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([
+        ["Other", 2, 2],
+        ["Gone", 2, 1],
+        ...planned,
+      ]);
+    }
   });
 
   it("an added photo whose bottle the places already show is not counted twice", () => {

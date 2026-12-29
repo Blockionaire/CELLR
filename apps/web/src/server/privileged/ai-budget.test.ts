@@ -169,7 +169,7 @@ describe("a call that requires a hold (the automatic wine profile, A5): the real
     maxSearches: 2,
     ...(requireHold ? { requireHold: true } : {}),
   });
-  const ask = async (requireHold: boolean) => {
+  const ask = async (requireHold: boolean, keep?: (work: Promise<void>) => void) => {
     let calls = 0;
     // exactly as getLlmProvider puts them together (server/ai/index.ts)
     const llm = withBudget(
@@ -192,6 +192,8 @@ describe("a call that requires a hold (the automatic wine profile, A5): the real
           budgetModeOf(task) === "closed" || need?.person === true,
           need?.person === true,
         ),
+      releaseAiBudget,
+      keep,
     );
     const result = await llm.generateObject(profile(requireHold));
     return { calls, result };
@@ -240,6 +242,81 @@ describe("a call that requires a hold (the automatic wine profile, A5): the real
       const { calls, result } = await pending;
       expect(calls).toBe(0);
       expect(result).toMatchObject({ ok: false, kind: "budget" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a hold that the database still takes at 6 s: no call, and the hold is given back, so it is not charged", async () => {
+    vi.useFakeTimers();
+    try {
+      removed.mockResolvedValue({ error: null });
+      rpc.mockReturnValue(
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ data: { hold: "late-1" }, error: null }), 6_000),
+        ),
+      );
+      const pending = ask(true);
+      await vi.advanceTimersByTimeAsync(REQUIRED_HOLD_TIMEOUT_MS + 1);
+      const { calls, result } = await pending;
+      expect(calls).toBe(0);
+      expect(result).toMatchObject({ ok: false, kind: "budget", usage: { notSent: true } });
+      expect(removed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(removed.mock.calls).toEqual([["late-1"]]);
+      expect(log.logWarn).toHaveBeenCalledWith("ai_budget_hold_late", { task: "wine_insight" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the give-back of a late hold is handed to the platform to keep alive, and ends once it is given back", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish: (value: { error: null }) => void = () => {};
+      removed.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      rpc.mockReturnValue(
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ data: { hold: "late-2" }, error: null }), 6_000),
+        ),
+      );
+      const kept: Promise<void>[] = [];
+      const pending = ask(true, (work) => kept.push(work));
+      await vi.advanceTimersByTimeAsync(REQUIRED_HOLD_TIMEOUT_MS + 1);
+      expect((await pending).calls).toBe(0);
+      expect(kept).toHaveLength(1);
+      let done = false;
+      void kept[0]!.then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(removed.mock.calls).toEqual([["late-2"]]);
+      expect(done).toBe(false);
+      finish({ error: null });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an answer in time hands nothing to keep alive", async () => {
+    rpc.mockResolvedValue({ data: { hold: "h1" }, error: null });
+    const kept: Promise<void>[] = [];
+    expect((await ask(true, (work) => kept.push(work))).calls).toBe(1);
+    expect(kept).toEqual([]);
+  });
+
+  it("a refusal that arrives late gives nothing back (there is no hold)", async () => {
+    vi.useFakeTimers();
+    try {
+      rpc.mockReturnValue(
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ data: { refused: "total" }, error: null }), 6_000),
+        ),
+      );
+      const pending = ask(true);
+      await vi.advanceTimersByTimeAsync(6_001);
+      expect((await pending).calls).toBe(0);
+      expect(removed).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

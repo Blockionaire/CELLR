@@ -168,6 +168,16 @@ export function createOpenAiProvider(
         if (!sent) usage.notSent = true;
         return fail("consent");
       };
+      /**
+       * The caller's deadline has passed (less than 1 ms left): the next request is not sent at all, so nothing is
+       * paid for an answer nobody can wait for. Without a deadline: never.
+       */
+      const tooLate = (sent: boolean): AiResult<T> | null => {
+        const left = request.timeLeftMs?.();
+        if (left === undefined || left >= 1) return null;
+        if (!sent) usage.notSent = true;
+        return fail("timeout");
+      };
       const attemptTimeout = (): number => {
         const left = request.timeLeftMs?.();
         return left === undefined
@@ -178,7 +188,7 @@ export function createOpenAiProvider(
       // A question that needs today's facts goes through the Responses API with web search: one attempt (a
       // repair would search again and cost as much), the answer held to the same strict schema.
       if (request.webSearch) {
-        const no = await refused(false);
+        const no = (await refused(false)) ?? tooLate(false);
         if (no) return no;
         let response: Response;
         try {
@@ -294,7 +304,7 @@ export function createOpenAiProvider(
           return fail("invalid");
         }
         // asked again right before each request: a withdrawal during the first stops the repair
-        const no = await refused(attempt > 1);
+        const no = (await refused(attempt > 1)) ?? tooLate(attempt > 1);
         if (no) return no;
         let response: Response;
         try {

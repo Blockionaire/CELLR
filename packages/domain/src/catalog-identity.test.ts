@@ -15,6 +15,19 @@ describe("how two wine records relate", () => {
     expect(c.discriminators).toEqual(["pavillon", "rouge"]);
   });
 
+  it.each([
+    ["Reserve", "Reserve Estate Bottled", "variant"],
+    ["Merlot", "Estate-Bottled Merlot", "variant"],
+    ["Merlot", "Château Bottled Merlot", "variant"],
+    // "Estate" on its own is a range of its own, and a reserve stays another wine
+    ["Merlot", "Estate Merlot", "different_cuvee"],
+    ["Merlot", "Merlot Reserve Estate Bottled", "different_cuvee"],
+  ])("who bottled it makes no other wine: %s, %s", (a, b, relation) => {
+    const of = (name: string) => ({ producer: "Hillside", name });
+    expect(identityRelation(of(a), of(b)).relation).toBe(relation);
+    expect(identityRelation(of(b), of(a)).relation).toBe(relation);
+  });
+
   it("an empty name or producer is never the same as anything, nor a spelling of it", () => {
     expect(identityRelation({ producer: "", name: "" }, { producer: "", name: "" }).relation).toBe(
       "different_producer",

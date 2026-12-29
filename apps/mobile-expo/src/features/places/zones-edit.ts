@@ -13,7 +13,7 @@ import {
   type StorageZone,
 } from "@cellr/domain";
 import { ApiError } from "../../api/client";
-import { readSmartPlaces } from "../../api/smart-places";
+import { readSmartPlaces, type SmartPlace } from "../../api/smart-places";
 import { rezone, setDimension, type PlaceDesign } from "./place-design";
 import { COOLER_TEMPLATES, type CoolerTemplate } from "./templates";
 
@@ -37,6 +37,12 @@ export interface FridgeDraft {
    * and nothing is saved until one is chosen, so changing a zone never decides what a place is (the website's rule).
    */
   typeChosen: boolean;
+  /**
+   * The zones as they were before the number of shelves was changed, while that is all that changes: every next number
+   * is worked out from these. So going down to one shelf and up again brings back the second zone with what it is for
+   * and set to, and the split does not creep with each tap.
+   */
+  zonesBefore?: readonly StorageZone[];
 }
 
 export interface FridgeEdit {
@@ -66,10 +72,11 @@ export function draftOf(view: SmartStorageUnitView): FridgeDraft {
 
 /**
  * The fridge to change, or null for a place this version cannot change without risk: not a wine fridge, or an answer
- * without what a save sends back (a look a newer website wrote would be replaced by an older one).
+ * without what a save sends back (a look a newer website wrote would be replaced by an older one, and zones it wrote
+ * would be taken for none and removed).
  */
-export function editOf(view: SmartStorageUnitView | null | undefined): FridgeEdit | null {
-  if (!view || view.kind !== "fridge") return null;
+export function editOf(view: SmartPlace | null | undefined): FridgeEdit | null {
+  if (!view || view.kind !== "fridge" || view.zonesUnread) return null;
   if (typeof view.revision !== "string" || view.revision === "") return null;
   if (!Number.isInteger(view.cellCapacity) || view.cellCapacity < 1 || !view.appearance)
     return null;
@@ -83,15 +90,22 @@ export function editOf(view: SmartStorageUnitView | null | undefined): FridgeEdi
 /** What followed a change by itself, so that it is said: the zones went along with the shelves, or the size changed. */
 export type Followed = "zones" | "size";
 
-/** A new number of shelves: the zones keep their proportions; with fewer shelves than zones, the last ones go. */
+/**
+ * A new number of shelves: the zones keep their proportions, and what each is for and set to; with fewer shelves than
+ * zones the last ones go, and come back with the shelves (`zonesBefore`), until something else is changed.
+ */
 export function setShelves(
   draft: FridgeDraft,
   rows: number,
 ): { draft: FridgeDraft; followed: Followed[] } {
-  const { design, rezoned } = setDimension(draft.design, "rows", rows);
+  const { type } = draft.design;
+  const zonesBefore = draft.zonesBefore ?? draft.design.zones;
+  const { design } = setDimension(draft.design, "rows", rows);
+  if (design.rows === draft.design.rows) return { draft, followed: [] };
+  const zones = rezone(STORAGE_TEMPLATES[type], zonesBefore, design.rows);
   return {
-    draft: { ...draft, design: { ...design, type: draft.design.type } },
-    followed: rezoned ? ["zones"] : [],
+    draft: { ...draft, design: { ...design, type, zones }, zonesBefore },
+    followed: sameZones(zones, draft.design.zones) ? [] : ["zones"],
   };
 }
 
@@ -165,7 +179,7 @@ export const refusedAsStale = (error: unknown): boolean =>
  */
 export function follow(
   edit: FridgeEdit,
-  view: SmartStorageUnitView | null | undefined,
+  view: SmartPlace | null | undefined,
 ): { edit: FridgeEdit; news: boolean } {
   const latest = editOf(view);
   if (!latest || sameRevision(latest.revision, edit.revision)) return { edit, news: false };

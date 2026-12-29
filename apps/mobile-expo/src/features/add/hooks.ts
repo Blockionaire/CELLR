@@ -66,6 +66,8 @@ export function useStore<T>(store: { get(): T; subscribe(listener: () => void): 
 export interface OwnCellar {
   wines: WineSummary[];
   bottles: ReadonlyMap<string, number>;
+  /** Whether the cellar is known: without it nothing says that a wine is not there. */
+  loaded: boolean;
 }
 
 /**
@@ -80,7 +82,7 @@ export function useOwnCellar(scope: AddScope): OwnCellar {
     enabled: householdId !== null,
   });
   const items = cellar.data?.items;
-  return useMemo(() => ownWinesOf(items ?? []), [items]);
+  return useMemo(() => ({ ...ownWinesOf(items ?? []), loaded: items !== undefined }), [items]);
 }
 
 /** The catalogue search of one screen (features/add/search.ts): made once, stopped when the screen goes. */

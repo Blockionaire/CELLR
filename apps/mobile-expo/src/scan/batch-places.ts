@@ -14,7 +14,7 @@ import { nextFreeSlots, type PlacedBottle, type RackUnit, type Slot } from "@cel
  *   bottles than a place has free spots: a photo no place has room for gets no proposal, and the person chooses.
  * - The person may choose a place ("unit": its next free spots), an exact spot ("spot"), or no place ("none").
  *   A spot that is taken (in the cellar, or planned for another photo) is a clash: that photo waits until another
- *   spot is chosen.
+ *   spot is chosen. So does one whose place, or spot, somebody deleted or cut off meanwhile (`gone`, `placesLeft`).
  * - Photos with an exact spot are sent first, so that the others' bottles cannot take that spot before them.
  */
 
@@ -57,8 +57,47 @@ export type PlannedPlace =
       col: number;
       by: number | null;
     }
-  /** The place chosen no longer exists. Not sent until changed. */
-  | { kind: "gone"; label: string };
+  /** The place chosen no longer exists; with `slot`, only that spot of it (it was made smaller). Not sent until changed. */
+  | { kind: "gone"; label: string; slot?: Slot };
+
+/**
+ * What the server refused as no longer there: a whole place (`slot` null), or a spot the places read at `readAt` still
+ * showed. Remembered, so that places read before that do not bring it back.
+ */
+export type LostPlace =
+  { locationId: string; slot: null } | { locationId: string; slot: Slot; readAt: number };
+
+/** A place as the plan sees it: `lost` are spots the server refused, although the place as read still shows them. */
+export type PlanUnit = RackUnit & { lost?: readonly Slot[] };
+
+/**
+ * The places without what the server said is gone. A deleted place never comes back (its id is not used again). A lost
+ * spot can: the place may be made larger again. So it counts only for the very read that showed it (`readAt`: which
+ * read of the places `units` is, null for one made after every refusal), never for a later one, whatever that says.
+ */
+export function placesLeft(
+  units: readonly RackUnit[],
+  lost: readonly LostPlace[] = [],
+  readAt: number | null = 0,
+): readonly PlanUnit[] {
+  if (lost.length === 0) return units;
+  return units
+    .filter((u) => !lost.some((l) => l.slot === null && l.locationId === u.id))
+    .map((u) => {
+      const spots = lost.flatMap((l) =>
+        l.slot && l.locationId === u.id && l.readAt === readAt ? [l.slot] : [],
+      );
+      return spots.length > 0 ? { ...u, lost: spots } : u;
+    });
+}
+
+/** Whether the place has this spot. One further down and to the right of a lost spot is lost with it. */
+export const hasSpot = (unit: PlanUnit, at: Slot): boolean =>
+  at.row >= 1 &&
+  at.col >= 1 &&
+  at.row <= unit.rows &&
+  at.col <= unit.cols &&
+  !unit.lost?.some((l) => at.row >= l.row && at.col >= l.col);
 
 /** What the plan needs of a photo. */
 export interface PlanItem {
@@ -104,7 +143,7 @@ export function sendOrder<T extends { n: number; place: PlaceChoice }>(items: re
  */
 export function planPlaces(
   items: readonly PlanItem[],
-  units: readonly RackUnit[],
+  units: readonly PlanUnit[],
 ): Map<string, PlannedPlace> {
   const plan = new Map<string, PlannedPlace>();
   /** Spots taken, per place: in the cellar, and planned so far (with the photo they are planned for). */
@@ -113,6 +152,10 @@ export function planPlaces(
     const spots = new Map<string, number | null>();
     for (const b of unit.bottles)
       if (b.row !== null && b.col !== null) spots.set(spotKey({ row: b.row, col: b.col }), null);
+    // a lost spot is never planned: it counts as not free
+    if (unit.lost)
+      for (const s of nextFreeSlots(unit, [], unit.rows * unit.cols))
+        if (!hasSpot(unit, s)) spots.set(spotKey(s), null);
     taken.set(unit.id, spots);
   }
   const occupied = (unit: RackUnit): Slot[] =>
@@ -182,16 +225,19 @@ export function planPlaces(
       }
       if (choice.kind === "spot") {
         const at = { row: choice.row, col: choice.col };
-        const inside = at.row >= 1 && at.col >= 1 && at.row <= unit.rows && at.col <= unit.cols;
+        if (!hasSpot(unit, at)) {
+          plan.set(item.key, { kind: "gone", label: unit.label, slot: at });
+          continue;
+        }
         const by = taken.get(unit.id)!.get(spotKey(at));
-        if (!inside || by !== undefined) {
+        if (by !== undefined) {
           plan.set(item.key, {
             kind: "clash",
             locationId: unit.id,
             label: unit.label,
             row: at.row,
             col: at.col,
-            by: by ?? null,
+            by,
           });
           continue;
         }
@@ -220,16 +266,43 @@ export function planPlaces(
 
 /**
  * The places as the picker of photo `key` should show them: the spots planned for the other photos are taken
- * (named `labelOf(n)`, "Photo 2"), so the person never picks a spot twice. The cellar's own bottles stay as they are.
+ * (named `labelOf(n)`, "Photo 2"), so the person never picks a spot twice. A lost spot (`placesLeft`) is not free either
+ * (named `lostLabel`). The cellar's own bottles stay as they are.
  */
 export function unitsForPicking(
-  units: readonly RackUnit[],
+  units: readonly PlanUnit[],
   plan: ReadonlyMap<string, PlannedPlace>,
   items: readonly PlanItem[],
   key: string,
   labelOf: (n: number) => string,
+  lostLabel = "",
 ): RackUnit[] {
   const extra = new Map<string, PlacedBottle[]>();
+  const filled = (id: string, label: string, s: Slot): PlacedBottle => ({
+    bottleId: id,
+    vintageId: id,
+    producer: label,
+    wineName: "",
+    type: "red",
+    year: null,
+    region: null,
+    countryCode: null,
+    row: s.row,
+    col: s.col,
+    image: null,
+  });
+  for (const unit of units) {
+    if (!unit.lost) continue;
+    const taken = unit.bottles.flatMap((b) =>
+      b.row !== null && b.col !== null ? [{ row: b.row, col: b.col }] : [],
+    );
+    extra.set(
+      unit.id,
+      nextFreeSlots(unit, taken, unit.rows * unit.cols)
+        .filter((s) => !hasSpot(unit, s))
+        .map((s) => filled(`lost:${spotKey(s)}`, lostLabel, s)),
+    );
+  }
   for (const item of items) {
     const planned = plan.get(item.key);
     if (item.key === key || planned?.kind !== "placed") continue;
@@ -242,19 +315,7 @@ export function unitsForPicking(
         list.some((b) => b.row === s.row && b.col === s.col)
       )
         return;
-      list.push({
-        bottleId: `planned:${item.key}:${i}`,
-        vintageId: `planned:${item.key}`,
-        producer: labelOf(item.n),
-        wineName: "",
-        type: "red",
-        year: null,
-        region: null,
-        countryCode: null,
-        row: s.row,
-        col: s.col,
-        image: null,
-      });
+      list.push(filled(`planned:${item.key}:${i}`, labelOf(item.n), s));
     });
     extra.set(planned.locationId, list);
   }
