@@ -169,8 +169,8 @@ export function createBottleLibraryService({ repo, store, remove }: BottleLibrar
       }
     },
 
-    async artFile(artId: string) {
-      const file = await repo.artFile(artId);
+    async artFile(artId: string, size: "full" | "small" = "full") {
+      const file = await repo.artFile(artId, size);
       if (!file) throw new DomainError("NOT_FOUND");
       return file;
     },

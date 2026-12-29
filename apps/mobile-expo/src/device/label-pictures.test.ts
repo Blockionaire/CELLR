@@ -134,7 +134,7 @@ describe("a label picture for without internet", () => {
     await of.download(bottle, signal);
     await of.store(bottle);
     expect(phone.asked.map(({ url }) => url)).toEqual([
-      "https://cellr.test/api/v1/bottle-art/art-1",
+      "https://cellr.test/api/v1/bottle-art/art-1?size=small",
     ]);
     const { cacheKey } = pictureSource(
       { image: null, art: { id: "art-1", width: 300, height: 900 } },
@@ -184,15 +184,15 @@ describe("a label picture for without internet", () => {
       async (listed) => {
         phone.listed = listed;
         put("image:l1:thumb", 1, 1); // the oldest of all
-        put("art:b1", 40, 2);
-        put("art:b2", 30, 3);
-        put("art:elsewhere", 40, 4);
+        put("art:b1:small", 40, 2);
+        put("art:b2:small", 30, 3);
+        put("art:b1", 40, 4); // the picture itself, seen on the wine's page
         put("image:l1:photo", 30, 5);
         put("art:new", 20, 6);
         await pictures().makeRoom(keep);
         // 161 MB: without the 40 it is still above what is left over, without the next 30 it is not
         expect(PICTURES_AFTER / MB).toBe(120);
-        expect(there()).toEqual(["art_b1", "art_b2", "art_new", "image_l1_thumb"]);
+        expect(there()).toEqual(["art_b1_small", "art_b2_small", "art_new", "image_l1_thumb"]);
       },
     );
 
@@ -201,10 +201,10 @@ describe("a label picture for without internet", () => {
       async (listed) => {
         phone.listed = listed;
         put("image:l1:thumb", 50, 1);
-        put("art:b1", 60, 2);
-        put("art:b2", 60, 3);
+        put("art:b1:small", 60, 2);
+        put("art:b2:small", 60, 3);
         await pictures().makeRoom(keep);
-        expect(there()).toEqual(["art_b1", "image_l1_thumb"]);
+        expect(there()).toEqual(["art_b1_small", "image_l1_thumb"]);
       },
     );
 

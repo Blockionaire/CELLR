@@ -227,3 +227,13 @@ describe("wine profiles and valuations, written by the server (0079)", () => {
     );
   });
 });
+
+describe("the published reviews on a wine of the household", () => {
+  it("are only counted for a member, and only that number is asked", async () => {
+    answers.members = 0;
+    await expect(serverCalls(me).publishedReviewsOn(home, vintage)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(calls.some((c) => c.table === "community_reviews")).toBe(false);
+  });
+});

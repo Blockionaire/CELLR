@@ -45,7 +45,9 @@ const inTime = <T>(work: Promise<T>, ms: number, expired: () => void): Promise<T
  *
  * - "open": the call goes ahead. The five paths that existed before the Wine Intelligence epic keep this, as
  *   documented: a broken guard must not switch scanning or the sommelier off for everyone. Each is still bounded
- *   per person by its own rate limit, which fails closed.
+ *   per person by its own rate limit, which fails closed. For a label scan and a Koopcheck photo that is the scan
+ *   allowance plus at most 20 failed scans given back per hour (migration 0097, docs/SCAN-COUNTING.md), and the
+ *   uploads budget for every photo.
  * - "closed": the call is not made and answers `budget`, so the feature takes its no-AI path. EVERY TASK NOT LISTED
  *   HERE is closed: a new paid path cannot spend when its spending cannot be bounded (WI-00, R-18). Opening one is a
  *   deliberate edit of this list, in review.

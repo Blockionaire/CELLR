@@ -221,15 +221,19 @@ test("a household's own wine gets its own 2D bottle, seen only by that household
   const card = page.locator('[data-art="true"]');
   await expect(card).toHaveCount(1);
   const src = (await card.locator("img").getAttribute("src"))!;
-  expect(src).toBe(`/api/v1/bottle-art/${artId}`);
+  expect(src).toBe(`/api/v1/bottle-art/${artId}?size=small`);
   await expect
     .poll(() => card.locator("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth))
     .toBeGreaterThan(0);
   const served = await page.request.get(src);
   expect(served.status()).toBe(200);
-  expect(served.headers()["content-type"]).toBe("image/png");
+  // the small version the server made at the upload
+  expect(served.headers()["content-type"]).toBe("image/webp");
   // a household's own picture is never kept by the browser
   expect(served.headers()["cache-control"]).toBe("private, no-store");
+  const whole = await page.request.get(`/api/v1/bottle-art/${artId}`);
+  expect(whole.headers()["content-type"]).toBe("image/png");
+  expect(whole.headers()["cache-control"]).toBe("private, no-store");
   await page.goto(`/cellar/${vintageId}`);
   await expect(page.getByTestId("bottle-portrait")).toHaveAttribute("data-label", "art");
 
@@ -256,6 +260,7 @@ test("a household's own wine gets its own 2D bottle, seen only by that household
   const strangerToken = await sessionToken(stranger.email);
   expect((await api(request, strangerToken, "get", `/bottle-art/${artId}`)).status()).toBe(404);
   expect((await other.request.get(`/api/v1/bottle-art/${artId}`)).status()).toBe(404);
+  expect((await other.request.get(`/api/v1/bottle-art/${artId}?size=small`)).status()).toBe(404);
   await other.goto(`/cellar/${await vintageOf(twin.id)}`);
   await expect(other.getByTestId("bottle-portrait")).toHaveAttribute("data-label", "typeset");
   // nobody gets the admin's draft preview or the raw photo
@@ -333,7 +338,10 @@ test("a catalogue wine's 2D bottle is shared with every household that has it", 
   for (const viewer of [page, other]) {
     await viewer.goto("/cellar");
     const card = viewer.locator('[data-art="true"]');
-    await expect(card.first().locator("img")).toHaveAttribute("src", `/api/v1/bottle-art/${artId}`);
+    await expect(card.first().locator("img")).toHaveAttribute(
+      "src",
+      `/api/v1/bottle-art/${artId}?size=small`,
+    );
     const served = await viewer.request.get(`/api/v1/bottle-art/${artId}`);
     expect(served.status()).toBe(200);
     expect(served.headers()["cache-control"]).toBe("private, max-age=31536000, immutable");

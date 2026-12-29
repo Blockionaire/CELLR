@@ -28,6 +28,31 @@
 #   m. the household deleted by its owner while a member's merge in it waits for a wine: the deletion waits; no deadlock;
 #   n. the only member leaves while their own merge waits (the household goes with them): the merge is undone; no
 #      deadlock.
+# What a merge keeps (migration 0096), at the moment somebody else changes it:
+#   o. two members merge two other wines into the same one at once: one waits for the other; the wine has the grapes of
+#      one of them, never a mix, the prices of both, and one own value;
+#   p. the own value of the extra saved while the merge is about to take it: waited for, and kept;
+#   q. a price being saved for the extra: the merge waits for it and keeps it;
+#   r. the alcohol of the extra's year being filled in (which holds the year, not the wine): waited for, and kept;
+#   s. a year of the wine that stays being corrected: waited for, and nothing about the old year lands on the new one;
+#   t. a bottle added to the extra while the merge waits for a wine: it waits, and is refused; no deadlock;
+#   u. the grapes of the extra being taken off: waited for, and they do not come back on the wine that stays;
+#   v. as s, when the wine that stays is one of the shared catalogue;
+# and two writes that hold the wine first and want one of its years later, the other way round than the merge. One of the
+# two may be undone, and then whole, so that trying again gives the right answer:
+#   w. a bottle photo of the extra being sent in;
+#   x. bottles of two years of the extra added in one go.
+# What a merge refuses (0096), at the moment it comes about or ends. Sending a photo and taking one back run through the
+# functions the server calls; none of these ends in a deadlock:
+#   y. one of two photos being taken back: waited for, and the merge goes on with the other;
+#   z. a second photo being sent, of the wine that stays: waited for, and the merge is refused; both photos are there;
+#   aa. the merge first: sending a second photo waits, and is then told there is one already;
+#   ab. the merge first: taking the photo back waits, and then takes it from the wine that stays;
+#   ac. the first photo of the extra being sent: waited for, and it stays with the wine;
+#   ad. a picture of the extra being published from its photo (it holds the picture and wants the photo): waited for;
+#   ae. another member's review being published: waited for, and the merge is refused;
+#   af. a price lookup of the extra beginning: waited for, and the merge is refused until it has ended;
+#   ag. the wine that stays being linked to a catalogue wine the sender has a photo of: undone, and refused when tried again.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-avatar-and-merge-concurrency.sh
 set -euo pipefail
@@ -457,3 +482,370 @@ grep -q "membership_changing" "$OUT/m1" || { cat "$OUT/m1"; fail "n: the merge w
 grep -qi error "$OUT/leave" && { cat "$OUT/leave"; fail "n: leaving failed"; }
 [ "$(su "select count(*) from public.households where id = '$HN'")" = 0 ] || fail "n: the household is still there"
 ok "n: the only member leaves while their own merge waits: the merge is undone (40001), the household goes; no deadlock"
+
+# ---- o to q: what a merge keeps (0096) -----------------------------------------------------------------------------------
+member2 "$H"
+year_of() { su "insert into public.wine_vintages (wine_id, year) values ('$1', 2015) returning id"; }
+grape() { # wine, grape, share
+  su "insert into public.grapes (name, normalized_name, color) values ('$2', lower('$2'), 'red') on conflict do nothing;
+      insert into public.wine_grapes (wine_id, grape_id, pct) select '$1', id, $3 from public.grapes where name = '$2'" >/dev/null
+}
+price() { echo "insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$H', '$1', $2, $2, 'EUR')"; }
+own() { echo "insert into public.vintage_insights (household_id, vintage_id, my_value_cents) values ('$H', '$1', $2)"; }
+target_of() { su "select id from public.wine_vintages where wine_id = '$1' and year = 2015"; }
+
+# o. two members merge two other wines into the same one: both start and wait for it, then go one after the other
+A_W="$(wine_in "$H" "First O")"; B_W="$(wine_in "$H" "Second O")"; C_W="$(wine_in "$H" "Right O")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+grape "$A_W" "Testgrape A" 60; grape "$A_W" "Testgrape B" 40; grape "$B_W" "Testgrape C" 100
+su "$(price "$A_V" 1000); $(price "$B_V" 2000); $(own "$A_V" 111); $(own "$B_V" 222)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$C_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$C_W" >"$OUT/m1" ) &
+M1=$!
+( export PGAPPNAME=cellr_m2; merge_as 2 "$B_W" "$C_W" >"$OUT/m2" ) &
+M2=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "o: the first merge did not wait for the wine"; }
+blocked_or_done "$M2" cellr_m2
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m2"; gate_open; fail "o: the second merge did not wait for the wine"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$M2" || true
+grep -qi error "$OUT/m1" "$OUT/m2" && { cat "$OUT/m1" "$OUT/m2"; fail "o: a merge failed"; }
+[ "$(wine_left "$A_W")$(wine_left "$B_W")" = 00 ] || fail "o: a wine was not merged"
+GRAPES="$(su "select string_agg(g.name || ' ' || wg.pct, ',' order by g.name) from public.wine_grapes wg join public.grapes g on g.id = wg.grape_id where wg.wine_id = '$C_W'")"
+case "$GRAPES" in
+  "Testgrape A 60.00,Testgrape B 40.00") OWN=111 ;;
+  "Testgrape C 100.00") OWN=222 ;;
+  *) fail "o: the wine has a mix of grapes, or none: '$GRAPES'" ;;
+esac
+C_V="$(target_of "$C_W")"
+[ "$(su "select string_agg(low_cents::text, ',' order by low_cents) from public.vintage_valuations where vintage_id = '$C_V'")" = "1000,2000" ] || fail "o: a price was lost"
+[ "$(su "select string_agg(my_value_cents::text, ',') from public.vintage_insights where vintage_id = '$C_V'")" = "$OWN" ] || fail "o: the own value is not that of the merge that came first"
+ok "o: two members merge two wines into the same one at once: the grapes and own value of the first, never a mix, and the prices of both"
+
+# p. the own value of the extra is saved while the merge is about to take it
+A_W="$(wine_in "$H" "Extra P")"; B_W="$(wine_in "$H" "Right P")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+su "$(own "$A_V" 100)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "update public.vintage_insights set my_value_cents = 4500 where vintage_id = '$A_V'" "select 1" >"$OUT/own" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "p: the merge did not wait for the value being saved"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/own" "$OUT/m1" && { cat "$OUT/own" "$OUT/m1"; fail "p: the value or the merge failed"; }
+[ "$(su "select my_value_cents from public.vintage_insights where vintage_id = '$B_V'")" = 4500 ] || fail "p: the value saved just before the merge was lost"
+ok "p: the own value of the extra saved at the moment of the merge: waited for, and kept"
+
+# q. a price is being saved for the extra
+A_W="$(wine_in "$H" "Extra Q")"; B_W="$(wine_in "$H" "Right Q")"
+A_V="$(year_of "$A_W")"
+gate_close
+SESSION_ACTOR=as_root held 0 "$(price "$A_V" 3000)" "select 1" >"$OUT/price" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "q: the merge did not wait for the price being saved"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/price" "$OUT/m1" && { cat "$OUT/price" "$OUT/m1"; fail "q: the price or the merge failed"; }
+[ "$(su "select low_cents from public.vintage_valuations where vintage_id = '$(target_of "$B_W")'")" = 3000 ] || fail "q: the price saved just before the merge was lost"
+ok "q: a price being saved for the extra at the moment of the merge: waited for, and kept"
+
+# ---- r to u: a change of the year or the grapes themselves (0096) ----------------------------------------------------------
+# These hold only the row they change, not its wine: the merge takes the years and grapes of both wines before the wines.
+admin_year() { echo "select public.admin_vintage_update('$1', $2, $3, 'the label says so', $U1)"; }
+
+# r. the alcohol of the extra's year is being filled in
+A_W="$(wine_in "$H" "Extra R")"; B_W="$(wine_in "$H" "Right R")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+gate_close
+SESSION_ACTOR=as_server held 0 "$(admin_year "$A_V" 2015 14.5)" "select 1" >"$OUT/edit" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "r: the merge did not wait for the alcohol being filled in"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/edit" "$OUT/m1" && { cat "$OUT/edit" "$OUT/m1"; fail "r: the edit or the merge failed"; }
+grep -qx ok "$OUT/edit" || { cat "$OUT/edit"; fail "r: the edit was not made"; }
+[ "$(su "select abv from public.wine_vintages where id = '$B_V'")" = 14.50 ] || fail "r: the alcohol filled in just before the merge was lost"
+ok "r: the alcohol of the extra filled in at the moment of the merge: waited for, and kept"
+
+# s. a year of the wine that stays, which nothing refers to yet, is being corrected from 2015 to 2016
+A_W="$(wine_in "$H" "Extra S")"; B_W="$(wine_in "$H" "Right S")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+su "$(price "$A_V" 5000)" >/dev/null
+gate_close
+SESSION_ACTOR=as_server held 0 "$(admin_year "$B_V" 2016 null)" "select 1" >"$OUT/edit" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "s: the merge did not wait for the year being corrected"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/edit" "$OUT/m1" && { cat "$OUT/edit" "$OUT/m1"; fail "s: the correction or the merge failed"; }
+grep -qx ok "$OUT/edit" || { cat "$OUT/edit"; fail "s: the correction was not made"; }
+[ "$(su "select string_agg(v.year || ':' || (select count(*) from public.vintage_valuations p where p.vintage_id = v.id), ' ' order by v.year)
+           from public.wine_vintages v where v.wine_id = '$B_W'")" = "2015:1 2016:0" ] || fail "s: what was known about 2015 is now about 2016"
+ok "s: a year of the wine that stays corrected at the moment of the merge: waited for, and what is known about 2015 stays about 2015"
+
+# t. a bottle is added to the extra while the merge waits for a wine (the bottle holds the year first, then the wine)
+A_W="$(wine_in "$H" "Extra T")"; B_W="$(wine_in "$H" "Right T")"
+A_V="$(year_of "$A_W")"
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$A_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "t: the merge did not wait for the wine"; }
+( export PGAPPNAME=cellr_add
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "insert into public.bottles (household_id, vintage_id) values ('$H', '$A_V')" >"$OUT/add" 2>&1 ) &
+B=$!
+blocked_or_done "$B" cellr_add
+[ "$BLOCKED" = 1 ] || { cat "$OUT/add"; gate_open; fail "t: the bottle did not wait for the merge"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$B" || true
+grep -qi deadlock "$OUT/m1" "$OUT/add" && { cat "$OUT/m1" "$OUT/add"; fail "t: the merge and the bottle deadlocked"; }
+grep -qi error "$OUT/m1" && { cat "$OUT/m1"; fail "t: the merge failed"; }
+[ "$(wine_left "$A_W")" = 0 ] || fail "t: the merge did not finish"
+grep -q catalog_scope_mismatch "$OUT/add" || { cat "$OUT/add"; fail "t: the bottle for a wine that is gone was not refused"; }
+ok "t: a bottle added to the extra during the merge: it waits, and is refused because the wine is gone; no deadlock"
+
+# u. the grapes of the extra are being taken off, because they were wrong
+A_W="$(wine_in "$H" "Extra U")"; B_W="$(wine_in "$H" "Right U")"
+grape "$A_W" "Testgrape A" 100
+gate_close
+SESSION_ACTOR=as_server held 0 "select public.admin_wine_set_grapes('$A_W', '[]', 'not on the label', $U1)" "select 1" >"$OUT/edit" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "u: the merge did not wait for the grapes being taken off"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/edit" "$OUT/m1" && { cat "$OUT/edit" "$OUT/m1"; fail "u: the edit or the merge failed"; }
+grep -qx ok "$OUT/edit" || { cat "$OUT/edit"; fail "u: the grapes were not taken off"; }
+[ "$(su "select count(*) from public.wine_grapes where wine_id = '$B_W'")" = 0 ] || fail "u: grapes taken off the extra came back on the wine that stays"
+ok "u: the grapes of the extra taken off at the moment of the merge: waited for, and they do not come back"
+
+# v. a year of a catalogue wine, which nothing refers to yet, is being corrected from 2015 to 2016
+A_W="$(wine_in "$H" "Extra V")"
+B_W="$(su "with p as (insert into public.producers (name, country_code, status, origin) values ('Domaine Shared V', 'FR', 'canonical', 'verified') returning id)
+           insert into public.wines (producer_id, name, wine_type, country_code, status, origin)
+           select id, 'Shared V', 'red', 'FR', 'canonical', 'verified' from p returning id")"
+A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"
+su "$(price "$A_V" 6000)" >/dev/null
+gate_close
+SESSION_ACTOR=as_server held 0 "$(admin_year "$B_V" 2016 null)" "select 1" >"$OUT/edit" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "v: the merge did not wait for the year being corrected"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -qi error "$OUT/edit" "$OUT/m1" && { cat "$OUT/edit" "$OUT/m1"; fail "v: the correction or the merge failed"; }
+grep -qx ok "$OUT/edit" || { cat "$OUT/edit"; fail "v: the correction was not made"; }
+[ "$(su "select string_agg(v.year || ':' || (select count(*) from public.vintage_valuations p where p.vintage_id = v.id), ' ' order by v.year)
+           from public.wine_vintages v where v.wine_id = '$B_W'")" = "2015:1 2016:0" ] || fail "v: what was known about 2015 is now about 2016"
+ok "v: a year of a catalogue wine corrected at the moment of the merge: waited for, and what is known about 2015 stays about 2015"
+
+# w and x: head-on. $1 = the case, $2 = what counts the other write's rows, given a wine, $3 = how many it makes.
+# Exactly one of the two may have been undone: then nothing of it is there, and trying again finishes it.
+settled_head_on() {
+  local lost
+  lost="$({ grep -li "deadlock detected" "$OUT/m1" "$OUT/other" || true; } | wc -l)"
+  [ "$lost" -le 1 ] || { cat "$OUT/m1" "$OUT/other"; fail "$1: both were undone"; }
+  grep -hi error "$OUT/m1" "$OUT/other" | grep -qvi "deadlock detected" && { cat "$OUT/m1" "$OUT/other"; fail "$1: an error other than a deadlock"; }
+  if grep -qi "deadlock detected" "$OUT/m1"; then
+    [ "$(wine_left "$A_W")" = 1 ] || fail "$1: the merge that was undone took the wine away"
+    [ "$($2 "$A_W")" = "$3" ] || fail "$1: the other write is not whole after the merge was undone"
+    merge_as 1 "$A_W" "$B_W" >"$OUT/again" || true
+    grep -qi error "$OUT/again" && { cat "$OUT/again"; fail "$1: trying the merge again failed"; }
+    [ "$($2 "$B_W")" = "$3" ] || fail "$1: the merge tried again did not take everything along"
+  elif [ "$lost" = 1 ]; then
+    [ "$($2 "$B_W")" = 0 ] || fail "$1: something is left of the write that was undone"
+  else
+    [ "$($2 "$B_W")" = "$3" ] || fail "$1: both were done, and something is missing"
+  fi
+  [ "$(wine_left "$A_W")" = 0 ] || fail "$1: the wine was not merged in the end"
+}
+
+photos_of() { su "select count(*) from public.bottle_photo_submissions where source_wine_id = '$1' and source_vintage_id is not null"; }
+A_W="$(wine_in "$H" "Extra W")"; B_W="$(wine_in "$H" "Right W")"
+A_V="$(year_of "$A_W")"
+gate_close
+# the row's own foreign keys, one after the other: first the wine, then (past the gate) the year
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$A_W' for key share" \
+  "insert into public.bottle_photo_submissions (user_id, household_id, source_wine_id, source_vintage_id, producer_text, wine_text, wine_type,
+     year, photo_path, width, height, consent_granted_at)
+   values ($U1, '$H', '$A_W', '$A_V', 'Domaine', 'Extra W', 'red', 2015, $U1::text || '/w1.jpg', 1200, 1600, now())" >"$OUT/other" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "w: the merge did not wait for the photo being sent in"; }
+gate_open
+wait "$A" || true; wait "$M1" || true
+settled_head_on w photos_of 1
+ok "w: a bottle photo of the extra sent in at the moment of the merge: at most one is undone, whole, and trying again finishes it"
+
+bottles_of() { su "select count(*) from public.bottles b join public.wine_vintages v on v.id = b.vintage_id where v.wine_id = '$1'"; }
+A_W="$(wine_in "$H" "Extra X")"; B_W="$(wine_in "$H" "Right X")"
+su "insert into public.wine_vintages (wine_id, year) values ('$A_W', 2015), ('$A_W', 2016)" >/dev/null
+# the merge takes the years in the order of their ids: the bottles begin at the other end
+LAST="$(su "select id from public.wine_vintages where wine_id = '$A_W' order by id desc limit 1")"
+FIRST="$(su "select id from public.wine_vintages where wine_id = '$A_W' order by id limit 1")"
+gate_close
+SESSION_ACTOR=as_root held 0 "insert into public.bottles (household_id, vintage_id) values ('$H', '$LAST')" \
+  "insert into public.bottles (household_id, vintage_id) values ('$H', '$FIRST')" >"$OUT/other" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; gate_open; fail "x: the merge did not wait for the bottles being added"; }
+gate_open
+wait "$A" || true; wait "$M1" || true
+settled_head_on x bottles_of 2
+ok "x: bottles of two years of the extra added in one go at the moment of the merge: at most one is undone, whole, and trying again finishes it"
+
+# ---- y to ag: what a merge refuses, at the moment it comes about or ends (0096) ----------------------------------------
+# meets CASE ACTOR FIRST [AFTER]: the other session does FIRST and stops; member 1 merges A_W into B_W and has to wait;
+# then the other does AFTER and commits. No deadlock, and the other one never fails. What the merge said is in m1.
+meets() {
+  gate_close
+  SESSION_ACTOR=$2 held 0 "$3" "${4:-select 1}" >"$OUT/other" &
+  local a=$! m
+  parked "$a"
+  ( export PGAPPNAME=cellr_m1; merge_as 1 "$A_W" "$B_W" >"$OUT/m1" ) &
+  m=$!
+  blocked_or_done "$m" cellr_m1
+  [ "$BLOCKED" = 1 ] || { cat "$OUT/m1" "$OUT/other"; gate_open; fail "$1: the merge did not wait"; }
+  gate_open
+  wait "$a" || true; wait "$m" || true
+  grep -qi deadlock "$OUT/m1" "$OUT/other" && { cat "$OUT/m1" "$OUT/other"; fail "$1: a deadlock"; }
+  grep -qi error "$OUT/other" && { cat "$OUT/other"; fail "$1: the other write failed"; }
+  return 0
+}
+merged() { grep -qi error "$OUT/m1" && { cat "$OUT/m1"; fail "$1: the merge failed"; }; [ "$(wine_left "$A_W")" = 0 ] || fail "$1: the wine was not merged"; }
+refused() { grep -q "$2" "$OUT/m1" || { cat "$OUT/m1"; fail "$1: the merge was not refused with $2"; }; [ "$(wine_left "$A_W")" = 1 ] || fail "$1: a refused merge took the wine away"; }
+# after_merge CASE SQL: the merge has done its work and not yet committed; the server runs SQL and has to wait
+after_merge() {
+  gate2_close
+  ( export PGAPPNAME=cellr_merge
+    psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user($U1, '$A_W', '$B_W'); select pg_advisory_xact_lock_shared($GATE2_KEY); commit;" >"$OUT/m1" 2>&1 ) &
+  local m=$! o
+  at_gate2 "$m" cellr_merge
+  ( export PGAPPNAME=cellr_other
+    psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); $2; commit;" >"$OUT/other" 2>&1 ) &
+  o=$!
+  blocked_or_done "$o" cellr_other
+  [ "$BLOCKED" = 1 ] || { cat "$OUT/m1" "$OUT/other"; gate2_open; fail "$1: the other write did not wait for the merge"; }
+  gate2_open
+  wait "$m" || true; wait "$o" || true
+  grep -qi deadlock "$OUT/m1" "$OUT/other" && { cat "$OUT/m1" "$OUT/other"; fail "$1: a deadlock"; }
+  merged "$1"
+}
+two_wines() { A_W="$(wine_in "$H" "Extra $1")"; B_W="$(wine_in "$H" "Right $1")"; A_V="$(year_of "$A_W")"; B_V="$(year_of "$B_W")"; }
+sent() { # wine, year: a photo user 1 sent of it that waits for a reviewer
+  su "insert into public.bottle_photo_submissions (user_id, household_id, source_wine_id, source_vintage_id, producer_text, wine_text, wine_type,
+        year, photo_path, width, height, consent_granted_at)
+      values ($U1, '$H', '$1', '$2', 'Domaine', 'Wine', 'red', 2015, $U1::text || '/' || gen_random_uuid() || '.jpg', 1200, 1600, now()) returning id"
+}
+send() { # year: the call that sends one, of a bottle in the cellar, with its file stored
+  local path
+  path="$(su "insert into public.bottles (household_id, vintage_id) values ('$H', '$1');
+              insert into storage.objects (bucket_id, name) values ('bottle-submissions', $U1::text || '/' || gen_random_uuid() || '.jpg') returning name")"
+  echo "select public.submit_bottle_photos_as_user($U1, '$1', '[{\"path\": \"$path\", \"width\": 1200, \"height\": 1600}]', true)"
+}
+take_back() { echo "select public.withdraw_bottle_photos_as_user($U1, '$1')"; }
+
+two_wines Y; S1="$(sent "$A_W" "$A_V")"; S2="$(sent "$B_W" "$B_V")"
+meets y as_server "$(take_back "$S1")"
+merged y
+[ "$(su "select string_agg(id::text, ',') from public.bottle_photo_submissions where source_wine_id = '$B_W'")" = "$S2" ] || fail "y: the photo that stays is not there alone"
+ok "y: one of two photos taken back at the moment of the merge: waited for, and the merge goes on"
+
+two_wines Z; S1="$(sent "$A_W" "$A_V")"
+meets z as_server "$(send "$B_V")"
+refused z merge_photos_twice
+[ "$(photos_of "$A_W")$(photos_of "$B_W")" = 11 ] || fail "z: a photo is gone"
+su "begin; select test.as_server(1); $(take_back "$S1"); commit" >/dev/null
+merge_as 1 "$A_W" "$B_W" >"$OUT/m1" || true
+merged z
+ok "z: a second photo sent at the moment of the merge: waited for, and refused; once one is taken back the merge goes on"
+
+two_wines AA; S1="$(sent "$A_W" "$A_V")"
+after_merge aa "$(send "$B_V")"
+grep -q already_contributed "$OUT/other" || { cat "$OUT/other"; fail "aa: the second photo was not told there is one already"; }
+[ "$(photos_of "$B_W")" = 1 ] || fail "aa: not exactly one photo"
+ok "aa: a second photo sent during the merge: it waits, and is told there is one already"
+
+two_wines AB; S1="$(sent "$A_W" "$A_V")"
+after_merge ab "$(take_back "$S1")"
+grep -qi error "$OUT/other" && { cat "$OUT/other"; fail "ab: taking the photo back failed"; }
+[ "$(su "select count(*) from public.bottle_photo_submissions where id = '$S1'")" = 0 ] || fail "ab: the photo is still there"
+ok "ab: the photo taken back during the merge: it waits, and is then taken back"
+
+two_wines AC
+meets ac as_server "$(send "$A_V")"
+merged ac
+[ "$(photos_of "$B_W")" = 1 ] || fail "ac: the photo sent just before the merge is not with the wine that stays"
+ok "ac: the first photo of the extra sent at the moment of the merge: waited for, and kept; no deadlock"
+
+two_wines AD; S1="$(sent "$A_W" "$A_V")"
+ART="$(su "insert into public.wine_bottle_art (wine_id, path, content_type, width, height) values ('$A_W', '$A_W/x.png', 'image/png', 600, 1600) returning id")"
+meets ad as_root "select 1 from public.wine_bottle_art where id = '$ART' for update" \
+  "select 'published ' || public.admin_publish_bottle_art('$ART', array['$S1']::uuid[], $U1)"
+merged ad
+grep -q "published true" "$OUT/other" || { cat "$OUT/other"; fail "ad: the picture was not published"; }
+[ "$(su "select status from public.bottle_photo_submissions where id = '$S1' and source_wine_id = '$B_W'")" = used ] || fail "ad: the photo is not with the wine that stays, as used"
+ok "ad: a picture of the extra published from its photo at the moment of the merge: one after the other; no deadlock"
+
+SHARED="$(su "with p as (insert into public.producers (name, country_code, status, origin) values ('Domaine Shared AE', 'FR', 'canonical', 'verified') returning id)
+  insert into public.wines (producer_id, name, wine_type, country_code, status, origin)
+  select id, 'Shared AE', 'red', 'FR', 'canonical', 'verified' from p returning id")"
+two_wines AE
+T="$(su "insert into public.tastings (household_id, vintage_id, user_id, score) values ('$H', '$A_V', test.uid(2), 8) returning id")"
+meets ae as_root "insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+  values ('$T', test.uid(2), '$SHARED', 2015, 8, 'Their own words', '2026-01-01')"
+refused ae merge_review_of_other
+[ "$(su "select body from public.community_reviews where tasting_id = '$T'")" = "Their own words" ] || fail "ae: the review is gone"
+ok "ae: another member's review published at the moment of the merge: waited for, and the merge is refused"
+
+two_wines AF
+meets af as_server "select public.claim_ai_spend($U1, '$H', '$A_V', 'value')"
+refused af merge_lookup_running
+su "delete from private.ai_spend_claims" >/dev/null
+merge_as 1 "$A_W" "$B_W" >"$OUT/m1" || true
+merged af
+ok "af: a price lookup that begins at the moment of the merge: waited for, and the merge is refused until it has ended"
+
+two_wines AG; S1="$(sent "$A_W" "$A_V")"
+su "insert into public.bottle_photo_submissions (user_id, source_wine_id, canonical_wine_id, producer_text, wine_text, wine_type, photo_path, width, height, consent_granted_at)
+    values ($U1, '$SHARED', '$SHARED', 'Domaine', 'Shared', 'red', $U1::text || '/ag.jpg', 1200, 1600, now())" >/dev/null
+meets ag as_server "select public.admin_wine_link('$B_W', '$SHARED', 'the same wine', $U1)"
+refused ag merge_photos_changed
+merge_as 1 "$A_W" "$B_W" >"$OUT/m1" || true
+refused ag merge_photos_twice
+ok "ag: the wine that stays linked to a catalogue wine at the moment of the merge: undone, and refused when tried again"

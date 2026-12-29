@@ -758,6 +758,9 @@ export function createInsightsService(deps: InsightsDeps) {
 
       async function research(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
+        // Somebody joined while this waited for its turn: it would not be kept, so nobody pays for it. (With a place for a
+        // second text, 0101, it always is.)
+        if (!(await mayReplace())) return;
         await deps.spend();
 
         const ask = async (research: boolean) => {

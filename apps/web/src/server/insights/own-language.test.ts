@@ -233,8 +233,8 @@ describe("a stored profile in another language than the person's", () => {
 
   it("somebody joined while it was written: the household's text stays, and the reader gets the new one", async () => {
     let asked = 0;
-    // alone when the page is opened for it, and no longer when the answer is there
-    const w = cellar({ stored: profile("nl"), alone: () => (asked += 1) === 1 });
+    // alone when they ask and right before it is paid for, and no longer when the answer is there
+    const w = cellar({ stored: profile("nl"), alone: () => (asked += 1) <= 2 });
     const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
     expect(w.calls).toHaveLength(1);
     expect(insight).toMatchObject({
@@ -243,6 +243,16 @@ describe("a stored profile in another language than the person's", () => {
       output: { summary: WORDS.en.summary },
     });
     expect(w.saves).toEqual([]);
+    expect(w.stored()).toEqual(profile("nl"));
+  });
+
+  it("somebody joined before it was paid for: nothing is asked or paid, and the stored text is what they get", async () => {
+    let asked = 0;
+    const w = cellar({ stored: profile("nl"), alone: () => (asked += 1) === 1 });
+    const { insight } = await w.reads("en").generate("v1", { rewriteIn: "en" });
+    expect(insight).toMatchObject({ language: "nl", rewriteIn: null });
+    expect(w.calls).toHaveLength(0);
+    expect(w.spent()).toBe(0);
     expect(w.stored()).toEqual(profile("nl"));
   });
 

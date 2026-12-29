@@ -63,9 +63,13 @@ export interface BottleLibraryRepository {
   art(wineIds: string[]): Promise<Map<string, BottleArtRef>>;
   /**
    * A published picture's file, read as the person: the storage policy lets it through only while it is the published
-   * picture of a wine they can see. Null otherwise. `shared` = a catalogue wine's picture.
+   * picture of a wine they can see. Null otherwise. `shared` = a catalogue wine's picture. `asAsked` = false: the
+   * picture itself, because it has no small version (yet).
    */
-  artFile(artId: string): Promise<{ bytes: Uint8Array; type: string; shared: boolean } | null>;
+  artFile(
+    artId: string,
+    size: "full" | "small",
+  ): Promise<{ bytes: Uint8Array; type: string; shared: boolean; asAsked: boolean } | null>;
 }
 
 /** The database step not taken yet: the library is simply empty. */
@@ -212,7 +216,7 @@ export function createBottleLibraryRepository(
       return found;
     },
 
-    async artFile(artId) {
+    async artFile(artId, size) {
       const { data: row, error } = await db
         .from("wine_bottle_art")
         .select("path, content_type, wine_id")
@@ -221,15 +225,38 @@ export function createBottleLibraryRepository(
       if (error && notThere(error)) return null;
       if (error) throw mapDbError(error);
       if (!row) return null;
-      const [file, wine] = await Promise.all([
-        db.storage.from("bottle-art").download(row.path),
+      // read as the viewer too. No small version, or a database without that step (20270118000099): the picture itself
+      const small = async () => {
+        if (size !== "small") return null;
+        const { data } = await db
+          .from("wine_bottle_art")
+          .select("small_path")
+          .eq("id", artId)
+          .maybeSingle();
+        if (!data?.small_path) return null;
+        const file = await db.storage.from("bottle-art").download(data.small_path);
+        return file.error ? null : file.data;
+      };
+      const [reduced, wine] = await Promise.all([
+        small(),
         db.from("wines").select("status").eq("id", row.wine_id).maybeSingle(),
       ]);
-      if (file.error || !file.data || !wine.data) return null;
+      if (!wine.data) return null;
+      const shared = wine.data.status === "canonical";
+      if (reduced)
+        return {
+          bytes: new Uint8Array(await reduced.arrayBuffer()),
+          type: "image/webp",
+          shared,
+          asAsked: true,
+        };
+      const file = await db.storage.from("bottle-art").download(row.path);
+      if (file.error || !file.data) return null;
       return {
         bytes: new Uint8Array(await file.data.arrayBuffer()),
         type: row.content_type,
-        shared: wine.data.status === "canonical",
+        shared,
+        asAsked: size === "full",
       };
     },
   };
