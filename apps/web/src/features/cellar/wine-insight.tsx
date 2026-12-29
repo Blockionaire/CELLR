@@ -9,6 +9,7 @@ import {
   ERROR_MESSAGES,
   formatRoughMoney,
   knownMessage,
+  missingForPrice,
   myValueText,
   parseMoneyToCents,
   PROFILE_SCALES,
@@ -20,8 +21,10 @@ import {
   yearsText,
   type InsightOutput,
   type PriceMiss,
+  type PriceMissing,
   type ValuationSource,
   type VintageInsightView,
+  type WineSummary,
 } from "@cellr/domain";
 import {
   useGenerateInsight,
@@ -37,6 +40,7 @@ import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { useToast } from "@/ui/toast";
 import { useDay, useMoney, useOwnDay } from "./bottle-bits";
+import { useCheckText } from "./field-checks";
 import { FLAVOR_COLOUR, FLAVOR_ICON, PAIRING_ICON } from "./profile-icons";
 import { EYEBROW, Section, Tag } from "./vintage-bits";
 
@@ -347,6 +351,9 @@ export function PairsSection({ vintageId }: { vintageId: string }) {
   );
 }
 
+/** Said of which vintage, and what: "Look it up anyway" is remembered until the page is loaded anew. */
+const lookedAnyway = new Set<string>();
+
 /**
  * What a bottle is worth now: your own number if you gave one, else the latest value looked up on the web, with
  * the pages it came from, and how it moved. A new lookup at most once a month, and two weeks after one that found none.
@@ -354,10 +361,17 @@ export function PairsSection({ vintageId }: { vintageId: string }) {
 export function WorthSection({
   vintageId,
   currency,
+  wine,
+  year,
+  onFill,
   bare = false,
 }: {
   vintageId: string;
   currency: string;
+  wine: Pick<WineSummary, "producer" | "type">;
+  year: number | null;
+  /** Where what a look-up would miss is put right; without a bottle there is no vintage to fill in. */
+  onFill: { year: (() => void) | null; maker: () => void };
   /** Inside "complete this wine": no rule, a plain title. */
   bare?: boolean;
 }) {
@@ -375,6 +389,11 @@ export function WorthSection({
   const [valueError, setValueError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [needsConsent, setNeedsConsent] = useState(false);
+  const missing = missingForPrice(wine, year);
+  /** The wine it was said of: another vintage's page starts again. */
+  const [toldOf, setToldOf] = useState<string | null>(null);
+  const told = missing !== null && toldOf === vintageId;
+  const known = missing && `${vintageId} ${missing.maker} ${missing.year}`;
 
   if (!data?.ready) return null;
   const view: VintageInsightView = data;
@@ -398,6 +417,12 @@ export function WorthSection({
       if (kept?.priceMiss && kept.nextValuationAt) return;
       setLookupError(noPrice ? t("valueNotFound") : message(e));
     }
+  }
+
+  function askPrice() {
+    if (known && !told && !lookedAnyway.has(known)) return setToldOf(vintageId);
+    if (known) lookedAnyway.add(known);
+    void lookup();
   }
 
   async function submitValue(event: FormEvent) {
@@ -427,14 +452,46 @@ export function WorthSection({
       {view.valuationsReady && (
         <div className="mt-4 flex flex-col items-start gap-2">
           {view.nextValuationAt === null ? (
-            <Button
-              size="sm"
-              variant={v ? "ghost" : "secondary"}
-              loading={valuate.isPending || (automatic && !v)}
-              onClick={lookup}
-            >
-              {valuate.isPending ? t("valueLooking") : v ? t("valueAgain") : t("valueLookup")}
-            </Button>
+            <>
+              {/* there before it says anything, so that it is read out */}
+              <div role="status" className="empty:hidden">
+                {told && <PriceMissingNote missing={missing} producer={wine.producer} />}
+              </div>
+              {/* the same button, so the keyboard stays where it was; Enter held down does not press it again, past
+                  what is said */}
+              <Button
+                size="sm"
+                variant={v ? "ghost" : "secondary"}
+                loading={valuate.isPending || (automatic && !v)}
+                onClick={askPrice}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.repeat) e.preventDefault();
+                }}
+              >
+                {valuate.isPending
+                  ? t("valueLooking")
+                  : told
+                    ? t("valueAnyway")
+                    : v
+                      ? t("valueAgain")
+                      : t("valueLookup")}
+              </Button>
+              {/* after it, so that Tab goes on to them */}
+              {told && (
+                <div className="flex flex-wrap gap-2">
+                  {missing.maker && (
+                    <Button size="sm" variant="tonal" onClick={onFill.maker}>
+                      {t("valueFillMaker")}
+                    </Button>
+                  )}
+                  {missing.year && onFill.year && (
+                    <Button size="sm" variant="tonal" onClick={onFill.year}>
+                      {t("valueFillYear")}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
           ) : (
             <p className="text-caption text-ink-2">
               {t("valueAgainFrom", { day: day(view.nextValuationAt) })}
@@ -490,6 +547,22 @@ export function WorthSection({
         </Button>
       )}
     </Section>
+  );
+}
+
+/** Before a look-up: what is missing, and what that does to the price. */
+function PriceMissingNote({ missing, producer }: { missing: PriceMissing; producer: string }) {
+  const t = useTranslations("insights");
+  const say = useCheckText();
+  return (
+    <>
+      {missing.maker && (
+        <p className="text-small text-ink">
+          {say.maker(producer, missing.maker)} {t("valueNoMaker")}
+        </p>
+      )}
+      {missing.year && <p className="text-small text-ink">{t("valueNoYear")}</p>}
+    </>
   );
 }
 

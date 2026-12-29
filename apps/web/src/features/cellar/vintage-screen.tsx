@@ -344,6 +344,11 @@ export function VintageScreen({
   const missingFront = !detail.image;
   const missingBack = !detail.backImage;
   const missingWorth = insight.data?.ready === true && worthCents === null;
+  /** Where the page goes when a price look-up would miss the vintage or the maker. */
+  const fillPrice = {
+    year: detail.bottles.length > 0 ? () => setSheet("edit") : null,
+    maker: () => setSheet("merge"),
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl pb-32 pt-3 lg:pb-0 lg:pt-10">
@@ -689,7 +694,13 @@ export function VintageScreen({
         </Section>
 
         {!missingWorth && (
-          <WorthSection vintageId={detail.vintageId} currency={detail.currency ?? currency} />
+          <WorthSection
+            vintageId={detail.vintageId}
+            currency={detail.currency ?? currency}
+            wine={wine}
+            year={detail.year}
+            onFill={fillPrice}
+          />
         )}
 
         {(detail.opened.length > 0 || detail.tastings.length > 0) && (
@@ -885,6 +896,9 @@ export function VintageScreen({
               <WorthSection
                 vintageId={detail.vintageId}
                 currency={detail.currency ?? currency}
+                wine={wine}
+                year={detail.year}
+                onFill={fillPrice}
                 bare
               />
             )}

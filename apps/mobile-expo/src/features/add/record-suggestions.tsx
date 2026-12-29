@@ -80,8 +80,8 @@ export function RecordSuggestions({
 }
 
 /**
- * Above the fields once a record is used: whose details they are, and the way back to the label alone. While nothing of
- * the record is in the fields nothing is credited to it: it is only compared with them.
+ * Above the fields once a record is used: whose details they are, and the way back to the label alone. Its source is
+ * credited wherever a record is shown, also when nothing of it is in the fields and it is only compared with them.
  */
 export function RecordUsed({
   hit,
@@ -106,7 +106,7 @@ export function RecordUsed({
           provider: provider.name,
         })}
       </Text>
-      {filled ? <RecordCredit provider={provider} t={t} /> : null}
+      <RecordCredit provider={provider} t={t} />
       <Button
         disabled={disabled}
         kind="quiet"

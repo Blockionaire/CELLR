@@ -745,6 +745,10 @@ function Loaded({
   };
   /** One bottle goes to the move screen at once; with more, first which ones. */
   const moveSome = () => (detail.bottles.length > 1 ? pickSeveral() : many.move(detail.bottles));
+  const startMerge = () => {
+    merging.start();
+    setSheet("merge");
+  };
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
@@ -1325,10 +1329,16 @@ function Loaded({
               fetching={insight.isFetching}
               headingRef={heading("worth")}
               key={`worth-${detail.vintageId}`}
+              onFill={{
+                year: facts.count > 0 ? () => setSheet("vintage") : null,
+                maker: startMerge,
+              }}
               onSaid={(message) => setSaid(success(message))}
               title={`${wine.name} ${vintage}`}
               view={insight.data}
               vintageId={detail.vintageId}
+              wine={wine}
+              year={detail.year}
             />
           </View>
         ) : null}
@@ -1434,10 +1444,7 @@ function Loaded({
         <CompleteSection
           context={context}
           detail={detail}
-          onMerge={() => {
-            merging.start();
-            setSheet("merge");
-          }}
+          onMerge={startMerge}
           onSaid={(message) => setSaid(success(message))}
         />
       </Animated.ScrollView>
