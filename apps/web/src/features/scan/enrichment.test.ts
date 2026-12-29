@@ -16,7 +16,7 @@ import {
  */
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const wines = (...ns: number[]): AddedWine[] =>
-  ns.map((n) => ({ vintageId: id(n), wine: `Wine ${n}`, year: 2000 + n }));
+  ns.map((n) => ({ vintageId: id(n), wine: `Wine ${n}`, year: 2000 + n, serverProfiles: false }));
 
 function world(
   options: {
@@ -192,7 +192,41 @@ describe("the start policy", () => {
     expect(always.paid()).toHaveLength(20);
   });
 
-  it("while the server writes new wines' profiles itself (CELLR_AUTO_PROFILE) nothing is paid unasked", async () => {
+  it("a wine the server profiles itself (CELLR_AUTO_PROFILE) is never paid for unasked, also when its attempt failed", async () => {
+    // the free check finds nothing: the server's own attempt wrote no profile
+    const w = world();
+    const byServer = wines(1, 2, 3).map((x, i) => ({ ...x, serverProfiles: i < 2 }));
+    await w.queue.sync(byServer);
+    expect(w.log.filter((l) => l.startsWith("free"))).toEqual(["free 1", "free 2", "free 3"]);
+    expect(w.paid()).toEqual(["paid 3"]);
+    expect(w.queue.getView().missing).toBe(2);
+    // the person can still ask
+    await w.queue.start();
+    expect(w.paid()).toEqual(["paid 3", "paid 1", "paid 2"]);
+  });
+
+  it("a wine whose add did not say (a recovered add, an older stored batch) counts as one the server profiles", async () => {
+    const w = world();
+    const unknown = wines(1, 2).map(({ serverProfiles: _, ...x }) => x);
+    await w.queue.sync(unknown);
+    expect(w.paid()).toEqual([]);
+    // one add of a vintage that says so is enough, whichever comes first
+    expect(distinctWines([...wines(4), { ...wines(4)[0]!, serverProfiles: true }])[0]).toMatchObject({
+      serverProfiles: true,
+    });
+    expect(distinctWines([{ ...wines(4)[0]!, serverProfiles: true }, ...wines(4)])[0]).toMatchObject({
+      serverProfiles: true,
+    });
+  });
+
+  it("a wine the server says it profiles joins a running queue: it is not paid for unasked", async () => {
+    const w = world({ known: [] });
+    await w.queue.sync(wines(1));
+    await w.queue.sync([...wines(1), { ...wines(2)[0]!, serverProfiles: true }]);
+    expect(w.paid()).toEqual(["paid 1"]);
+  });
+
+  it("a page-level threshold (autoMax as a function) is asked at every run", async () => {
     let serverWrites = true;
     const w = world({ autoMax: () => (serverWrites ? 0 : 5) });
     await w.queue.sync(wines(1, 2));

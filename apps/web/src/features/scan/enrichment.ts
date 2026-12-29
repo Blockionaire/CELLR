@@ -17,6 +17,10 @@ import type { AddedSummary, QueueItem } from "./queue";
  *   again before it can be paid for again: an answer that was lost on the way back is found, not bought twice.
  * - THE START POLICY (`AUTO_ENRICH_MAX`). Up to that many profiles per batch are written without being asked;
  *   beyond it the queue waits for the person ("Write N profiles").
+ * - NEVER UNASKED FOR A WINE THE SERVER PROFILES ITSELF (CELLR_AUTO_PROFILE). Each added wine carries what its add's
+ *   answer said (`serverProfiles`), also across a reload; a wine for which that is not known (a recovered add, a
+ *   batch kept before this was stored) counts as one the server profiles. Such a wine is only paid for when the
+ *   person asks, also when the server's own attempt failed.
  * - IT STOPS BY ITSELF when the hourly allowance says no (`limit`), when the AI does not answer twice in a row
  *   (`unavailable`: also what a used-up platform budget looks like from here), when profiles are switched off
  *   (`ai-off`), when the person has not allowed the AI to write them (`consent`: nothing was sent, the wines wait,
@@ -94,7 +98,7 @@ export type Outcome =
   | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
 
 /** What the batch added, as far as this queue needs it. */
-export type AddedWine = Pick<AddedSummary, "vintageId" | "wine" | "year">;
+export type AddedWine = Pick<AddedSummary, "vintageId" | "wine" | "year" | "serverProfiles">;
 
 export interface EnrichmentEntry {
   vintageId: string;
@@ -135,7 +139,7 @@ export interface EnrichmentDeps {
   exclusive?: (body: () => Promise<void>) => Promise<"ran" | "busy">;
   /** After a run in which at least one profile was written or reused (to refresh what shows them). */
   onSettled?: () => void;
-  /** See `AUTO_ENRICH_MAX`; asked at every run when a function (0 while the server writes profiles itself). */
+  /** See `AUTO_ENRICH_MAX`; asked at every run when a function. */
   autoMax?: number | (() => number);
   pauseMs?: number;
 }
@@ -158,7 +162,12 @@ export interface EnrichmentView {
 interface Entry extends EnrichmentEntry {
   /** The free check answered "nothing to reuse" and no paid call was made since: only then may one be paid for. */
   checked: boolean;
+  /** The server profiles this wine itself, or may (not known): never paid for here unless the person asks. */
+  byServer: boolean;
 }
+
+/** Only an add whose answer said the server does NOT profile it may be paid for unasked; unknown is "it does". */
+const serverProfiles = (a: AddedWine): boolean => a.serverProfiles !== false;
 
 const EMPTY: EnrichmentView = {
   entries: [],
@@ -174,9 +183,17 @@ const EMPTY: EnrichmentView = {
 /** One entry per vintage, in the order the batch added them; the first name seen is the one shown. */
 export function distinctWines(added: readonly AddedWine[]): AddedWine[] {
   const seen = new Map<string, AddedWine>();
-  for (const a of added)
-    if (!seen.has(a.vintageId))
-      seen.set(a.vintageId, { vintageId: a.vintageId, wine: a.wine, year: a.year });
+  for (const a of added) {
+    const first = seen.get(a.vintageId);
+    // the server profiles the vintage if any of its adds says so (or does not say)
+    const byServer = serverProfiles(a) || (first !== undefined && serverProfiles(first));
+    seen.set(a.vintageId, {
+      vintageId: a.vintageId,
+      wine: first?.wine ?? a.wine,
+      year: first ? first.year : a.year,
+      serverProfiles: byServer,
+    });
+  }
   return [...seen.values()];
 }
 
@@ -241,15 +258,23 @@ export class BatchEnrichment {
     }
     this.entries = wanted.map((w) => {
       const have = before.get(w.vintageId);
-      if (have) return Object.assign(have, { wine: w.wine, year: w.year });
+      if (have)
+        return Object.assign(have, {
+          wine: w.wine,
+          year: w.year,
+          byServer: have.byServer || serverProfiles(w),
+        });
       const was = stored.get(w.vintageId);
       // A wine that joins after the person said "not now" is left for later too.
       const state = was?.state ?? (continued && this.declined ? "skipped" : "pending");
       return {
-        ...w,
+        vintageId: w.vintageId,
+        wine: w.wine,
+        year: w.year,
         state,
         reason: state === "failed" ? (was?.reason ?? "error") : null,
         checked: false,
+        byServer: serverProfiles(w),
       };
     });
     this.changed();
@@ -472,10 +497,13 @@ export class BatchEnrichment {
       this.changed();
     }
 
-    // 2. The paid calls: only what the free check just found missing, and only within the start policy.
-    const missing = this.entries.filter((e) => e.state === "pending" && e.checked);
-    if (missing.length === 0 || this.halt !== null) return;
+    // 2. The paid calls: only what the free check just found missing, and only within the start policy. Unasked,
+    // never a wine the server profiles itself.
     const byItself = !this.consent;
+    const missing = this.entries.filter(
+      (e) => e.state === "pending" && e.checked && !(byItself && e.byServer),
+    );
+    if (missing.length === 0 || this.halt !== null) return;
     const autoMax =
       typeof this.deps.autoMax === "function"
         ? this.deps.autoMax()

@@ -90,6 +90,8 @@ const addedOf = (result: AddBottlesResult, photos: number): AddedSummary => ({
   placeLabel: result.placeLabel,
   unplaced: result.unplaced,
   photos,
+  // kept with the wine, also across a reload: the batch's profile queue never pays for one the server writes itself
+  serverProfiles: result.autoProfile === true,
 });
 
 type Stage =

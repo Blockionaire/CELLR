@@ -11,7 +11,6 @@ import {
   reuseInsight,
 } from "@/features/insights/hooks";
 import { ApiError } from "@/lib/api";
-import { serverWritesProfiles } from "@/lib/server-profiles";
 import {
   AUTO_ENRICH_MAX,
   BatchEnrichment,
@@ -145,8 +144,8 @@ function queueFor(scope: string, queryClient: QueryClient): Kept {
         save: store.save,
         exclusive: exclusiveFor(scope),
         onSettled: () => written.forEach((listener) => listener()),
-        // The server writes new wines' profiles itself (CELLR_AUTO_PROFILE): nothing is paid here unasked.
-        autoMax: () => (serverWritesProfiles() ? 0 : AUTO_ENRICH_MAX),
+        // A wine the server profiles itself (CELLR_AUTO_PROFILE) is never paid for here unasked: each added wine
+        // carries that (`serverProfiles`, enrichment.ts), also after a reload.
       }),
     };
     queues.set(scope, found);
@@ -194,9 +193,9 @@ export function useBatchEnrichment({
   // Drinking windows on the cellar, home and stats come from the server's render: ask for it again.
   useEffect(() => onWritten(kept, () => router.refresh()), [kept, router]);
 
-  // The batch as far as the queue cares: which vintages, under which names.
+  // The batch as far as the queue cares: which vintages, under which names, and whether the server profiles them.
   const signature = added
-    .map((a) => `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}`)
+    .map((a) => `${a.vintageId}\u0000${a.wine}\u0000${a.year ?? ""}\u0000${a.serverProfiles ?? ""}`)
     .join("\n");
   useEffect(() => {
     void queue.sync(added);

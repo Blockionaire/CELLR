@@ -125,6 +125,12 @@ export interface AddedSummary {
   unplaced: number;
   /** How many photos of the batch these bottles came from (this one and the ones merged into it). */
   photos: number;
+  /**
+   * What the add's answer said: `true` when the server writes the wine's profile itself (CELLR_AUTO_PROFILE),
+   * `false` when it does not. Absent when not known (a recovered add, a batch kept before this was stored): then
+   * the batch's profile queue treats it as `true` and pays for nothing unasked (enrichment.ts).
+   */
+  serverProfiles?: boolean;
 }
 
 /** The queue as plain data (no `File`, no object URL): what is kept on the device to resume a batch. */
@@ -495,13 +501,16 @@ function parseResult(v: unknown): ScanResult | null {
 
 function parseAdded(v: unknown): AddedSummary | null {
   if (!isObject(v)) return null;
-  const { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos } = v;
+  const { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos, serverProfiles } = v;
   if (typeof wineId !== "string" || typeof vintageId !== "string" || typeof wine !== "string")
     return null;
   if (year !== null && typeof year !== "number") return null;
   if (!isCount(bottles, 0) || !isCount(unplaced, 0) || !isCount(photos, 0)) return null;
   if (!textOrNull(placeLabel)) return null;
-  return { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos };
+  const summary: AddedSummary = { wineId, vintageId, wine, year, bottles, placeLabel, unplaced, photos };
+  // anything but a stored true or false is "not known" (treated as true by the profile queue)
+  if (typeof serverProfiles === "boolean") summary.serverProfiles = serverProfiles;
+  return summary;
 }
 
 function parseItem(v: unknown): SnapshotItem | null {
