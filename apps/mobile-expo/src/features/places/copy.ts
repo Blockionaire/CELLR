@@ -2,7 +2,7 @@ import { ERROR_MESSAGES, knownMessage, type ErrorCode, type FridgeModel } from "
 import { ApiError } from "../../api/client";
 import { sizesInOrder, sizesToName, STANDARD_ML, type BottleSize } from "./fill-spot";
 import { wineLine, type Cell, type FormProblem } from "./model";
-import { differsFromFridge, narrowerShelves, type PlaceDesign } from "./place-design";
+import { differsFromFridge, narrowerRows, type PlaceDesign } from "./place-design";
 import { sessionGone } from "./writes";
 
 /**
@@ -43,7 +43,7 @@ export function fridgeNotes(
   design: PlaceDesign,
   locale: string,
 ): string[] {
-  const narrower = narrowerShelves(model)
+  const narrower = narrowerRows(model)
     .map((item) => t("mobile.places.fridge.narrowerItem", item))
     .join(", ");
   return [

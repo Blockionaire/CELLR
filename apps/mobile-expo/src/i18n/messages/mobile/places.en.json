@@ -90,7 +90,7 @@
     "facts": "{bottles} Bordeaux bottles of 0.75 l on {shelves, plural, one {# shelf} other {# shelves}}, according to the maker. Wider bottles take more room.",
     "rows": "Here each row of bottles is a shelf of its own, from top to bottom.",
     "narrower": "Some rows hold fewer bottles than there are spots here: {list}.",
-    "narrowerItem": "shelf {shelf}: {bottles}",
+    "narrowerItem": "row {row} holds {bottles}",
     "checkShelves": "Check how many shelves yours has: the maker's page and manual don't agree.",
     "source": "From the maker's own information, read on {date}. Compare it with your own fridge.",
     "changed": "You've changed the layout since."

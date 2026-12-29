@@ -29,14 +29,16 @@ import { uniqueName } from "./model";
 import { designStateIn, makeDesignedPlace } from "./new-place";
 import {
   designConfig,
-  designOf,
-  designOfFridge,
   designWrites,
   dimensionRange,
+  firstStep,
   isCoolerType,
   isDesigned,
   kindOf,
   maxZones,
+  nextStep,
+  pickFridge,
+  pickType,
   PLACE_TYPES,
   setDimension,
   setZoneCount,
@@ -44,6 +46,7 @@ import {
   setZoneSplit,
   setZoneTemp,
   startTemp,
+  undoStep,
   type PlaceDesign,
   type PlaceType,
 } from "./place-design";
@@ -51,9 +54,6 @@ import { PlacePreview } from "./place-preview";
 import { pageChrome, previewHeight, sheetChrome } from "./preview-size";
 import { WriteFailed } from "./states";
 import { tempWords } from "./templates";
-
-/** How many changes Undo can take back, as the website's builder keeps. */
-const HISTORY = 50;
 
 /**
  * THE FORM OF A NEW PLACE, for its own screen (new-screen.tsx) and for the sheet over adding a bottle
@@ -85,13 +85,10 @@ export function useNewPlace(
   const write = usePlaceWrite(scope);
   const units = racks.data?.units ?? [];
 
-  const [design, setDesign] = useState<PlaceDesign>(() => designOf("cooler_single"));
-  /** The wine fridge of the list the design was filled in from (its id), whatever was changed since. */
-  const [fridge, setFridge] = useState<string | null>(null);
-  const [history, setHistory] = useState<{ design: PlaceDesign; fridge: string | null }[]>([]);
+  const [steps, setSteps] = useState(firstStep);
+  const { design, fridge, history, rezoned } = steps;
   const [name, setName] = useState<string | null>(null); // null: still the type's own free name
   const [problem, setProblem] = useState<string | null>(null);
-  const [rezoned, setRezoned] = useState(false);
   /** Both writes and the moment between them. */
   const [making, setMaking] = useState(false);
   /** The ids of the places known before the first attempt of this name (makePlace's `before`). */
@@ -112,22 +109,13 @@ export function useNewPlace(
   /** The places read again; null when they could not be. */
   const reread = async () => (await racks.refetch()).data?.units ?? null;
 
-  const change = (next: PlaceDesign, zonesFollowed = false, from = fridge) => {
-    // a tap that changes nothing (a type already chosen, a value at its end) is no step for Undo
-    if (from === fridge && JSON.stringify(next) === JSON.stringify(design)) return;
-    setHistory((h) => [...h.slice(-(HISTORY - 1)), { design, fridge }]);
-    setDesign(next);
-    setFridge(from);
-    setRezoned(zonesFollowed);
-  };
+  const change = (next: PlaceDesign, zonesFollowed = false) =>
+    setSteps(nextStep(steps, next, { rezoned: zonesFollowed }));
 
   function reset() {
-    setDesign(designOf("cooler_single"));
-    setFridge(null);
-    setHistory([]);
+    setSteps(firstStep());
     setName(null);
     setPending(null);
-    setRezoned(false);
     write.clear();
   }
 
@@ -241,14 +229,12 @@ export function useNewPlace(
     keepBasic,
     reread,
     setName,
-    pickType(type: PlaceType) {
-      if (type !== design.type) change(designOf(type), false, null);
-    },
+    pickType: (type: PlaceType) => setSteps(pickType(steps, type)),
     /** The shelves, spots and zones of a wine fridge of the list. */
     pickFridge(id: string) {
       const model = fridgeModel(id);
       if (!model) return;
-      change(designOfFridge(model), false, id);
+      setSteps(pickFridge(steps, id));
       AccessibilityInfo.announceForAccessibility(
         t("mobile.places.fridge.filled", { fridge: fridgeName(model) }),
       );
@@ -262,12 +248,8 @@ export function useNewPlace(
     setZonePurpose: (i: number, purpose: ZonePurpose) => change(setZonePurpose(design, i, purpose)),
     setZoneTemp: (i: number, value: number | null) => change(setZoneTemp(design, i, value)),
     undo() {
-      const last = history[history.length - 1];
-      if (!last || pending || write.uncertain) return;
-      setHistory((h) => h.slice(0, -1));
-      setDesign(last.design);
-      setFridge(last.fridge);
-      setRezoned(false);
+      if (history.length === 0 || pending || write.uncertain) return;
+      setSteps(undoStep(steps));
       AccessibilityInfo.announceForAccessibility(t("mobile.places.new.undone"));
     },
   };

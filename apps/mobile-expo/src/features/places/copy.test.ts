@@ -230,10 +230,13 @@ describe("a wine fridge of the list", () => {
     expect(fridgeNotes(en, model, designOfFridge(model), "en")).toEqual([
       "77 Bordeaux bottles of 0.75 l on 6 shelves, according to the maker. Wider bottles take more room.",
       "Here each row of bottles is a shelf of its own, from top to bottom.",
-      "Some rows hold fewer bottles than there are spots here: shelf 10: 5, shelf 11: 4, shelf 12: 5.",
+      "Some rows hold fewer bottles than there are spots here: row 10 holds 5, row 11 holds 4, row 12 holds 5.",
       "Check how many shelves yours has: the maker's page and manual don't agree.",
       "From the maker's own information, read on December 28, 2026. Compare it with your own fridge.",
     ]);
+    expect(fridgeNotes(nl, model, designOfFridge(model), "nl")[2]).toContain(
+      "op rij 10 passen er 5, op rij 11",
+    );
     expect(fridgeNotes(nl, model, designOfFridge(model), "nl").at(-1)).toContain(
       "28 december 2026",
     );
@@ -243,7 +246,7 @@ describe("a wine fridge of the list", () => {
     const changed = setDimension(designOfFridge(model), "rows", 9).design;
     const notes = fridgeNotes(en, model, changed, "en");
     expect(notes).toContain("You've changed the layout since.");
-    expect(notes.join(" ")).not.toContain("shelf 10");
+    expect(notes.join(" ")).not.toContain("row 10");
   });
 
   it("has every line for every model in both languages", () => {

@@ -90,7 +90,7 @@
     "facts": "{bottles} bordeauxflessen van 0,75 l op {shelves, plural, one {# plank} other {# planken}}, volgens de fabrikant. Bredere flessen nemen meer ruimte in.",
     "rows": "Hier is elke rij flessen een eigen plank, van boven naar beneden.",
     "narrower": "Op sommige rijen passen minder flessen dan er hier plekken zijn: {list}.",
-    "narrowerItem": "plank {shelf}: {bottles}",
+    "narrowerItem": "op rij {row} passen er {bottles}",
     "checkShelves": "Controleer hoeveel planken die van jou heeft: de productpagina en de handleiding van de fabrikant spreken elkaar tegen.",
     "source": "Uit de eigen informatie van de fabrikant, gelezen op {date}. Vergelijk het met je eigen kast.",
     "changed": "Je hebt de indeling daarna aangepast."
