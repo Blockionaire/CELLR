@@ -65,13 +65,14 @@ export const HEALTH_RETENTION_DAYS = 14;
 export const HEALTH_REASON = /^[a-z0-9_]{1,64}$/;
 export const PROBE_ID = /^[a-z0-9_.-]{1,48}$/;
 
-export type ProbeKind = "monitor" | "infrastructure" | "job" | "traffic" | "delivery";
+export type ProbeKind = "monitor" | "infrastructure" | "job" | "traffic" | "watch" | "delivery";
 
 export const PROBE_KIND_LABEL: Readonly<Record<ProbeKind, string>> = {
   monitor: "Monitor",
   infrastructure: "Infrastructure",
   job: "Scheduled jobs",
   traffic: "Live traffic",
+  watch: "Unusual activity",
   delivery: "Build & deploy",
 };
 

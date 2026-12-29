@@ -7,6 +7,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { heldPress } from "./held-press";
 import { PRESS_IN, PRESS_OUT, PRESSED_SCALE, PRESSED_STILL, useReducedMotion } from "./motion";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -61,6 +62,7 @@ export function Press({
   children,
   scale = PRESSED_SCALE,
   dims = true,
+  onPress,
   onPressIn,
   onPressOut,
   disabled,
@@ -73,6 +75,14 @@ export function Press({
     <AnimatedPressable
       {...rest}
       disabled={disabled}
+      // another press takes the place of one that waits for the server's answer
+      onPress={
+        onPress &&
+        ((event: GestureResponderEvent) => {
+          heldPress.drop();
+          onPress(event);
+        })
+      }
       onPressIn={(event: GestureResponderEvent) => {
         give.pressIn();
         onPressIn?.(event);

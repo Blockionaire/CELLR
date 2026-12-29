@@ -30,6 +30,7 @@ import { ERROR_MESSAGES } from "@cellr/domain";
 import { track } from "@/lib/analytics";
 import { tasteKey } from "@/features/taste/hooks";
 import { api, errorMessage } from "@/lib/api";
+import { noteAddAnswer } from "@/lib/server-profiles";
 import { flattenLabel } from "@/lib/label-flatten";
 import { photoForm, UnreadablePhotoError, type PreparedPhoto } from "@/lib/photo";
 import { useToast } from "@/ui/toast";
@@ -84,6 +85,8 @@ async function profileInBackground(
   queryClient: QueryClient,
   vintageId: string,
   onWritten: () => void,
+  /** The server writes the profile itself (CELLR_AUTO_PROFILE): this browser does not ask for one as well. */
+  serverWrites = false,
 ) {
   if (profiling.has(vintageId)) return;
   profiling.add(vintageId);
@@ -93,7 +96,7 @@ async function profileInBackground(
     queryClient.setQueryData(pending, true);
     let view = await api.get<VintageInsightView>(`/cellar/${vintageId}/insight`);
     if (!view.ready) return;
-    if (!view.insight) {
+    if (!view.insight && !serverWrites) {
       view = await api.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
       queryClient.setQueryData(["insight", vintageId], view);
       // the profile also sets the drinking window: refresh what shows it (wine page, cellar, home, stats)
@@ -143,6 +146,7 @@ export function useAddBottles({
     ...(offline === "fail" ? { networkMode: "always" as const } : {}),
     mutationFn: (input: AddBottles) => api.post<AddBottlesResult>("/bottles", input),
     onSuccess: async (result) => {
+      noteAddAnswer(result);
       track("bottle_added", {
         count: result.bottleIds.length,
         placed: result.placed,
@@ -160,7 +164,13 @@ export function useAddBottles({
       // Quiet on purpose: if the AI is off or busy, the wine page still offers the button.
       // Not for a wine of a batch (Scanner 2.0): twenty wines confirmed in a row would be twenty paid profiles nobody
       // asked for at that moment. The wine page offers it, as for any wine whose profile was not written.
-      if (profile) void profileInBackground(queryClient, result.vintageId, () => router.refresh());
+      if (profile)
+        void profileInBackground(
+          queryClient,
+          result.vintageId,
+          () => router.refresh(),
+          result.autoProfile === true,
+        );
     },
   });
 }

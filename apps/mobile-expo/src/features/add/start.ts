@@ -75,6 +75,13 @@ export const startOf = (origin: AddOrigin): AddStart =>
       : EMPTY_START;
 
 /**
+ * "/add?name=…": what was searched for where nothing was found (the cellar's list, an empty spot's sheet), so that it is
+ * looked up at once and is the new wine's name if CELLR does not have it either. As long as a wine's name may be.
+ */
+export const nameOfAdd = (params: { name?: string | undefined }): string =>
+  (params.name ?? "").trim().slice(0, 160).trim();
+
+/**
  * "/add?place=…&row=2&col=3": the empty spot this add was opened for (places/fill-spot-sheet.tsx), as the website's
  * add-spot.ts reads it. Anything else is no spot. Whether it is one of this household's, inside its place and still
  * free is looked up in the places when the spot is about to be chosen (add-screen.tsx), and by the server at the save.

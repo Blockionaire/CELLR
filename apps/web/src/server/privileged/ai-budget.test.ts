@@ -16,6 +16,7 @@ vi.mock("@/server/log", () => log);
 vi.mock("@/server/env", () => ({ getAiBudgetEnv: () => env }));
 
 const { holdAiBudgetFor, releaseAiBudget } = await import("./ai-budget");
+const { withBudget, REQUIRED_HOLD_TIMEOUT_MS, budgetModeOf } = await import("@/server/ai/budget");
 const called = () => rpc.mock.calls.map(([name]) => name);
 
 beforeEach(() => {
@@ -150,5 +151,102 @@ describe("the AI budget of one person", () => {
     await expect(holdAiBudgetFor("u1", "wine_insight", 900, false)).rejects.toBeTruthy();
     rpc.mockResolvedValue({ data: {}, error: null });
     await expect(holdAiBudgetFor("u1", "wine_insight", 900, false)).rejects.toThrow("unexpected");
+  });
+});
+
+describe("a call that requires a hold (the automatic wine profile, A5): the real wrapper, never fail-open", () => {
+  const profile = (requireHold: boolean) => ({
+    task: "wine_insight" as const,
+    model: "chat" as const,
+    system: "s",
+    user: "u",
+    schemaName: "wine_insight",
+    jsonSchema: {},
+    parse: (v: unknown) => v,
+    maxOutputTokens: 1200,
+    timeoutMs: 60_000,
+    webSearch: true,
+    maxSearches: 2,
+    ...(requireHold ? { requireHold: true } : {}),
+  });
+  const ask = async (requireHold: boolean) => {
+    let calls = 0;
+    // exactly as getLlmProvider puts them together (server/ai/index.ts)
+    const llm = withBudget(
+      {
+        async generateObject<T>() {
+          calls += 1;
+          return {
+            ok: true as const,
+            value: {} as T,
+            usage: { model: "m", tokensIn: 1, tokensOut: 1, latencyMs: 1 },
+          };
+        },
+      },
+      () => ({ model: "gpt-6-luna", maxOutputTokens: 3200 }),
+      (task, estimate, need) =>
+        holdAiBudgetFor(
+          "u1",
+          task,
+          estimate,
+          budgetModeOf(task) === "closed" || need?.person === true,
+          need?.person === true,
+        ),
+    );
+    const result = await llm.generateObject(profile(requireHold));
+    return { calls, result };
+  };
+
+  it("with the person's share and the total held: the call is made", async () => {
+    rpc.mockResolvedValue({ data: { hold: "h1" }, error: null });
+    expect((await ask(true)).calls).toBe(1);
+    expect(called()).toEqual(["ai_budget_hold_for"]);
+  });
+
+  it("no budget configured at all, or no share per person: no call", async () => {
+    for (const unset of [
+      { dailyUsdMicro: null, monthlyUsdMicro: null },
+      { personDailyUsdMicro: null, personMonthlyUsdMicro: null },
+    ]) {
+      Object.assign(env, unset);
+      rpc.mockResolvedValue({ data: { hold: "h1" }, error: null });
+      const { calls, result } = await ask(true);
+      expect(calls).toBe(0);
+      expect(result).toMatchObject({ ok: false, kind: "budget" });
+    }
+  });
+
+  it("the budget function fails, is missing (0092 not taken) or rejects: no call", async () => {
+    for (const answer of [
+      Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }),
+      Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } }),
+      Promise.reject(new Error("network")),
+    ]) {
+      rpc.mockReset();
+      answer.catch(() => {});
+      rpc.mockReturnValue(answer);
+      const { calls, result } = await ask(true);
+      expect(calls).toBe(0);
+      expect(result).toMatchObject({ ok: false, kind: "budget" });
+    }
+  });
+
+  it("no answer in time: no call", async () => {
+    vi.useFakeTimers();
+    try {
+      rpc.mockReturnValue(new Promise(() => {}));
+      const pending = ask(true);
+      await vi.advanceTimersByTimeAsync(REQUIRED_HOLD_TIMEOUT_MS + 1);
+      const { calls, result } = await pending;
+      expect(calls).toBe(0);
+      expect(result).toMatchObject({ ok: false, kind: "budget" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a person's own tap is unchanged: a budget that cannot be checked still lets it go ahead", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "57014", message: "timeout" } });
+    expect((await ask(false)).calls).toBe(1);
   });
 });
