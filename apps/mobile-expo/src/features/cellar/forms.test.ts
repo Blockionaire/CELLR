@@ -99,6 +99,22 @@ describe("Edit the wine", () => {
     expect(sheet).toContain("told={toldGrapes === form.grapes}");
   });
 
+  it("sends another producer with the one the person saw, and has no field for it until the server can", () => {
+    expect(wineFormOf(wine).producer).toBeNull();
+    const own = { ...wine, producerEditable: true };
+    const form = wineFormOf(own);
+    expect(form.producer).toBe(wine.producer);
+    expect(winePatch(own, { ...form, producer: ` ${wine.producer} ` })).toEqual({
+      ok: true,
+      patch: null,
+    });
+    expect(winePatch(own, { ...form, producer: "Maison Beta" })).toEqual({
+      ok: true,
+      patch: { producer: "Maison Beta", producerWas: wine.producer },
+    });
+    expect(winePatch(own, { ...form, producer: " " }).ok).toBe(false);
+  });
+
   it("refuses what the domain's schema refuses, with its sentence", () => {
     const result = winePatch(wine, { ...wineFormOf(wine), name: "   " });
     expect(result.ok).toBe(false);

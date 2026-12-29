@@ -486,6 +486,8 @@ export function useUpdateWine() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: cellarKey }),
         queryClient.invalidateQueries({ queryKey: ["vintage"] }),
+        // another producer takes the AI profile and the looked-up prices away
+        queryClient.invalidateQueries({ queryKey: ["insight"] }),
         queryClient.invalidateQueries({ queryKey: winesKey }),
         queryClient.invalidateQueries({ queryKey: racksKey }),
         queryClient.invalidateQueries({ queryKey: smartStorageKey }),

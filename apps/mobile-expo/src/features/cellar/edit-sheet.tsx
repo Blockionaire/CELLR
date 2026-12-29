@@ -1,13 +1,22 @@
-import { countryName, WINE_COUNTRIES, type VintageDetail, type WineDetail } from "@cellr/domain";
+import {
+  countryName,
+  knownMessage,
+  WINE_COUNTRIES,
+  type VintageDetail,
+  type WineDetail,
+  type WineSummary,
+} from "@cellr/domain";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { ApiError } from "../../api/client";
 import { Button } from "../../ui/button";
 import type { Translate } from "../add/copy";
 import { GrapesField, PlaceCheck } from "../add/fields";
 import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
 import { grapesToTell, winePatch, wineFormOf, type WineForm } from "./forms";
-import { useWrite } from "./hooks";
+import { useWrite, type CellarContext } from "./hooks";
+import { MakerField } from "./maker-field";
 import { Chip, ChipGroup } from "../../ui/chip";
 import { Field } from "../../ui/field";
 import { Sheet } from "../../ui/sheet";
@@ -16,19 +25,24 @@ import { useErrorText, wordError } from "./parts";
 
 /**
  * EDIT THE WINE: its name, region, country, appellation and grapes, as the web's sheet has them (`PATCH /wines/:id`,
- * for a wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
- * domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); one bottle's year too
+ * for a wine the household added itself; the page offers it only for those), and who made it once the server can
+ * (maker-field.tsx). Only what changed is sent, checked with the domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); one bottle's year too
  * (vintage-sheet.tsx).
  */
 export function EditSheet({
+  context,
   detail,
   writes,
   onClose,
+  onMove,
   onSaved,
 }: {
+  context: CellarContext;
   detail: VintageDetail;
   writes: CellarWrites;
   onClose: () => void;
+  /** To the sheet that moves the bottles to another wine: that one, or null to choose it there. */
+  onMove: (to: WineSummary | null) => void;
   /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
   onSaved: (message: string, kind?: "note") => void;
 }) {
@@ -46,6 +60,8 @@ export function EditSheet({
   const [problem, setProblem] = useState<string | null>(null);
   /** The grapes as they were when the form said that not all of them can be saved: saved again like that, they go. */
   const [toldGrapes, setToldGrapes] = useState<string | null>(null);
+  /** The producer the server said this wine is there under already. */
+  const [taken, setTaken] = useState<string | null>(null);
   const save = useWrite<WineDetail>();
   const busy = save.state.status === "pending";
   const countries = [
@@ -72,6 +88,12 @@ export function EditSheet({
     const { patch } = checked;
     const outcome = await save.run(() => writes.updateWine(wine.id, patch));
     if (outcome.status === "done") onSaved(t("saved"));
+    if (
+      outcome.status === "failed" &&
+      outcome.error instanceof ApiError &&
+      knownMessage(outcome.error.serverMessage) === "makerWine"
+    )
+      setTaken(form.producer);
   };
 
   return (
@@ -85,6 +107,34 @@ export function EditSheet({
       subtitle={wine.name}
       title={t("title")}
     >
+      {form.producer === null ? null : (
+        <MakerField
+          context={context}
+          disabled={busy}
+          fields={{
+            producer: form.producer,
+            name: form.name,
+            type: wine.type,
+            countryCode: form.countryCode,
+            region: form.region,
+            appellation: form.appellation,
+            grapes: form.grapes ?? "",
+          }}
+          onChange={({ producer, region, grapes }) =>
+            setForm((f) => ({
+              ...f,
+              ...(producer === undefined ? {} : { producer }),
+              ...(region === undefined ? {} : { region }),
+              // no field for the grapes: nothing is put where the person cannot see it
+              ...(grapes === undefined || f.grapes === null ? {} : { grapes }),
+            }))
+          }
+          onMove={onMove}
+          t={tAll}
+          taken={taken === form.producer}
+          wine={wine}
+        />
+      )}
       <Field
         autoCapitalize="words"
         autoComplete="off"

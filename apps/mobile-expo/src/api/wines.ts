@@ -29,8 +29,9 @@ export const setFavorite = async (
   api.put(`/wines/${at(wineId)}/favorite`, SetFavoriteSchema.parse({ favorite }));
 
 /**
- * `PATCH /wines/:id { name?, region?, countryCode?, appellation? }`: corrects a wine the household added itself. A
- * wine of the shared catalogue is refused (403), with the server's own sentence.
+ * `PATCH /wines/:id { name?, region?, countryCode?, appellation?, grapes?, producer? }`: corrects a wine the household
+ * added itself. A wine of the shared catalogue is refused (403), with the server's own sentence. The producer goes with
+ * the one the person saw (`producerWas`), and only for a wine that says `producerEditable`.
  */
 export const updateWine = async (
   api: ApiClient,
