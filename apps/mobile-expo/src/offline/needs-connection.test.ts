@@ -205,6 +205,9 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     'signingOut ? t("mobile.shell.signingOut") : t("mobile.shell.signOut")',
     't("mobile.profile.deleteAccount.row")',
     't("common.continue")',
+    // whether there is a list to bring over: remembered in memory, nothing is sent (list-wish.ts)
+    't("mobile.onboarding.list.yes")',
+    't("mobile.onboarding.list.no")',
   ],
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
   "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],

@@ -24,6 +24,9 @@ import { createImportMarks, importMarksKey, type ImportMarks } from "./features/
 import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { movedNotes } from "./features/places/moved";
 import { lastTaken } from "./features/places/rack3d/last-taken";
+import { listWish } from "./features/onboarding/list-wish";
+import { createReviewPrompt, type ReviewPrompt } from "./features/review/prompt";
+import { REVIEW_PROMPT_ON } from "./features/review/rules";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
@@ -40,6 +43,7 @@ import {
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { priceRoundsFile } from "./device/price-rounds-file";
+import { reviewDevice } from "./device/review-device";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
@@ -92,6 +96,8 @@ export interface Runtime {
   priceRounds: PriceRoundsStore;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
+  /** Apple's own question for a rating, after something went well (features/review/rules.ts). Off until launch. */
+  review: ReviewPrompt;
   /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
   swipeHint: Hint;
   /** That the bottle on a wine's page can be turned: shown once to each person (features/cellar/turn-hint.ts). */
@@ -149,6 +155,7 @@ export function createRuntime(config: AppConfig): Runtime {
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
   const swipeHint = createHint(swipeHintMarkerFile);
   const turnHint = createHint(turnHintMarkerFile);
+  const review = createReviewPrompt({ on: REVIEW_PROMPT_ON, device: reviewDevice });
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
@@ -173,6 +180,8 @@ export function createRuntime(config: AppConfig): Runtime {
       turnHint,
       priceRounds,
       keptBatch,
+      listWish,
+      review,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -198,6 +207,7 @@ export function createRuntime(config: AppConfig): Runtime {
     // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
+    onWriteFailed: review.trouble,
     onWaiting: busy.waiting,
     offline: { now: () => connection.get().phoneOffline, subscribe: connection.subscribe },
   });
@@ -335,6 +345,7 @@ export function createRuntime(config: AppConfig): Runtime {
     savedCopies,
     priceRounds,
     pinOffer: createPinOffer(pinOfferMarkerFile),
+    review,
     swipeHint,
     turnHint,
     production,
