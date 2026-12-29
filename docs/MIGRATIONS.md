@@ -2774,12 +2774,14 @@ is emptied and the claim is given back. The household keeps its own profile.
 pull request, with tests). The server computes it itself, from evidence it holds itself. It is `true` only with one of these:
 
 - an exact match in the dataset on producer and wine name, and on the vintage where that matters. A near match is none;
-- a page the server fetched itself, whose text names both the producer and the wine name.
+- a page the server fetched itself, whose text names both the producer and the whole wine name as it stands in the identity. A
+  producer's page about its "Reserva" is no evidence for a label that reads "Reserva voor Opa".
 
 It never comes from the model's own `sources` list or anything else the model says, and never from the request. What households
 typed or scanned is no evidence either, not even when several did. In doubt it is `false`. When the server knows that it has no
 evidence, it need not publish at all: it gives the claim back (`release_…`) and empties the reading of the label itself
-(`record_label_reading` with null), because giving the claim back leaves the reading where it is, and so does a refusal.
+(`record_label_reading` with null), because giving the claim back leaves the reading where it is, and so does a refusal. The
+same goes for a claim that answers `private`: the server empties the reading there too.
 
 **What the database cannot check**, and the server must: that the size was read or chosen and is not a default, the colour
 and the release, that the place is the whole one ("Rioja" for a "Rioja Alavesa" passes), and that the profile passed
@@ -2884,6 +2886,13 @@ select (select count(*) from private.checked_wine_profiles) as profiles,
 ```
 
 gives `0, 0, 0, 0, f, f`, and the counts from before are the same.
+
+```sql
+select count(*) from information_schema.columns
+where table_schema = 'public' and table_name = 'vintage_insights' and column_name = 'checked_identity';
+```
+
+gives `0`: an earlier draft of this step had that column, and it must not be the one that was applied.
 
 **Step 2. Merge.** Nothing changes for anybody. Switching it on is a later change of the server, with its own approval.
 
