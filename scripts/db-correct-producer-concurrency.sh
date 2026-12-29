@@ -10,7 +10,11 @@
 #   g. two members with two makers at once: one is corrected, the other is told that it changed ("stale");
 #   h. the same wine being entered under the right maker: the correction waits, and is told so ("conflict");
 #   i. the own value being saved: the correction waits for it, and keeps the new one;
-#   j. 15 rounds of a correction and a merge at once, in no order: each happened whole or not at all.
+#   j. 15 rounds of a correction and a merge at once, in no order: each happened whole or not at all;
+#   k. a review being published from a tasting of it (0052): the correction waits, and is refused ("reviewed");
+#   l. a hidden review being put back by a moderator: the same;
+#   m. a review being hidden: the correction waits, goes on, and detaches it with its words;
+#   n. the correction first: a moderator who puts the hidden review back waits, and is refused.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-correct-producer-concurrency.sh
 set -euo pipefail
@@ -158,3 +162,39 @@ for round in $(seq 1 15); do
   fi
 done
 ok "j: 15 rounds at once: $corrected corrected, $undone undone whole by a deadlock, never half"
+
+# Reviews. Each round reviews another year of one shared wine: a person has one review per wine and year.
+SHARED="$(su "with p as (insert into public.producers (name, country_code, status, origin) values ('Maison Partagée', 'FR', 'canonical', 'verified') returning id)
+  insert into public.wines (producer_id, name, wine_type, country_code, status, origin) select id, 'Grande Cuvée', 'white', 'FR', 'canonical', 'verified' from p returning id")"
+tasting() { su "insert into public.tastings (household_id, user_id, vintage_id, score, tasted_at) values ('$H', test.uid(1), '$(year_of "$1")', 8, now()) returning id"; }
+review() {   # $1 = the tasting, $2 = the year, $3 = the status
+  echo "insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on, status) values ('$1', test.uid(1), '$SHARED', $2, 8, 'Lovely', '2026-12-01', '$3')"
+}
+moderate() { echo "select public.admin_moderate_community_review(id, '$2', 'test', 'test')::text from public.community_reviews where vintage_year = $1"; }
+review_of() { su "select status || ' ' || coalesce(body, '-') || ' ' || case when tasting_id is null then 'detached' else 'attached' end from public.community_reviews where vintage_year = $1"; }
+
+A_W="$(wine 'Wine K')"; T="$(tasting "$A_W")"
+order k "$(review "$T" 2001 published)" "$(correct 1 "$A_W" "$RIGHT")"
+says k second reviewed
+[ "$(maker_of "$A_W")" = "$WRONG" ] && [ "$(review_of 2001)" = 'published Lovely attached' ] || fail "k: something changed although it was refused"
+ok "k: a review being published is waited for, and refuses the correction"
+
+A_W="$(wine 'Wine L')"; T="$(tasting "$A_W")"; su "$(review "$T" 2002 hidden)" >/dev/null
+order l "$(moderate 2002 restore)" "$(correct 1 "$A_W" "$RIGHT")"
+says l second reviewed
+[ "$(maker_of "$A_W")" = "$WRONG" ] && [ "$(review_of 2002)" = 'published Lovely attached' ] || fail "l: something changed although it was refused"
+ok "l: a hidden review being put back is waited for, and refuses the correction"
+
+A_W="$(wine 'Wine M')"; T="$(tasting "$A_W")"; su "$(review "$T" 2003 published)" >/dev/null
+order m "$(moderate 2003 hide)" "$(correct 1 "$A_W" "$RIGHT")"
+says m second corrected
+[ "$(review_of 2003)" = 'hidden Lovely detached' ] || fail "m: the review being hidden is now: $(review_of 2003)"
+ok "m: a review being hidden is waited for, and detached with its words"
+
+A_W="$(wine 'Wine N')"; T="$(tasting "$A_W")"; su "$(review "$T" 2004 hidden)" >/dev/null
+R="$(su "select id from public.community_reviews where vintage_year = 2004")"
+order n "$(correct 1 "$A_W" "$RIGHT")" "select 'refused ' || test.error_of('select public.admin_moderate_community_review(''$R'', ''restore'', ''test'', ''test'')')"
+says n first corrected
+grep -q '^refused 23514:.*community_reviews_published_has_tasting' "$OUT/second" || { cat "$OUT/second"; fail "n: the moderator was not refused by the rule that a published review has a tasting"; }
+[ "$(review_of 2004)" = 'hidden Lovely detached' ] || fail "n: the hidden review is now: $(review_of 2004)"
+ok "n: a hidden review is not put back on the wine once its maker is corrected"

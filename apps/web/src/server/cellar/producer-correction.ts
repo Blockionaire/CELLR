@@ -14,22 +14,31 @@ import type { ServerCalls } from "@/server/privileged/server-calls";
 export interface ProducerCorrection {
   /** Whether this database can do it. False, never a failure, when that cannot be asked. */
   available(): Promise<boolean>;
-  /** The producer a wine hangs under now. */
-  current(wineId: string): Promise<{ id: string; name: string } | null>;
-  /** From the producer that was seen to the right one. Every refusal is a DomainError, with nothing changed. */
-  correct(wineId: string, from: string, to: string): Promise<void>;
+  /** The producer a wine hangs under now, and the household the wine is of: null for the shared catalogue's. */
+  current(wineId: string): Promise<{ id: string; name: string; householdId: string | null } | null>;
+  /**
+   * From the producer that was seen to the right one. Every refusal is a DomainError, with nothing changed. `renamed`:
+   * the same edit gives the wine another name, which the database does not know of yet.
+   */
+  correct(wineId: string, from: string, to: string, renamed: boolean): Promise<void>;
 }
 
 /** No wine has this id, so asking about it only shows whether the function is there. */
 const NOBODY = "00000000-0000-0000-0000-000000000000";
 /** Not there yet: asked again after this long, so that it is found soon after the migration. */
 const ASK_AGAIN_MS = 60_000;
+/** There: a wine's page does not ask each time, and closing it (docs/MIGRATIONS.md §2u) is noticed everywhere after this long. */
+const STILL_THERE_MS = 5 * 60_000;
 
 export interface Availability {
   known: { there: boolean; at: number } | null;
 }
-/** Of this process: once there it stays there, and a wine's page asks nothing more. */
+/** Of this process. */
 const ofThisProcess: Availability = { known: null };
+
+/** The function is not there, or it was closed to the server: the way to stop corrections without a release. */
+const isClosed = (error: { code?: string; message?: string }): boolean =>
+  isMissingFunction(error) || error.code === "42501";
 
 export const wineChanged = (cause?: unknown): DomainError =>
   new DomainError(
@@ -50,8 +59,18 @@ export const producerChanged = (): DomainError =>
     "Someone else changed the producer in the meantime. Open the wine again to see it.",
   );
 
+/**
+ * Another wine there has the name this one has now, and the person is giving this one a new name in the same edit: it is
+ * not the same wine, so nothing is said of moving bottles.
+ */
+export const oldNameThere = (): DomainError =>
+  new DomainError(
+    "CONFLICT",
+    "Under that producer there is already a wine with the old name. Save the new name first, then change the producer.",
+  );
+
 /** What the database answered, as an error to show; null when the producer is the right one now. */
-export function refusalOf(answer: unknown): DomainError | null {
+export function refusalOf(answer: unknown, renamed = false): DomainError | null {
   const result = (answer as { result?: unknown } | null)?.result;
   switch (result) {
     case "corrected":
@@ -66,7 +85,8 @@ export function refusalOf(answer: unknown): DomainError | null {
     case "stale":
       return producerChanged();
     case "conflict":
-      return wineOfThatProducer();
+      // the database compares the name the wine has now; the new one was looked at before it was asked
+      return renamed ? oldNameThere() : wineOfThatProducer();
     case "busy":
       return new DomainError(
         "CONFLICT",
@@ -85,7 +105,7 @@ export function refusalOf(answer: unknown): DomainError | null {
 
 /** What a failed call says. Undone by the database because of something at the same moment: trying again works. */
 export function correctionError(error: { code?: string; message?: string }): DomainError {
-  if (isMissingFunction(error))
+  if (isClosed(error))
     return new DomainError("CONFLICT", "The producer can't be corrected here yet.");
   if (
     error.code === "40001" ||
@@ -108,41 +128,51 @@ export function createProducerCorrection(
   return {
     async available() {
       const { known } = state;
-      if (known && (known.there || now() - known.at < ASK_AGAIN_MS)) return known.there;
+      if (known && now() - known.at < (known.there ? STILL_THERE_MS : ASK_AGAIN_MS))
+        return known.there;
       try {
         const { error } = await calls.correctProducer({
           p_wine_id: NOBODY,
           p_from: NOBODY,
           p_to: NOBODY,
         });
-        if (error && !isMissingFunction(error)) throw error;
+        if (error && !isClosed(error)) throw error;
         state.known = { there: !error, at: now() };
         return !error;
       } catch (error) {
-        // not known: no field for it for now, and asked again as when it is not there
+        // not known: as it was when it could be asked, and without that no field for it for now
         logError("producer_correction_unknown", error);
-        state.known = { there: false, at: now() };
-        return false;
+        const there = known?.there ?? false;
+        state.known = { there, at: now() };
+        return there;
       }
     },
 
     async current(wineId) {
       const { data, error } = await db
         .from("wines")
-        .select("producers!inner(id, name)")
+        .select("owner_household_id, producers!inner(id, name)")
         .eq("id", wineId)
         .maybeSingle();
       if (error) throw mapDbError(error);
-      return data ? { id: data.producers.id, name: data.producers.name } : null;
+      return data
+        ? {
+            id: data.producers.id,
+            name: data.producers.name,
+            householdId: data.owner_household_id,
+          }
+        : null;
     },
 
-    async correct(wineId, from, to) {
+    async correct(wineId, from, to, renamed) {
       const { data, error } = await calls.correctProducer({
         p_wine_id: wineId,
         p_from: from,
         p_to: to,
       });
-      const refused = error ? correctionError(error) : refusalOf(data);
+      // no field for it from the next page on
+      if (error && isClosed(error)) state.known = { there: false, at: now() };
+      const refused = error ? correctionError(error) : refusalOf(data, renamed);
       if (refused) throw refused;
     },
   };

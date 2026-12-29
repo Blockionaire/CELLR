@@ -1078,6 +1078,7 @@
       "placeExists": "Je hebt al een plek met die naam.",
       "wineExists": "Je hebt al een wijn met die naam van deze producent.",
       "makerWine": "Je hebt deze wijn al onder die producent. Zet de flessen liever daarheen over.",
+      "makerOldName": "Onder die producent staat al een wijn met de oude naam. Sla eerst de nieuwe naam op en verander daarna de producent.",
       "makerChanged": "Iemand anders heeft de producent intussen veranderd. Open de wijn opnieuw om dat te zien.",
       "makerBusy": "Het profiel of de prijs van deze wijn wordt nu opgezocht, dus de producent is niet veranderd. Probeer het over een paar minuten opnieuw.",
       "makerReviewed": "Er staat een gepubliceerde beoordeling van deze wijn, dus de producent kan niet veranderen. Die beoordeling moet eerst worden ingetrokken.",

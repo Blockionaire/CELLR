@@ -16,6 +16,9 @@
 --   wine_links                the verified link to a catalogue wine, or the remembered "it is not that one"
 --   catalog_evidence          by the trigger of 0024
 -- UNLINKED, kept as history: wine_record_origins of a record that names another maker than the new one.
+-- DETACHED from its tasting, and kept with its text and the moderator's decision: a review that is hidden or removed (0052).
+--   It is about the wine as it was named, so it cannot be published again on this one; the same happens when a tasting moves
+--   to another wine.
 -- STAYS: the wine's id and address, bottles and their places, tastings, wishes, favourites, photos, grapes, years and
 --   alcohol, region and appellation, other names, reminders, and the household's own value.
 -- Refused, with nothing changed (the answer says which):
@@ -125,6 +128,12 @@ begin
    order by o.owner_household_id nulls last limit 1;
   if same_wine is not null then return jsonb_build_object('result', 'conflict', 'wineId', same_wine); end if;
 
+  -- Held, and only then looked at: a review being published holds its tasting, so it was waited for above, and a new one waits
+  -- until this has ended; one being hidden or put back by a moderator is waited for here.
+  perform 1 from public.community_reviews r
+     join public.tastings t on t.id = r.tasting_id
+     join public.wine_vintages y on y.id = t.vintage_id
+    where y.wine_id = w.id order by r.id for update of r;
   if exists (select 1 from public.community_reviews r
                join public.tastings t on t.id = r.tasting_id
                join public.wine_vintages y on y.id = t.vintage_id
@@ -149,6 +158,10 @@ begin
   end;
   perform pg_catalog.set_config('cellr.correct_wine', '', true);
 
+  -- None of them is published (above). Detached, a moderator can no longer put one back, and its text stays.
+  update public.community_reviews r set tasting_id = null, updated_at = now()
+    from public.tastings t join public.wine_vintages y on y.id = t.vintage_id
+   where t.id = r.tasting_id and y.wine_id = w.id and r.status <> 'published';
   delete from public.wine_links where source_wine_id = w.id;
   update public.wine_record_origins o set unlinked_at = now(), unlinked_by = p_actor
    where o.wine_id = w.id and o.unlinked_at is null and private.normalize_text(o.record_producer) is distinct from maker;

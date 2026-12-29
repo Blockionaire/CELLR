@@ -116,6 +116,8 @@ export const KNOWN_MESSAGES = {
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",
   "You already have this wine under that producer. Move the bottles there instead.": "makerWine",
+  "Under that producer there is already a wine with the old name. Save the new name first, then change the producer.":
+    "makerOldName",
   "Someone else changed the producer in the meantime. Open the wine again to see it.":
     "makerChanged",
   "This wine's profile or price is being looked up right now, so the producer was not changed. Try again in a few minutes.":

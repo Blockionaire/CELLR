@@ -45,7 +45,7 @@ grant execute on all functions in schema test to public;
 do $$
 declare
   h uuid; h2 uuid; grape uuid; maker uuid; shared uuid; theirs uuid; w uuid; other uuid; w2 uuid; canon uuid; v19 uuid; v20 uuid;
-  v2 uuid; vc uuid; bottle uuid; tasting uuid; r jsonb;
+  v2 uuid; vc uuid; bottle uuid; tasting uuid; t20 uuid; t20b uuid; t2 uuid; hidden uuid; removed uuid; elsewhere uuid; r jsonb;
 begin
   perform test.mk_users(4);
   perform test.as_user(1); h := public.create_household('Home');
@@ -127,6 +127,19 @@ begin
   update private.ai_spend_claims set expires_at = clock_timestamp() - interval '1 second' where vintage_id = v20;
   insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
     values (tasting, test.uid(1), canon, 2019, 8, 'Lovely', '2026-12-01');
+  -- a hidden and a removed one beside it, and a hidden one of another wine
+  insert into public.tastings (household_id, user_id, vintage_id, score, tasted_at)
+    values (h, test.uid(2), v20, 3, now()) returning id into t20;
+  insert into public.tastings (household_id, user_id, vintage_id, score, tasted_at)
+    values (h, test.uid(2), v2, 4, now()) returning id into t2;
+  insert into public.tastings (household_id, user_id, vintage_id, score, tasted_at)
+    values (h, test.uid(1), v20, 3, now()) returning id into t20b;
+  insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on, status, status_reason)
+    values (t20, test.uid(2), canon, 2020, 3, 'Words a moderator hid', '2026-12-01', 'hidden', 'reports') returning id into hidden;
+  insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on, status, status_reason)
+    values (t20b, test.uid(1), canon, 2020, 3, 'Words a moderator removed', '2026-12-01', 'removed', 'spam') returning id into removed;
+  insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on, status, status_reason)
+    values (t2, test.uid(2), canon, 2019, 4, 'Of the other wine', '2026-12-01', 'hidden', 'reports') returning id into elsewhere;
   perform test.as_service();
   perform test.rec('maker: a published review rests on it: refused until its author takes it back',
     test.c_correct(2, w, grape, maker) = '{"result": "reviewed"}');
@@ -135,7 +148,8 @@ begin
     test.c_maker(w) = grape and test.c_known(v19) = '1 profile 2 prices 1 misses' and test.c_known(v20) = '1 profile 2 prices 1 misses'
     and exists (select 1 from public.wine_links l where l.source_wine_id = w)
     and (select count(*) from public.wine_record_origins o where o.wine_id = w and o.unlinked_at is null) = 2
-    and exists (select 1 from public.community_reviews c where c.tasting_id = tasting));
+    and exists (select 1 from public.community_reviews c where c.tasting_id = tasting)
+    and (select count(*) from public.community_reviews c where c.id in (hidden, removed) and c.tasting_id in (t20, t20b)) = 2);
   delete from public.community_reviews c where c.tasting_id = tasting;
 
   -- ---- corrected ----------------------------------------------------------------------------------------------------
@@ -155,6 +169,17 @@ begin
   perform test.rec('maker: a record of the old maker is unlinked and kept; one that names the new maker stays',
     (select string_agg(o.external_id || ' ' || (o.unlinked_at is null) || ' ' || coalesce(o.unlinked_by::text, '-'), ', ' order by o.external_id)
        from public.wine_record_origins o where o.wine_id = w) = 'RIGHT true -, WRONG false ' || test.uid(2));
+  perform test.rec('maker: a hidden and a removed review are detached, with their words and the moderator''s decision',
+    (select string_agg(concat_ws(' | ', c.status, c.status_reason, c.body, coalesce(c.tasting_id::text, 'detached')), ', ' order by c.status)
+       from public.community_reviews c where c.id in (hidden, removed))
+      = 'hidden | reports | Words a moderator hid | detached, removed | spam | Words a moderator removed | detached');
+  perform test.rec('maker: so neither can be published again',
+    test.error_of(format('select public.admin_moderate_community_review(%L, ''restore'', ''test'', ''test'')', hidden))
+      = '22023:this review''s tasting is gone or changed: it cannot be published again'
+    and test.error_of(format('select public.admin_moderate_community_review(%L, ''restore'', ''test'', ''test'')', removed))
+      = '22023:this review''s tasting is gone or changed: it cannot be published again');
+  perform test.rec('maker: a hidden review of another wine stays with its tasting',
+    exists (select 1 from public.community_reviews c where c.id = elsewhere and c.tasting_id = t2 and c.status = 'hidden'));
   perform test.rec('maker: bottles, years with their alcohol, tastings, wishes and favourites stay with the same wine',
     exists (select 1 from public.bottles b where b.id = bottle and b.vintage_id = v19)
     and (select count(*) from public.wine_vintages y where y.wine_id = w and y.abv = 13.5) = 2
@@ -193,11 +218,16 @@ begin
       = '23000:producer_id is immutable');
   perform set_config('cellr.correct_wine', w::text, true);
   perform test.rec('guard: nor to another household''s producer',
-    test.error_of(format('update public.wines set producer_id = %L where id = %L', theirs, w)) like '23%');
-  perform test.rec('guard: status, owner and origin stay fixed, whatever is set',
-    -- the producer is this household's, so 0074's check may be the one that refuses (23514)
-    test.error_of(format('update public.wines set owner_household_id = %L where id = %L', h2, w)) like '23%'
-    and test.error_of(format('update public.wines set origin = ''verified'' where id = %L', w)) like '23000:%');
+    -- 0074's check (catalog_scope) comes before the guard (wines_immutable): triggers go in the order of their names
+    test.error_of(format('update public.wines set producer_id = %L where id = %L', theirs, w)) = '23514:catalog_scope_mismatch');
+  perform test.rec('guard: status and origin stay fixed, whatever is set',
+    test.error_of(format('update public.wines set status = ''canonical'' where id = %L', w)) = '23000:status is immutable'
+    and test.error_of(format('update public.wines set origin = ''verified'' where id = %L', w)) = '23000:origin is immutable');
+  perform set_config('cellr.correct_wine', other::text, true);
+  perform test.rec('guard: so does the owner, also under a shared producer, where 0074''s check has nothing against it',
+    test.error_of(format('update public.wines set owner_household_id = %L where id = %L', h2, w)) = '23514:catalog_scope_mismatch'
+    and test.error_of(format('update public.wines set owner_household_id = %L where id = %L', h2, other))
+      = '23000:owner_household_id is immutable');
   perform set_config('cellr.correct_wine', '', true);
   perform set_config('cellr.reassign_wine', w::text, true);
   perform test.rec('guard: the admin''s own way is as narrow as it was: never from a household''s producer to a shared one',

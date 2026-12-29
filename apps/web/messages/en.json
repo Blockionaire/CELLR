@@ -1078,6 +1078,7 @@
       "placeExists": "You already have a place with that name.",
       "wineExists": "You already have a wine with that name from this producer.",
       "makerWine": "You already have this wine under that producer. Move the bottles there instead.",
+      "makerOldName": "Under that producer there is already a wine with the old name. Save the new name first, then change the producer.",
       "makerChanged": "Someone else changed the producer in the meantime. Open the wine again to see it.",
       "makerBusy": "This wine's profile or price is being looked up right now, so the producer was not changed. Try again in a few minutes.",
       "makerReviewed": "There is a published review of this wine, so its producer can't be changed. The review has to be taken back first.",

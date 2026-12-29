@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  knownMessage,
   UpdateWineSchema,
   type DomainError,
   type UpdateWine,
@@ -69,6 +70,41 @@ describe("whether a producer can be corrected here", () => {
     expect(await producers.available()).toBe(true);
     expect(correctProducer).toHaveBeenCalledTimes(3);
   });
+
+  it("closed to the server it is not offered any more: at once after a refusal, else within five minutes", async () => {
+    let at = 0;
+    const closed = { error: { code: "42501", message: "permission denied for function" } };
+    const { producers } = correction(
+      [{ data: { result: "not_found" } }, closed],
+      { known: null },
+      () => at,
+    );
+    expect(await producers.available()).toBe(true);
+    at = 5 * 60_000 - 1;
+    expect(await producers.available()).toBe(true);
+    at = 5 * 60_000;
+    expect(await producers.available()).toBe(false);
+
+    const tried = correction([{ data: { result: "not_found" } }, closed]);
+    expect(await tried.producers.available()).toBe(true);
+    expect((await failure(tried.producers.correct("w", "a", "b", false)))?.message).toBe(
+      "The producer can't be corrected here yet.",
+    );
+    expect(await tried.producers.available()).toBe(false);
+    expect(tried.correctProducer).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays offered when it was there and cannot be asked just now", async () => {
+    let at = 0;
+    const { producers } = correction(
+      [{ data: { result: "not_found" } }, { error: { code: "08006" } }],
+      { known: null },
+      () => at,
+    );
+    await producers.available();
+    at = 5 * 60_000;
+    expect(await producers.available()).toBe(true);
+  });
 });
 
 describe("what the database answers", () => {
@@ -83,6 +119,12 @@ describe("what the database answers", () => {
     ["something new", "INTERNAL"],
   ])("%s", (result, code) => {
     expect(refusalOf({ result })?.code ?? null).toBe(code);
+  });
+
+  it("a clash on the old name, while the edit gives a new one, is another wine: nothing is said of moving", () => {
+    const message = (renamed: boolean) => refusalOf({ result: "conflict" }, renamed)!.message;
+    expect(knownMessage(message(false))).toBe("makerWine");
+    expect(knownMessage(message(true))).toBe("makerOldName");
   });
 
   it("only what passes by itself can be tried again as it is", () => {
@@ -121,18 +163,23 @@ describe("an edit that corrects the producer", () => {
     there = [],
     available = true,
     refused,
+    ofHousehold = "h1",
   }: {
     wine?: WineSummary;
     there?: WineSummary[];
     available?: boolean;
     refused?: DomainError;
+    ofHousehold?: string;
   } = {}) {
     const calls: string[] = [];
+    const households: string[] = [];
+    const renames: boolean[] = [];
     let now = wine;
     const producers: ProducerCorrection = {
       available: async () => available,
-      current: async () => ({ id: "p-wrong", name: now.producer }),
-      correct: async (_wine, from, to) => {
+      current: async () => ({ id: "p-wrong", name: now.producer, householdId: ofHousehold }),
+      correct: async (_wine, from, to, renamed) => {
+        renames.push(renamed);
         if (refused) throw refused;
         calls.push(`correct ${from} -> ${to}`);
         now = { ...now, producer: to.replace("made ", "") };
@@ -145,8 +192,12 @@ describe("an edit that corrects the producer", () => {
         ids: [],
         missing: names.filter((n) => n === "Nonsense"),
       }),
-      findWinesByIdentity: async () => there,
-      findOrCreateProducer: async (_h: string, name: string) => {
+      findWinesByIdentity: async (household: string) => {
+        households.push(household);
+        return there;
+      },
+      findOrCreateProducer: async (household: string, name: string) => {
+        households.push(household);
         calls.push(`producer ${name}`);
         return `made ${name}`;
       },
@@ -158,7 +209,7 @@ describe("an edit that corrects the producer", () => {
     } as unknown as CellarRepository;
     const service = createCellarService(repo, { userId: "u1", producers });
     const edit = (patch: UpdateWine) => service.updateWine("w1", patch);
-    return { calls, edit };
+    return { calls, edit, households, renames };
   }
   const right = { producer: "Trimbach", producerWas: "Gewurztraminer" };
 
@@ -175,6 +226,21 @@ describe("an edit that corrects the producer", () => {
     const { calls, edit } = setup();
     expect(await edit(right)).toMatchObject({ producer: "Trimbach" });
     expect(calls).toEqual(["producer Trimbach", "correct p-wrong -> made Trimbach"]);
+  });
+
+  it("looks and makes in the household of the wine, also when another one is active", async () => {
+    const { edit, households } = setup({ ofHousehold: "h2" });
+    await edit(right);
+    expect(households).toEqual(["h2", "h2"]);
+  });
+
+  it("says whether the same edit renames the wine: another spelling of its name is no other name", async () => {
+    const { edit, renames } = setup();
+    await edit({ ...right, name: "RESERVE" });
+    expect(renames).toEqual([false]);
+    const other = setup();
+    await other.edit({ ...right, name: "Cuvée" });
+    expect(other.renames).toEqual([true]);
   });
 
   it("sent once more after a lost answer changes nothing more", async () => {

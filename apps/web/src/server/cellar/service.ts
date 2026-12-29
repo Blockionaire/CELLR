@@ -602,9 +602,9 @@ export function createCellarService(
    * Hangs a wine of the household's own under the producer who really made it (producer-correction.ts). The producer is
    * found or made as when a wine is added. False when that is its producer already: an edit sent once more after a
    * lost answer. `edit`: the name and country the same edit gives it, for the question whether that wine is there already.
+   * All of it in the household the wine is of, which is not the active one in a tab that was open before a switch.
    */
   const correctProducer = async (
-    householdId: string,
     wine: WineSummary,
     edit: Pick<UpdateWine, "name" | "countryCode">,
     producer: string,
@@ -620,6 +620,10 @@ export function createCellarService(
     if (!same(seen, wine.producer)) throw producerChanged();
     if (!producers || !(await producers.available()))
       throw new DomainError("CONFLICT", "The producer can't be corrected here yet.");
+    const from = await producers.current(wine.id);
+    if (!from?.householdId) throw new DomainError("NOT_FOUND");
+    if (!same(from.name, seen)) throw producerChanged();
+    const { householdId } = from;
     const wanted = {
       producer,
       name: edit.name ?? wine.name,
@@ -638,16 +642,13 @@ export function createCellarService(
       )
     )
       throw wineOfThatProducer();
-    const from = await producers.current(wine.id);
-    if (!from) throw new DomainError("NOT_FOUND");
-    if (!same(from.name, seen)) throw producerChanged();
     const to = await repo.findOrCreateProducer(
       householdId,
       producer,
       wanted.countryCode ?? null,
       own.some((w) => countryConflict(wanted.countryCode, w.countryCode)),
     );
-    await producers.correct(wine.id, from.id, to);
+    await producers.correct(wine.id, from.id, to, !same(wanted.name, wine.name));
     return true;
   };
   /** A repeated add whose bottles can no longer be read back: what was added cannot be told, and nothing is added. */
@@ -1369,7 +1370,7 @@ export function createCellarService(
 
     /** Corrects a wine the household added itself (the shared catalogue is read-only). */
     async updateWine(wineId: string, patch: UpdateWine): Promise<WineSummary> {
-      const { id: householdId } = await household();
+      await household();
       const shared = () =>
         new DomainError(
           "FORBIDDEN",
@@ -1393,7 +1394,7 @@ export function createCellarService(
       // the producer first: it is what can be refused, and then nothing else is changed either
       const corrected =
         producer !== undefined &&
-        (await correctProducer(householdId, wine, fields, producer, producerWas ?? ""));
+        (await correctProducer(wine, fields, producer, producerWas ?? ""));
       const changesFields = Object.values(fields).some((v) => v !== undefined);
       const updated = changesFields
         ? await repo.updateWine(wineId, fields)
