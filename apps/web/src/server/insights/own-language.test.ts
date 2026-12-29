@@ -78,12 +78,15 @@ function cellar({
   alone = true,
   texts: kept = null,
   searches = 1,
+  merged,
 }: {
   stored: InsightOutput | null;
   /** The household's texts in other languages (0101). Null: without that database step. */
   texts?: ProfileText[] | "unreadable" | null;
   /** How many searches an answer says it did. */
   searches?: number;
+  /** The profile a merge of two wines puts there while the AI is writing; "gone": taken away with a wrong producer. */
+  merged?: InsightOutput | "gone";
   shared?: Partial<Record<Locale, InsightOutput>>;
   alone?: boolean | "unknown" | (() => boolean);
 }) {
@@ -107,7 +110,8 @@ function cellar({
       texts.splice(i < 0 ? texts.length : i, 1, text);
       return kept !== null;
     },
-    saveInsight: async (_h: string, _v: string, i: InsightRow) => {
+    saveInsight: async (_h: string, _v: string, i: InsightRow, over: string | null) => {
+      if ((row?.generatedAt ?? null) !== over) return "changed";
       row = { ...i, myValueCents: null };
       saves.push(i.output!);
       return true;
@@ -125,6 +129,16 @@ function cellar({
   const llm = {
     generateObject: async (request: GenerateObjectRequest<unknown>) => {
       calls.push(request);
+      if (merged)
+        row =
+          merged === "gone"
+            ? { output: null, model: null, generatedAt: null, myValueCents: 700 }
+            : {
+                output: merged,
+                model: "m",
+                generatedAt: "2026-12-02T10:00:00Z",
+                myValueCents: 700,
+              };
       const asked: Locale = request.user.includes("Language: Dutch") ? "nl" : "en";
       return {
         ok: true as const,
@@ -359,6 +373,74 @@ describe("a household that keeps a text in more than one language (0101)", () =>
     expect((await w.reads("en").get("v1")).insight).toMatchObject({
       language: "en",
       output: { summary: WORDS.en.summary },
+    });
+  });
+
+  it("the text stored as theirs goes before a newer one that a merge brought along; between equals the newest", async () => {
+    const mine = profile("en", { tasting: "The one they know, with the taste of cedar." });
+    const w = cellar({
+      stored: profile("nl"),
+      texts: [text("und-1", profile("en"), "09"), text("en", mine), text("und-2", mine, "10")],
+    });
+    const { insight } = await w.reads("en").get("v1");
+    expect(insight?.output.tasting).toBe(mine.tasting);
+    expect(insight?.generatedAt).toBe("2026-12-05T10:00:00.000Z");
+    // one that says it is theirs and is not, is not theirs
+    const wrong = cellar({
+      stored: profile("nl"),
+      texts: [text("en", profile("nl"), "09"), text("und-1", profile("en")), text("und-2", mine)],
+    });
+    expect((await wrong.reads("en").get("v1")).insight?.output.tasting).toBe(WORDS.en.tasting);
+    const equals = cellar({
+      stored: profile("nl"),
+      texts: [text("und-1", profile("en")), text("und-2", mine, "06")],
+    });
+    expect((await equals.reads("en").get("v1")).insight?.output.tasting).toBe(mine.tasting);
+  });
+
+  it("a main text whose language is not clear: theirs is looked for and read, and else nothing is done by itself", async () => {
+    const unclear = profile("nl", { summary: "Cassis, cedar.", tasting: "Merlot." });
+    const w = cellar({ stored: unclear, texts: [text("en", profile("en"))], alone: false });
+    expect((await w.reads("en").get("v1")).insight).toMatchObject({
+      language: "en",
+      output: { summary: WORDS.en.summary },
+    });
+    // asking about it is asking about the one they read, which is current
+    expect((await w.reads("en").generate("v1")).insight?.language).toBe("en");
+
+    const none = await w.reads("nl").get("v1");
+    expect(none.insight).toMatchObject({ language: null, output: { summary: "Cassis, cedar." } });
+    expect(none.insight?.rewriteIn).toBeUndefined();
+    await w.reads("nl").generate("v1", { rewriteIn: "nl" });
+    expect(w.calls).toHaveLength(0);
+    expect(w.stored()).toEqual(unclear);
+  });
+
+  describe("two wines are merged while the AI is writing", () => {
+    it("the profile the merge put there stays, and the answer is kept next to it", async () => {
+      const w = cellar({ stored: null, texts: [], merged: profile("en"), alone: false });
+      const { insight } = await w.reads("nl").generate("v1");
+      expect(insight).toMatchObject({ language: "nl", output: { summary: WORDS.nl.summary } });
+      expect(w.stored()).toEqual(profile("en"));
+      expect(w.texts.map((t) => t.language)).toEqual(["nl"]);
+      expect((await w.reads("en").get("v1")).insight?.language).toBe("en");
+      expect(w.calls).toHaveLength(1);
+    });
+
+    it("without a place for it (0101) the stored one stays too, and the reader gets their answer this once", async () => {
+      const w = cellar({ stored: null, texts: null, merged: profile("en"), alone: false });
+      expect((await w.reads("nl").generate("v1")).insight?.language).toBe("nl");
+      expect(w.stored()).toEqual(profile("en"));
+      expect((await w.reads("nl").get("v1")).insight?.language).toBe("en");
+    });
+
+    it("a profile that was taken away because of a wrong producer does not come back", async () => {
+      const older = profile("en", { version: 1, flavors: [] });
+      const w = cellar({ stored: older, texts: [], merged: "gone" });
+      await w.reads("en").generate("v1");
+      expect(w.calls).toHaveLength(1);
+      expect(w.stored()).toBeNull();
+      expect(w.texts).toEqual([]);
     });
   });
 

@@ -5,8 +5,8 @@
 -- vintage_insights keeps one profile per household and vintage, and does not say in which language. That row stays what it
 -- is: the household's profile, which the server of before reads and writes as it did, and which the drinking window, the
 -- value and the grapes in lists come from. A second language stands here, next to it, so that nobody's text is taken away
--- when somebody else in the household reads another language. The server works without this table (it then rewrites only for
--- a person who is alone), so the order of the two is free.
+-- when somebody else in the household reads another language. This goes before the server: both work without the other, but
+-- only with the table is there a place for a text that would otherwise be replaced (the runbook says more).
 --
 -- 1. public.vintage_profile_texts: the same profile in another language, at most one per language.
 --    - The language is a code as in packages/domain/src/languages.ts, which has the list. Here only its form is checked, so
@@ -15,21 +15,23 @@
 --      household (the deletion of an account that is alone in one too), and with a correction of who made the wine
 --      (correct_wine_producer, 0100, deletes that row because its profile is about the maker that was wrong).
 --    - No person stands in it.
--- 2. Merging two wines keeps every text (private.move_profile_texts, called by merge_wines for each year).
+-- 2. Merging two wines keeps every text (private.move_profile_texts, called by merge_wines for each year), also the second
+--    one in a language both wines have. Only a text that is there already, word for word, is not kept twice.
 --
--- merge_wines is not written out here. It is taken as it is in the database, with one line added, so this is right with
--- 0096's text and with 0089's, and changes nothing else of either. When that text is not one this was written for, it stops,
--- and nothing of it is applied. A later migration that replaces merge_wines must have the line too; the tests see it when not.
+-- merge_wines is not written out here: it is taken as it is in the database, with one line added. That is exact, because
+-- both ends are pinned: the text it starts from has to be 0096's, and what comes out has to be the text that was reviewed.
+-- With anything else it stops, and nothing of this file is applied. A later migration that replaces merge_wines must have
+-- the line too; the tests see it when not.
 --
--- It uses nothing of 0096-0100. Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
+-- Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
 
 -- ---- 1. The texts ---------------------------------------------------------------------------------------------------
 create table public.vintage_profile_texts (
   household_id uuid        not null,
   vintage_id   uuid        not null,
-  -- 'en', 'nl', later 'pt-BR'; or 'und-1', 'und-2': kept in a merge, and in which language it is was not said ("undetermined").
-  -- The server tells that from the words, as it does for vintage_insights
+  -- 'en', 'nl', later 'pt-BR'; or 'und-1', 'und-2': kept in a merge, without saying in which language ("undetermined"): it
+  -- was a main profile, or this language had one already. The server tells it from the words, as for vintage_insights
   language     text        not null check (language ~ '^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$' and char_length(language) <= 35),
   -- as vintage_insights.output, already checked by the app
   output       jsonb       not null check (jsonb_typeof(output) = 'object' and pg_column_size(output) < 8192),
@@ -58,32 +60,44 @@ grant select, insert, update, delete on public.vintage_profile_texts to service_
 -- ---- 2. A merge keeps them ------------------------------------------------------------------------------------------
 -- For one year of the wine that goes (p_from) and the same year of the one that stays (p_to), before merge_wines moves the
 -- household's row of vintage_insights:
--- - a text in a language the wine that stays has none in moves along; where it has one, that one stays, as the profile does;
--- - when both have a profile of their own, merge_wines keeps the one of the wine that stays. The other may be in another
---   language, which SQL cannot tell, so it is kept here as "undetermined", unless exactly this text is there already.
+-- - a text in a language the wine that stays has none in moves along, with its language;
+-- - everything else is kept without one ('und-1', 'und-2'): the main profile, when both have one (merge_wines keeps that of
+--   the wine that stays, and SQL cannot tell the language of the other), a text in a language the wine that stays has too,
+--   and what an earlier merge kept so. Not when exactly this text is there already.
+-- A main profile that is no JSON object (vintage_insights never forbade it, and the app cannot read one) is not kept beside
+-- another, so a merge does not fail on it.
 create function private.move_profile_texts(p_household uuid, p_from uuid, p_to uuid) returns void
   language plpgsql set search_path = '' as $$
 declare
+  main jsonb;
   t record;
   n int := 1;
 begin
+  -- Both rows are held before anything is decided. merge_wines holds the wines and the years, but writing the profile of a
+  -- row that is there takes neither. So an answer being saved for the wine that stays is waited for here, and is then its
+  -- main profile. One that comes later waits for the merge, and the server saves only over what it saw.
+  perform 1 from public.vintage_insights i
+    where i.household_id = p_household and i.vintage_id in (p_from, p_to)
+    order by i.vintage_id for update;
+  select i.output into main from public.vintage_insights i where i.household_id = p_household and i.vintage_id = p_to;
+
   update public.vintage_profile_texts x set vintage_id = p_to
    where x.household_id = p_household and x.vintage_id = p_from and x.language !~ '^und-'
      and not exists (select 1 from public.vintage_profile_texts o
                       where o.household_id = p_household and o.vintage_id = p_to and o.language = x.language);
 
   for t in
-    select s.output, s.model, coalesce(s.generated_at, now()) as generated_at
+    select '' as place, s.output, s.model, coalesce(s.generated_at, s.created_at) as generated_at
       from public.vintage_insights s
-      join public.vintage_insights k on k.household_id = s.household_id and k.vintage_id = p_to and k.output is not null
-     where s.household_id = p_household and s.vintage_id = p_from and s.output is not null and s.output <> k.output
+     where s.household_id = p_household and s.vintage_id = p_from and main is not null and jsonb_typeof(s.output) = 'object'
     union all
-    select x.output, x.model, x.generated_at
+    select x.language, x.output, x.model, x.generated_at
       from public.vintage_profile_texts x
-     where x.household_id = p_household and x.vintage_id = p_from and x.language ~ '^und-'
+     where x.household_id = p_household and x.vintage_id = p_from
+    order by place
   loop
-    continue when exists (select 1 from public.vintage_profile_texts o
-                           where o.household_id = p_household and o.vintage_id = p_to and o.output = t.output);
+    continue when t.output = main or exists (select 1 from public.vintage_profile_texts o
+                                              where o.household_id = p_household and o.vintage_id = p_to and o.output = t.output);
     while exists (select 1 from public.vintage_profile_texts o
                    where o.household_id = p_household and o.vintage_id = p_to and o.language = 'und-' || n) loop
       n := n + 1;
@@ -91,6 +105,7 @@ begin
     insert into public.vintage_profile_texts (household_id, vintage_id, language, output, model, generated_at)
       values (p_household, p_to, 'und-' || n, t.output, t.model, t.generated_at);
   end loop;
+  -- what is left on p_from goes with its row of vintage_insights, which merge_wines takes out next
 end $$;
 revoke all on function private.move_profile_texts(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
@@ -98,14 +113,33 @@ revoke all on function private.move_profile_texts(uuid, uuid, uuid) from public,
 -- owner and rights: "create or replace" keeps them.
 do $patch$
 declare
-  whole  text := pg_catalog.pg_get_functiondef('public.merge_wines(uuid, uuid)'::regprocedure);
+  merging constant regprocedure := 'public.merge_wines(uuid, uuid)';
+  moving  constant regprocedure := 'private.move_profile_texts(uuid, uuid, uuid)';
+  -- the md5 of the function's text without carriage returns (a file with Windows line ends gives them)
+  text_0096 constant text := 'e15617ce304eb43208b0aed083f38ce0';
+  text_0101 constant text := 'e4a8e4e8a46106ba3d1f59ce80622b7a';
   anchor constant text := 'update public.bottles set vintage_id = tv where household_id = hid and vintage_id = sv.id;';
+  whole text := pg_catalog.pg_get_functiondef(merging);
 begin
-  if (length(whole) - length(replace(whole, anchor, ''))) <> length(anchor)
-     or position('private.move_profile_texts' in whole) > 0 then
-    raise exception '0101: merge_wines is not a text this was written for (0089 or 0096). Nothing was changed.';
+  if (select md5(replace(p.prosrc, E'\r', '')) from pg_catalog.pg_proc p where p.oid = merging) <> text_0096
+     or (length(whole) - length(replace(whole, anchor, ''))) <> length(anchor) then
+    raise exception '0101: merge_wines is not the text of 0096. Nothing was changed.';
   end if;
+
   execute replace(whole, anchor,
     '-- 0101: the profile in every language' || E'\n    '
     || 'perform private.move_profile_texts(hid, sv.id, tv);' || E'\n    ' || anchor);
+
+  -- What came out: the text that was reviewed, run as its owner with an empty search path, and an owner who may call the
+  -- function above, which nobody else may.
+  if not exists (
+    select 1 from pg_catalog.pg_proc m join pg_catalog.pg_proc h on h.oid = moving
+     where m.oid = merging
+       and md5(replace(m.prosrc, E'\r', '')) = text_0101
+       and m.prosecdef and m.proconfig = array['search_path=""']
+       and not h.prosecdef and h.proconfig = array['search_path=""']
+       and m.proowner = h.proowner
+       and has_schema_privilege(m.proowner, 'private', 'usage') and has_function_privilege(m.proowner, h.oid, 'execute')) then
+    raise exception '0101: merge_wines did not come out as reviewed (its text, owner, search path or rights). Nothing was changed.';
+  end if;
 end $patch$;

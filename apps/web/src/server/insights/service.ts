@@ -387,6 +387,9 @@ export function createInsightsService(deps: InsightsDeps) {
    * shared one in theirs, both for free. The shared one is shown and not kept. Else the stored one, and whether it can be
    * written in theirs: always when the household has a place for a second text, and otherwise only for somebody who is alone
    * in it, since it would take the text away. Never asks the AI; when anything cannot be read, it is as stored.
+   *
+   * When it is not clear which language the stored one is in, the household's own text in theirs still goes before it. If
+   * there is none it stays as stored: nothing is offered in its place, since it may well be theirs already.
    */
   async function inTheirLanguage(
     stored: VintageInsightView,
@@ -395,12 +398,13 @@ export function createInsightsService(deps: InsightsDeps) {
     detail: VintageDetail,
   ): Promise<VintageInsightView> {
     const { insight } = stored;
-    if (!insight?.language) return stored;
+    if (!insight) return stored;
     const mine = await deps.locale().then(profileLanguage, () => null);
     if (mine === null || insight.language === mine) return stored;
     const texts = await deps.repo.listTexts(householdId, vintageId).catch(() => "failed" as const);
     const own = texts && texts !== "failed" ? textIn(texts, mine) : null;
     if (own) return withText(stored, own, mine, detail);
+    if (!insight.language) return stored;
     const shared = await deps.repo.getShared(vintageId, mine).catch(() => null);
     const profile = shared?.profile
       ? reusableInsight(shared.profile.output, {
@@ -559,13 +563,19 @@ export function createInsightsService(deps: InsightsDeps) {
         : null;
       if (shared?.profile && profile) {
         // A save that cannot be made is not an error here: the wine simply has no profile yet, as before.
+        // Nor one that is not needed any more, because a profile came meanwhile.
         await deps.repo
-          .saveInsight(id, vintageId, {
-            output: { ...profile, value: null },
-            model: shared.profile.model,
-            generatedAt: shared.profile.generatedAt,
-            cacheResult: "hit",
-          })
+          .saveInsight(
+            id,
+            vintageId,
+            {
+              output: { ...profile, value: null },
+              model: shared.profile.model,
+              generatedAt: shared.profile.generatedAt,
+              cacheResult: "hit",
+            },
+            found.row?.generatedAt ?? null,
+          )
           .catch(() => false);
       }
       return view(id, currency, vintageId, detail);
@@ -630,10 +640,12 @@ export function createInsightsService(deps: InsightsDeps) {
       const foreign = written !== null && written !== mine;
       // In another language than the person's. Then this is about the household's text in theirs, which stands next to that
       // one (0101): the one there is, or the one they ask for now. Every other ask stays about the stored one, in its own
-      // language.
-      const texts = foreign ? await deps.repo.listTexts(id, vintageId) : null;
+      // language. When that language is not clear, only the one there is counts: it is what they read.
+      const texts =
+        main?.output && written !== mine ? await deps.repo.listTexts(id, vintageId) : null;
       const own = texts && textIn(texts, mine);
-      const beside = texts !== null && (own !== null || (rewriteIn === mine && !automatic));
+      const beside =
+        texts !== null && (own !== null || (foreign && rewriteIn === mine && !automatic));
       const row = beside ? own : main;
       const stored = row?.output ?? null;
       // Without that database step the household has one text per vintage: it is only written again in theirs when nobody
@@ -660,12 +672,22 @@ export function createInsightsService(deps: InsightsDeps) {
        */
       const mayReplace = async () => beside || !foreign || language === written || (await alone());
       let unkept: VintageInsightView["insight"] = null;
-      const save = async (insight: Parameters<InsightsRepository["saveInsight"]>[2]) => {
+      type Answer = Parameters<InsightsRepository["saveInsight"]>[2];
+      /** False: another profile came in its place meanwhile (two wines were merged), and that one stays as it is. */
+      const save = async (insight: Answer): Promise<boolean> => {
         const saved = beside
           ? await deps.repo.saveText(id, vintageId, { ...insight, language: mine })
-          : await deps.repo.saveInsight(id, vintageId, insight);
+          : await deps.repo.saveInsight(id, vintageId, insight, main?.generatedAt ?? null);
         if (!saved) throw new DomainError("INTERNAL", NOT_READY);
+        return saved !== "changed";
       };
+      /**
+       * Then an answer that was paid for is kept next to that one. Not when there is no profile at all any more: what this
+       * one was about was taken away (the producer was corrected). Nor without a place for it (0101).
+       */
+      const saveNextToIt = async (insight: Answer): Promise<boolean> =>
+        Boolean((await deps.repo.getInsight(id, vintageId))?.row?.output) &&
+        (await deps.repo.saveText(id, vintageId, { ...insight, language }));
       /**
        * Keeps the shared profile for this household, if there is a good one. `eligible`: whether this vintage's
        * profile can be shared at all; null when that could not be read just now.
@@ -844,16 +866,12 @@ export function createInsightsService(deps: InsightsDeps) {
         const generatedAt = new Date().toISOString();
         // Paid for; kept only for the household it was asked for, while the person is still in it.
         await stillThere();
-        if (await mayReplace()) {
-          await save({
-            output,
-            model: result.usage.model,
-            generatedAt,
-            ...(shareable ? { cacheResult: "miss" as const } : {}),
-          });
-        } else {
-          unkept = { output, model: result.usage.model, generatedAt, language, rewriteIn: null };
-        }
+        const paid = { output, model: result.usage.model, generatedAt };
+        const kept =
+          (await mayReplace()) &&
+          ((await save({ ...paid, ...(shareable ? { cacheResult: "miss" as const } : {}) })) ||
+            (await saveNextToIt(paid)));
+        if (!kept) unkept = { ...paid, language, rewriteIn: null };
 
         // Offer it to every household when it is this exact wine, researched and sure, and agrees with the wine.
         // The fresh profile itself is offered (never one merged with this household's older text or value).

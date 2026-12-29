@@ -3267,7 +3267,7 @@ cleared with their picture, and harm nothing. Removing the column is a later for
 `canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment. With `violates check
 constraint "wine_bottle_art_original_check"` a picture has a name the server never gave: stop, and look at that row.
 
-## 2v. Release 0101 (a household's wine profile in more than one language): after 0100, in any order with the server
+## 2v. Release 0101 (a household's wine profile in more than one language): after 0100, before 0102 and before the server
 
 One file, `20270120000101_vintage_profile_texts.sql`, applied with the owner's go after a review. It adds one table,
 `public.vintage_profile_texts`, one private function, `private.move_profile_texts`, and one line in `merge_wines`. No other
@@ -3277,32 +3277,51 @@ table, column, policy or right changes, and applying it changes no row.
 gets a text in the other's language, and writing it again would take it away from the other (`LANGUAGE.md`). With this table
 the second language stands next to the first.
 
-| What                                                                         | After 0101                                                                                                                         |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| The profile in `vintage_insights`                                            | stays the household's profile. Drinking windows, values and lists come from it, as before                                          |
-| A text in another language                                                   | a row of its own, at most one per language. Written only when a member taps the button for it, by the server only                  |
-| Who may read it                                                              | the members of the household                                                                                                       |
-| Two wines merged                                                             | every language is kept. Where both had one, that of the wine that stays; a second main text is kept as "language not said" (`und`) |
-| The wine, the vintage or the household deleted, also with somebody's account | goes with it                                                                                                                       |
-| The producer corrected (0100)                                                | goes with the profile, which is about the maker that was wrong                                                                     |
-| The export ("your data")                                                     | has every text, by the wine's name, with its language                                                                              |
-| Another language in the app, later                                           | no migration for this table: it checks the form of a language code, not a list                                                     |
+| What                                                                         | After 0101                                                                                                                        |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The profile in `vintage_insights`                                            | stays the household's profile. Drinking windows, values and lists come from it, as before                                         |
+| A text in another language                                                   | a row of its own, at most one per language. Written only when a member taps the button for it, by the server only                 |
+| Who may read it                                                              | the members of the household                                                                                                      |
+| Two wines merged                                                             | every text is kept. Where both had one, that of the wine that stays is shown and the other is kept as "language not said" (`und`) |
+| The wine, the vintage or the household deleted, also with somebody's account | goes with it                                                                                                                      |
+| The producer corrected (0100)                                                | goes with the profile, which is about the maker that was wrong                                                                    |
+| The export ("your data")                                                     | has every text, by the wine's name, with its language                                                                             |
+| Another language in the app, later                                           | no migration for this table: it checks the form of a language code, not a list                                                    |
 
-**Beside 0096 to 0100.** It uses nothing of them, but it comes after them:
+**What a merge does with the texts, exactly.** The main profile stays the one of the wine that stays; when that one has none,
+it is the other's. A text in a language the wine that stays has none in comes along with its language. Everything else is
+kept without one (`und-1`, `und-2`): the other's main profile, a text in a language both had, and what an earlier merge kept
+so. Only a text that is there already, word for word, is not kept twice. A main profile that is no JSON object is not kept
+beside another (the app cannot read one, and the check below counts them). For the reader, a text that is stored in their
+language goes before one that only its words say it of; between equals the newest.
+
+**A profile that is being written while two wines are merged.** Writing over a row of `vintage_insights` that is there does
+not wait for the wine or the year a merge holds, only for the row. So the merge holds both rows before it decides what stays:
+an answer that comes just before is waited for and is then the main profile, with the other's beside it. For one that comes
+just after, the new server writes only over the profile the person saw when they asked. When the merge put another there, that
+one stays and the answer is kept beside it. (`scripts/db-avatar-and-merge-concurrency.sh`, cases ah to ak.)
+
+**Beside 0096 to 0102.** The order is 0100, 0101, 0102:
 
 - **0096 replaces the whole text of `merge_wines`.** This file does not write that function out. It takes the one in the
-  database and adds one line, so 0096's text stays exactly what it is. It knows 0089's text and 0096's; with any other it
-  stops and nothing is applied. **The other way round is wrong:** 0096 applied after this one would drop the line again.
-  The same holds for every later migration that replaces `merge_wines`: it must have the line. The database test
-  `99_vintage_profile_texts` fails when it is gone.
+  database and adds one line, so 0096's text stays exactly what it is. Both ends are pinned by their md5: it starts from
+  0096's text and no other, and what comes out has to be the text that was reviewed, with the same owner, the empty search
+  path, and an owner who may call the new function. With anything else it stops and nothing is applied. **The other way round
+  is wrong:** 0096 applied after this one would drop the line again. The same holds for every later migration that replaces
+  `merge_wines`, 0102 the first: it comes after this one and must have the line. The database test `99_vintage_profile_texts`
+  fails when it is gone.
 - **0098** keeps the profiles shared by everyone. Those are another table and stay as they are: a member still sees a shared
   one in their language for free, and it is not copied to here.
 - **0100** deletes the household's row of `vintage_insights` and makes a new one with only the own value. The texts hang
   under that row, so they go too, without 0100 knowing them.
 
-**The order with the server.** Free. The server of before does not know the table and reads and writes the one profile as it
-did. The new server without the table does what the one before did: only somebody who is alone in the household can have a
-text written again, and it replaces the other. It sees by itself when the table is there.
+**The order with the server.** The database first, on each target. Nothing breaks the other way round, but a text can go: the
+new server without the table has one place per wine, as before, so somebody who is alone in the household and has a text
+written in their language replaces the other one, and a merge keeps one of two. With the table there first, that never
+happens. The server of before does not know the table and reads and writes the one profile as it did; a merge already keeps
+every text. One gap is left until the new server runs: an answer of the old one that comes just after a merge still goes over
+the profile the merge put there, as it does today. So do not leave long between the two. The new server sees by itself when
+the table is there.
 
 **Before you start.** A review and the owner's yes; the checks are green on the head, the database tests among them; a recent
 production backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows **0100 as the last
@@ -3324,6 +3343,10 @@ from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
 
 -- nothing of this is there yet: both null
 select to_regclass('public.vintage_profile_texts'), to_regprocedure('private.move_profile_texts(uuid, uuid, uuid)');
+
+-- main profiles that are no JSON object: 0. More: stop and look at them. A merge does not fail on one, but does not keep it
+-- beside another either, and the app shows none of them
+select count(*) from public.vintage_insights where jsonb_typeof(output) <> 'object';
 
 -- write these down: the numbers, and who may run merge_wines
 select (select count(*) from public.vintage_insights) as profiles, (select count(*) from public.vintage_valuations) as prices,
@@ -3358,8 +3381,8 @@ from pg_class c where c.oid = 'public.vintage_profile_texts'::regclass;
 select polname, polcmd from pg_policy where polrelid = 'public.vintage_profile_texts'::regclass;   -- vintage_profile_texts_select, r
 ```
 
-and the numbers again: the same as before, apart from what people did in between. (Rows can be more than 0 when the new
-server already runs and somebody tapped the button.)
+and the numbers again: the same as before, apart from what people did in between. (Rows can be more than 0 when somebody
+merged two wines that both had a profile since.)
 
 **Stop rules.** Stop, and apply nothing further, when a check above gives another answer; when staging's test below differs
 from what it says; or when, after production, merging two wines fails or somebody misses a text. The second language is
@@ -3375,16 +3398,19 @@ has one more row for the first text and one for the second. Merge that wine into
 read their own language. Delete the wine: no row is left for it in `vintage_profile_texts`.
 
 **Rolling back.** Put back the server of before first: it does not use the table. The table can stay. Taking it away is a new
-migration, which writes 0096's `merge_wines` back before it drops the function and the table, and it deletes texts that were
-paid for: export them first.
+migration: it takes the line out of `merge_wines` before it drops the function and the table, and it deletes texts that were
+paid for, so export them first. **Take out that one line, from the text that is in the database then.** Do not put 0096's
+whole `merge_wines` back: once 0102 is applied that would also undo what 0102 changed in it.
 
 **If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0101 is applied. "merge_wines
-is not a text this was written for" means that somebody changed that function: find out who and why before anything else. A
-lock timeout: rerun it.
+is not the text of 0096" means that somebody changed that function, or that a later migration went first: find out which
+before anything else. "did not come out as reviewed" means that its owner, search path or rights are not the usual ones: the
+same. A lock timeout: rerun it.
 
 **Known and accepted.**
 
-- The language of the main profile is still told from its words, as before. When it is not clear, nothing is offered.
+- The language of the main profile is still told from its words, as before. When it is not clear, the household's own text in
+  the reader's language is shown if there is one; otherwise the main one is shown as it is, and nothing is offered.
 - A text kept by a merge as `und-1`, `und-2` is found by its words too. One that no member can read as their language stays
   in the table and in the export, and is shown to nobody.
 - While one member's profile of a wine is being written, another member who asks for that wine in another language waits, and

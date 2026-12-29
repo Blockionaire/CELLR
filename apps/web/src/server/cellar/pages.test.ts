@@ -491,6 +491,15 @@ describe("the pages of many wines in one answer", () => {
     const [first] = (await pages.pages(ids(1))).items;
     expect(first!.insight.insight).toMatchObject({ language: "nl", rewriteIn: null });
     expect(first!.insight.insight).toEqual((await one(id("v", 1))).insight.insight);
+
+    // also next to a stored one whose language is not clear, and without a text of theirs that one is as it is
+    const unclear = profile({ summary: "Cassis, cedar.", tasting: "Merlot." });
+    tables.vintage_insights = [1, 2].map((n) => insight(n, { output: unclear }));
+    expect(await summaries("nl")).toEqual(["nl", null]);
+    const again = services(tables, {}, "nl");
+    const items = (await again.pages.pages(ids(1, 2))).items.map((i) => i.insight.insight);
+    expect(items[0]).toEqual((await again.one(id("v", 1))).insight.insight);
+    expect(items[1]).toEqual((await again.one(id("v", 2))).insight.insight);
   });
 
   it("a database step not taken yet says so as the single routes do; another failure is an error, never half a page", async () => {

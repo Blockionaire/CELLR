@@ -283,12 +283,13 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     },
 
     // checked by the service before it gets here; written by the server, with whether it came from the shared cache
-    saveInsight: (householdId, vintageId, insight) =>
+    saveInsight: (householdId, vintageId, insight, over) =>
       server().saveProfile(householdId, vintageId, {
         output: insight.output as Json,
         model: insight.model,
         generatedAt: insight.generatedAt,
         cacheResult: insight.cacheResult,
+        over,
       }),
 
     async listTexts(householdId, vintageId) {

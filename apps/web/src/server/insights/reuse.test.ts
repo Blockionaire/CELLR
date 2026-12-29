@@ -262,6 +262,7 @@ describe("reuse: a profile from what already exists", () => {
     const service = createInsightsService({
       repo: {
         getInsight: async () => ({ row }),
+        listTexts: async () => null,
         listValuations: async () => [],
         getPriceMiss: async () => null,
       } as unknown as InsightsRepository,

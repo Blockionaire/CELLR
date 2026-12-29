@@ -53,14 +53,23 @@ export function toProfileTexts(
 export const languageOf = ({ language, output }: ProfileText): string | null =>
   languageOfProfile(output) ?? (language.startsWith("und-") ? null : language);
 
-/** The one in this language. The newest when there are more. */
+/**
+ * The one in this language. When there are more, the one that is stored as such goes before one a merge brought along, which
+ * only its words say it of: a merge keeps what the household had about the wine that stays. Between equals, the newest.
+ */
 export const textIn = (
   texts: readonly ProfileText[],
   language: ProfileLanguage,
-): ProfileText | null =>
-  texts
-    .filter((t) => languageOf(t) === language)
-    .sort((a, b) => Date.parse(b.generatedAt) - Date.parse(a.generatedAt))[0] ?? null;
+): ProfileText | null => {
+  const said = (t: ProfileText) => Number(t.language === language);
+  return (
+    texts
+      .filter((t) => languageOf(t) === language)
+      .sort(
+        (a, b) => said(b) - said(a) || Date.parse(b.generatedAt) - Date.parse(a.generatedAt),
+      )[0] ?? null
+  );
+};
 
 /** The page with this text instead of the stored one. What the wine is worth is not a matter of language: it stays. */
 export const withText = (

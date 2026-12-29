@@ -258,8 +258,9 @@ export function createCellarPages(deps: CellarPagesDeps) {
           currency,
           now: at,
         });
-        const foreign = stored.insight?.language != null && stored.insight.language !== mine;
-        const own = mine && foreign ? textIn(texts?.get(id) ?? [], mine) : null;
+        // also when it is not clear which language the stored one is in, as on the wine's own page
+        const other = stored.insight !== null && stored.insight.language !== mine;
+        const own = mine && other ? textIn(texts?.get(id) ?? [], mine) : null;
         return {
           page,
           insight: mine && own ? withText(stored, own, mine, page) : stored,

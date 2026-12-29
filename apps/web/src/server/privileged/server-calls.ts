@@ -170,7 +170,13 @@ const storedSources = (sources: readonly ValuationSource[]) =>
  */
 export function profileWrites(userId: string) {
   return {
-    /** The profile, and whether it came from the shared cache (the server's own measurement, 0078). */
+    /**
+     * The profile, and whether it came from the shared cache (the server's own measurement, 0078).
+     *
+     * `over`: `generated_at` of the profile the person saw when they asked, null when there was none. An answer takes a
+     * minute, and two wines can be merged meanwhile (0096, 0101); writing over a row waits for the merge and then finds
+     * its text. So this writes over what was seen and nothing else: "changed" when something else is there by now.
+     */
     async saveProfile(
       householdId: string,
       vintageId: string,
@@ -179,8 +185,9 @@ export function profileWrites(userId: string) {
         model: string;
         generatedAt: string;
         cacheResult?: "hit" | "miss" | undefined;
+        over: string | null;
       },
-    ): Promise<boolean> {
+    ): Promise<boolean | "changed"> {
       const db = writer();
       await assertMember(db, userId, householdId);
       const values = {
@@ -191,17 +198,24 @@ export function profileWrites(userId: string) {
           ? { cache_result: profile.cacheResult, cache_checked_at: new Date().toISOString() }
           : {}),
       };
-      // Update the row if there is one, else insert it. Someone who inserted it a moment ago: update theirs.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const updated = await db
+      // Update the row if it is still as it was seen, else insert it. A row that came meanwhile (the household's own value, or
+      // a merge) is looked at once more: without a profile it takes this one.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const row = db
           .from("vintage_insights")
           .update(values)
           .eq("household_id", householdId)
-          .eq("vintage_id", vintageId)
-          .select("id");
+          .eq("vintage_id", vintageId);
+        const updated = await (
+          profile.over === null
+            ? row.is("generated_at", null)
+            : row.eq("generated_at", profile.over)
+        ).select("id");
         if (updated.error && isMissingTable(updated.error)) return false;
         if (updated.error) throw mapDbError(updated.error);
         if (updated.data.length > 0) return true;
+        // the one that was seen is gone or another: this answer was about that one
+        if (profile.over !== null) return "changed";
         const inserted = await db
           .from("vintage_insights")
           .insert({ household_id: householdId, vintage_id: vintageId, ...values });
@@ -209,7 +223,7 @@ export function profileWrites(userId: string) {
         if (isMissingTable(inserted.error)) return false;
         if (inserted.error.code !== "23505") throw mapDbError(inserted.error);
       }
-      throw new Error("could not save the insight");
+      return "changed";
     },
 
     /**

@@ -59,9 +59,14 @@ language than the person's (`server/insights/service.ts`), they see, in this ord
    call. The new text is kept next to the other, for every member who reads that language. It never happens by itself, for
    one wine or for many.
 
+When it is not clear which language the main one is in, the household's own text in theirs is still looked for and shown. If
+there is none, the main one stays as it is and nothing is offered: it may well be theirs already.
+
 So nobody's text is taken away, and a wine is paid for at most once per language in a household. What a wine is worth, when it
-drinks well and its grapes in the lists come from the main profile, whoever looks. Merging two wines keeps every language;
-the texts go with the wine, the household, and a corrected producer (`MIGRATIONS.md` §2v). The export has them all.
+drinks well and its grapes in the lists come from the main profile, whoever looks. Merging two wines keeps every text, also a
+second one in the same language, which then has no language with it; of those, the one stored as the reader's language is
+shown first. An answer that arrives after such a merge never replaces the profile the merge put there: it is kept next to it.
+The texts go with the wine, the household, and a corrected producer (`MIGRATIONS.md` §2v). The export has them all.
 
 **A database without 0101** has one place per wine. The button is then only there for somebody who is alone in the household,
 and the new text replaces the old. That is checked again right before: when somebody joined while it was being written, the

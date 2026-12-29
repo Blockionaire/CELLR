@@ -7,6 +7,8 @@ const { calls, answers, service } = vi.hoisted(() => {
   const answers = {
     members: 1,
     updated: [] as Array<{ id: string }>,
+    /** What the next update finds, once an insert was tried. */
+    updatedNext: null as Array<{ id: string }> | null,
     insertError: null as { code: string } | null,
     memberError: null as { code: string; message: string } | null,
   };
@@ -18,7 +20,7 @@ const { calls, answers, service } = vi.hoisted(() => {
         calls.push({ table, op, args });
         return chain;
       };
-    for (const op of ["eq", "update"]) chain[op] = record(op);
+    for (const op of ["eq", "is", "update"]) chain[op] = record(op);
     chain.select = (...args: unknown[]) => {
       calls.push({ table, op: "select", args });
       if (table === "household_members") {
@@ -41,6 +43,7 @@ const { calls, answers, service } = vi.hoisted(() => {
     for (const op of ["insert", "upsert"])
       chain[op] = async (...args: unknown[]) => {
         calls.push({ table, op, args });
+        answers.updated = answers.updatedNext ?? answers.updated;
         return { error: answers.insertError };
       };
     return chain;
@@ -63,6 +66,7 @@ beforeEach(() => {
   calls.length = 0;
   answers.members = 1;
   answers.updated = [];
+  answers.updatedNext = null;
   answers.insertError = null;
   answers.memberError = null;
 });
@@ -84,7 +88,12 @@ describe("the server's calls as the person", () => {
 });
 
 describe("wine profiles and valuations, written by the server (0079)", () => {
-  const profile = { output: { summary: "x" }, model: "m", generatedAt: "2026-12-21T10:00:00Z" };
+  const profile = {
+    output: { summary: "x" },
+    model: "m",
+    generatedAt: "2026-12-21T10:00:00Z",
+    over: null as string | null,
+  };
   const valuation = {
     lowCents: 1000,
     highCents: 2000,
@@ -157,6 +166,39 @@ describe("wine profiles and valuations, written by the server (0079)", () => {
       ["vintage_id", vintage],
     ]);
     expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("writes only over the profile that was seen: one that came meanwhile stays (0101)", async () => {
+    const seen = "2026-12-01T10:00:00.123456+00:00";
+    const condition = () =>
+      calls
+        .filter((c) => c.table === "vintage_insights" && c.args[0] === "generated_at")
+        .map((c) => [c.op, ...c.args]);
+    const save = (over: string | null) =>
+      profileWrites(me).saveProfile(home, vintage, { ...profile, over });
+
+    answers.updated = [{ id: "row" }];
+    await expect(save(seen)).resolves.toBe(true);
+    expect(condition()).toEqual([["eq", "generated_at", seen]]);
+
+    // another one, or none any more: nothing is written, and none is put back
+    calls.length = 0;
+    answers.updated = [];
+    await expect(save(seen)).resolves.toBe("changed");
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+
+    // there was none, and there is one by now
+    calls.length = 0;
+    answers.insertError = { code: "23505" };
+    await expect(save(null)).resolves.toBe("changed");
+    expect(condition()).toEqual([
+      ["is", "generated_at", null],
+      ["is", "generated_at", null],
+    ]);
+
+    // the row that came meanwhile has only the household's own value: it takes the profile
+    answers.updatedNext = [{ id: "row" }];
+    await expect(save(null)).resolves.toBe(true);
   });
 
   it("a text in another language (0101): for a member only, one per language, and false before its table", async () => {

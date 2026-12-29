@@ -28,7 +28,7 @@ grant execute on all functions in schema test to public;
 do $$
 declare
   h1 uuid; h2 uuid; code text; p uuid; p2 uuid; cp uuid; canon uuid; cv15 uuid; a uuid; b uuid; c uuid; w2 uuid;
-  a15 uuid; a16 uuid; a17 uuid; b15 uuid; b16 uuid; b17 uuid; c15 uuid; o15 uuid; l text; bad text; put text; def text;
+  a15 uuid; a16 uuid; a17 uuid; a18 uuid; b15 uuid; b16 uuid; b17 uuid; b18 uuid; c15 uuid; o15 uuid; l text; bad text; put text; def text;
 begin
   perform test.mk_users(3);
   perform test.as_api_caller(1); h1 := public.create_household('One'); code := public.create_invite(h1);
@@ -49,8 +49,10 @@ begin
   insert into public.wine_vintages (wine_id, year) values (a, 2015) returning id into a15;
   insert into public.wine_vintages (wine_id, year) values (a, 2016) returning id into a16;
   insert into public.wine_vintages (wine_id, year) values (a, 2017) returning id into a17;
+  insert into public.wine_vintages (wine_id, year) values (a, 2018) returning id into a18;
   insert into public.wine_vintages (wine_id, year) values (b, 2015) returning id into b15;
   insert into public.wine_vintages (wine_id, year) values (b, 2017) returning id into b17;
+  insert into public.wine_vintages (wine_id, year) values (b, 2018) returning id into b18;
   insert into public.wine_vintages (wine_id, year) values (c, 2015) returning id into c15;
   perform test.as_api_caller(2);
   insert into public.producers (name, status, owner_household_id, origin) values ('Two Estate', 'provisional', h2, 'user_entered') returning id into p2;
@@ -117,6 +119,9 @@ begin
   -- 2016: only the wine that goes has that year; 2017: both have the very same profile (taken from the shared ones)
   perform test.put_main(h1, a16, 'A16'); perform test.put_text(h1, a16, 'nl', 'A16 nl');
   perform test.put_main(h1, a17, 'Same'); perform test.put_text(h1, a17, 'nl', 'A17 nl'); perform test.put_main(h1, b17, 'Same');
+  -- 2018: the same Dutch text on both; the profile of the wine that goes is no profile at all (nothing ever forbade that)
+  insert into public.vintage_insights (household_id, vintage_id, output, model) values (h1, a18, '"a word"', 'm');
+  perform test.put_text(h1, a18, 'nl', 'Same nl'); perform test.put_main(h1, b18, 'B18'); perform test.put_text(h1, b18, 'nl', 'Same nl');
 
   perform test.as_api_caller(3);
   perform test.rec('merge: goes through with texts on both, also when the deferred check is made',
@@ -124,13 +129,14 @@ begin
   perform test.su();
   select id into b16 from public.wine_vintages where wine_id = b and year = 2016;
   perform test.rec('merge: the profile of the wine that stays stays', test.main(h1, b15) = 'B15');
-  perform test.rec('merge: a language it had stays its own, one it lacked comes along, the rest is kept without a language',
-    test.summaries(h1, b15) = 'A15, A15 fr, A15 older, B15 nl, B15 older'
-    and test.texts(h1, b15) like 'fr=A15 fr, nl=B15 nl, und-1=B15 older, und-2=%, und-3=%');
+  perform test.rec('merge: a language it had stays its own, one it lacked comes along, and every other text is kept without a language',
+    test.texts(h1, b15) = 'fr=A15 fr, nl=B15 nl, und-1=B15 older, und-2=A15, und-3=A15 nl, und-4=A15 older');
   perform test.rec('merge: a year only the other had comes over whole', test.main(h1, b16) = 'A16' and test.texts(h1, b16) = 'nl=A16 nl');
   perform test.rec('merge: the same profile is not kept twice', test.main(h1, b17) = 'Same' and test.texts(h1, b17) = 'nl=A17 nl');
+  perform test.rec('merge: nor the same text in a language both have; and what is no profile does not stop a merge',
+    test.main(h1, b18) = 'B18' and test.texts(h1, b18) = 'nl=Same nl');
   perform test.rec('merge: nothing is left behind',
-    (select count(*) from public.vintage_profile_texts where vintage_id in (a15, a16, a17)) = 0);
+    (select count(*) from public.vintage_profile_texts where vintage_id in (a15, a16, a17, a18)) = 0);
   perform test.rec('merge: and another wine keeps its own', test.texts(h1, c15) = 'nl=C nl 2');
 
   -- into the shared catalogue, where another household has its own about the same vintage
@@ -139,7 +145,7 @@ begin
   perform test.rec('merge: into a catalogue wine too', test.commit_error_of(format('select public.merge_wines(%L, %L)', b, canon)) = '');
   perform test.su();
   perform test.rec('merge: ...with every text, under the household''s own profile of it',
-    test.main(h1, cv15) = 'B15' and test.summaries(h1, cv15) = 'A15, A15 fr, A15 older, B15 nl, B15 older');
+    test.main(h1, cv15) = 'B15' and test.summaries(h1, cv15) = 'A15, A15 fr, A15 nl, A15 older, B15 nl, B15 older');
   perform test.rec('merge: ...and the other household''s are untouched', test.main(h2, cv15) = 'Two' and test.texts(h2, cv15) = 'nl=Two nl');
 
   -- merge_wines is what it was, with the one line. A later migration that replaces it must keep that line.
@@ -147,10 +153,10 @@ begin
   perform test.rec('merge: merge_wines moves the texts, once, before it touches a year''s bottles',
     (select count(*) from regexp_matches(def, 'private\.move_profile_texts\(', 'g')) = 1
     and position('private.move_profile_texts(' in def) < position('update public.bottles set vintage_id' in def));
-  perform test.rec('merge: and is still closed to sessions, runs as its owner and pins its search path',
+  perform test.rec('merge: and is still closed to sessions, runs as its owner and with an empty search path',
     not has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute')
     and not has_function_privilege('anon', 'public.merge_wines(uuid, uuid)', 'execute')
-    and (select prosecdef and proconfig::text like '%search_path=%' from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure));
+    and (select prosecdef and proconfig = array['search_path=""'] from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure));
 
   -- ---- what they go with ---------------------------------------------------------------------------------------------
   -- a corrected producer (0100) deletes the profile and keeps the household's own value in a new row
@@ -172,4 +178,36 @@ begin
     not exists (select 1 from pg_constraint k where k.conrelid = 'public.vintage_profile_texts'::regclass
                  and k.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)));
 end $$;
+
+-- ---- the line in merge_wines: the migration's own block, on a merge_wines it may meet ----------------------------------
+select test.su();
+\set patch `sed -n '/^do \$patch\$/,/^end \$patch\$;/p' :'root'/supabase/migrations/20270120000101_vintage_profile_texts.sql`
+\set merge_0096 `sed -n '/^create or replace function public.merge_wines(/,/^end \$\$;/p' :'root'/supabase/migrations/20270115000096_merge_keeps_data.sql`
+create function pg_temp.has_line() returns boolean language sql as
+  $f$ select prosrc like '%move_profile_texts%' from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure $f$;
+savepoint clean;
+
+select test.rec('line: a merge_wines that has it already is refused',
+  test.error_of(:'patch') = 'P0001:0101: merge_wines is not the text of 0096. Nothing was changed.');
+rollback to clean;
+
+select test.rec('line: (0096''s text is put back)', test.error_of(:'merge_0096') = '');
+select test.rec('line: (and does not have it)', not pg_temp.has_line());
+select test.rec('line: 0096''s text gets it, and comes out as reviewed', test.error_of(:'patch') = '');
+select test.rec('line: (it is there)', pg_temp.has_line());
+rollback to clean;
+
+select test.rec('line: (0096''s text with a change of somebody else)',
+  test.error_of(replace(:'merge_0096', 'moved := moved + n;', 'moved := moved + n; -- changed by hand')) = ''
+  and :'merge_0096' like '%moved := moved + n;%');
+select test.rec('line: a text nobody reviewed is refused, also when the place for the line is there',
+  test.error_of(:'patch') = 'P0001:0101: merge_wines is not the text of 0096. Nothing was changed.');
+select test.rec('line: ...and is left as it was', not pg_temp.has_line());
+rollback to clean;
+
+select test.rec('line: (0096''s text that looks in public by itself)', test.error_of(:'merge_0096') = '');
+alter function public.merge_wines(uuid, uuid) set search_path = public;
+select test.rec('line: another search path than the empty one is refused',
+  test.error_of(:'patch') like 'P0001:0101: merge_wines did not come out as reviewed%');
+select test.rec('line: ...and nothing of it stays', not pg_temp.has_line());
 rollback;
