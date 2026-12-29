@@ -678,6 +678,7 @@ describe("what a merge would take away", () => {
   const row = (id: string, status: string, abv: number | null, grapes: number[]) => ({
     id,
     status,
+    owner_household_id: status === "canonical" ? null : "the wine's own household",
     wine_vintages: [{ year: 2015, abv }],
     wine_grapes: grapes.map((grape_id) => ({ grape_id, pct: null })),
   });
@@ -696,7 +697,7 @@ describe("what a merge would take away", () => {
       db as unknown as Parameters<typeof createCellarRepository>[0],
       calls as unknown as Parameters<typeof createCellarRepository>[1],
     );
-    return { losses: await repo.mergeLosses("house", SOURCE, TARGET), asked };
+    return { losses: await repo.mergeLosses(SOURCE, TARGET), asked };
   };
 
   it("tells the two wines apart, whatever order they are answered in, and counts the reviews of the one that goes", async () => {
@@ -705,7 +706,13 @@ describe("what a merge would take away", () => {
       2,
     );
     expect(losses).toEqual({ shared: true, grapes: true, alcohol: true, reviews: 2 });
-    expect(asked).toEqual([["house", SOURCE]]);
+    // of the household the wine is of, whichever one is active
+    expect(asked).toEqual([["the wine's own household", SOURCE]]);
+  });
+  it("refuses a catalogue wine as the one that goes, as the merge does, and counts nothing", async () => {
+    await expect(
+      lossesOf([row(SOURCE, "canonical", null, []), row(TARGET, "provisional", null, [])]),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   it("answers null when one of the two is not there for this person", async () => {
     expect((await lossesOf([row(SOURCE, "provisional", 13.5, [7])])).losses).toBeNull();

@@ -483,7 +483,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter=@cellr/web...
-      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack --reporter=verbose
+      # And what the screen says a merge of two wines would lose, next to what that merge then does.
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack merge-losses.stack --reporter=verbose
       - if: always()
         run: supabase stop --no-backup
 

@@ -932,8 +932,8 @@ export function createCellarService(
 
     /** What merging these two would take away for good, so that the screen can say it first. Changes nothing. */
     async mergeLosses(sourceWineId: string, intoWineId: string): Promise<MergeLosses> {
-      const { id } = await household();
-      const losses = await repo.mergeLosses(id, sourceWineId, intoWineId);
+      await household();
+      const losses = await repo.mergeLosses(sourceWineId, intoWineId);
       if (!losses) throw new DomainError("NOT_FOUND", "We couldn't find that wine.");
       return losses;
     },

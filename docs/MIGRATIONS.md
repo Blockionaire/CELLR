@@ -2609,16 +2609,18 @@ checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` sho
 two reviews and the owner's yes name.
 
 ```bash
-git fetch origin main
-git rev-parse origin/main:supabase/migrations/20270115000096_merge_keeps_data.sql   # the reviewed blob
-git hash-object supabase/migrations/20270115000096_merge_keeps_data.sql             # the same: this is what is sent
+git fetch origin
+git hash-object supabase/migrations/20270115000096_merge_keeps_data.sql                # this is what is sent
+git rev-parse origin/main:supabase/migrations/20270115000096_merge_keeps_data.sql      # the same, once it is merged
+git rev-parse <PR head>:supabase/migrations/20270115000096_merge_keeps_data.sql        # before that: the reviewed commit
 ```
 
 Another hash means another text: stop, and have that one reviewed. Then, read-only, on each target:
 
 ```sql
 -- the function is exactly 0089's: true. False: somebody changed it since; stop, this release would undo that change
-select md5(prosrc) = 'f3748e1c0470358a1a797472865e4382' as is_0089
+-- (without carriage returns, which a file applied from Windows may have)
+select md5(replace(prosrc, E'\r', '')) = 'f3748e1c0470358a1a797472865e4382' as is_0089
 from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure;
 
 -- write these numbers down
@@ -2633,7 +2635,7 @@ select (select count(*) from public.wines) as wines, (select count(*) from publi
 `pnpm db:types:check` (no difference: the signature is the same). Then, read-only:
 
 ```sql
-select position('0096: the grapes' in p.prosrc) > 0                                    as is_0096,    -- t
+select md5(replace(p.prosrc, E'\r', '')) = '83747af24a2e67b8109411e059d0ad76'         as is_0096,    -- t
        p.prosecdef and p.proconfig = array['search_path=""']                           as settings,   -- t
        has_function_privilege('authenticated', p.oid, 'execute')                       as signed_in,  -- f
        has_function_privilege('anon', p.oid, 'execute')                                as visitor,    -- f

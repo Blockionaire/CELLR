@@ -849,26 +849,30 @@ export function createCellarRepository(
       return Number(data ?? 0);
     },
 
-    async mergeLosses(householdId, sourceWineId, targetWineId) {
-      const [facts, reviews] = await Promise.all([
-        db
-          .from("wines")
-          .select("id, status, wine_vintages(year, abv), wine_grapes(grape_id, pct)")
-          .in("id", [sourceWineId, targetWineId]),
-        server().publishedReviewsOn(householdId, sourceWineId),
-      ]);
-      if (facts.error) throw mapDbError(facts.error);
+    async mergeLosses(sourceWineId, targetWineId) {
+      const { data, error } = await db
+        .from("wines")
+        .select(
+          "id, status, owner_household_id, wine_vintages(year, abv), wine_grapes(grape_id, pct)",
+        )
+        .in("id", [sourceWineId, targetWineId]);
+      if (error) throw mapDbError(error);
       const [source, target] = [sourceWineId, targetWineId].map((id) => {
-        const wine = facts.data.find((w) => w.id === id);
+        const wine = data.find((w) => w.id === id);
         return wine
           ? {
+              householdId: wine.owner_household_id,
               shared: wine.status === "canonical",
               grapes: wine.wine_grapes.map((g) => ({ id: g.grape_id, pct: g.pct })),
               years: wine.wine_vintages.map((v) => ({ year: v.year, abv: v.abv })),
             }
           : null;
       });
-      return source && target ? { ...mergeFactsLost(source, target), reviews } : null;
+      if (!source || !target) return null;
+      // only a household's own wine is ever merged away (merge_wines refuses it too)
+      if (!source.householdId) throw new DomainError("FORBIDDEN");
+      const reviews = await server().publishedReviewsOn(source.householdId, sourceWineId);
+      return { ...mergeFactsLost(source, target), reviews };
     },
 
     async listGone(householdId, limit) {
