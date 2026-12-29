@@ -19,9 +19,14 @@ function accounts(start: Record<string, { locale: string; name?: string | null }
 }
 
 /** One launch of the app on a phone that keeps `file`. The session starts as "restoring", as auth/session.ts has it. */
-function launch(server: ReturnType<typeof accounts>, file = fakeTextFile(), phone: Locale = "en") {
+function launch(
+  server: ReturnType<typeof accounts>,
+  file = fakeTextFile(),
+  phone: Locale = "en",
+  began = fakeTextFile(),
+) {
   const device = { locale: phone };
-  const language = createLanguage(file, () => device.locale);
+  const language = createLanguage(file, () => device.locale, began);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let snapshot: SessionSnapshot = { status: "restoring", userId: null };
   const listeners = new Set<() => void>();
@@ -50,6 +55,7 @@ function launch(server: ReturnType<typeof accounts>, file = fakeTextFile(), phon
     language,
     client,
     file,
+    began,
     device,
     patch,
     /** What the session does when it finds somebody in the Keychain. */
@@ -118,11 +124,15 @@ describe("which language wins", () => {
       ],
     ],
   )("%s", (_, before, me, phone, wins) => {
-    expect(decide(before, { ...a, ...me }, phone)?.locale).toBe(wins);
+    expect(decide(before, { ...a, ...me }, phone, true)?.locale).toBe(wins);
+  });
+
+  it("no record, but this app has kept one before: the account's", () => {
+    expect(decide(null, a, "en", false)?.locale).toBe("nl");
   });
 
   it("nothing is decided for an account without a name: onboarding saves the language with it", () => {
-    expect(decide(null, { ...a, displayName: null }, "nl")).toBeNull();
+    expect(decide(null, { ...a, displayName: null }, "nl", true)).toBeNull();
   });
 });
 
@@ -137,6 +147,57 @@ describe("the app and the account speak one language", () => {
     expect(app.shown()).toBe("en");
     await app.ask("a");
     expect(app.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, (file: ReturnType<typeof fakeTextFile>) => void]>([
+    ["lost, or cleaned up at launch", (file) => file.remove()],
+    ["unreadable", (file) => file.write("not json")],
+  ])(
+    "a record that is %s later on: the account's wins, nothing is written over it",
+    async (_, hurt) => {
+      const server = accounts({ a: { locale: "nl" } });
+      const first = launch(server);
+      first.signIn("a");
+      await first.ask("a");
+      hurt(first.file);
+      const second = launch(server, first.file, "en", first.began);
+      second.restore("a");
+      await second.ask("a");
+      expect(second.shown()).toBe("nl");
+      expect(second.patch).not.toHaveBeenCalled();
+      expect(server.all.get("a")!.locale).toBe("nl");
+    },
+  );
+
+  it("a record from the version before the marker gets it at the start, though no language changes", async () => {
+    const server = accounts({ a: { locale: "nl" } });
+    const before = launch(server);
+    before.signIn("a");
+    await before.ask("a");
+    before.began.remove(); // that version never wrote it
+    const updated = launch(server, before.file, "en", before.began);
+    expect(updated.began.read()).not.toBeNull();
+    // the record is lost later on: the account's language wins, not the phone's
+    updated.file.remove();
+    const later = launch(server, updated.file, "en", updated.began);
+    later.restore("a");
+    await later.ask("a");
+    expect(later.shown()).toBe("nl");
+    expect(later.patch).not.toHaveBeenCalled();
+  });
+
+  it("when it cannot be told whether one was kept before, the account's wins too", async () => {
+    const began = {
+      ...fakeTextFile(),
+      read: () => {
+        throw new Error("no access");
+      },
+    };
+    const app = launch(accounts({ a: { locale: "nl" } }), fakeTextFile(), "en", began);
+    app.restore("a");
+    await app.ask("a");
+    expect(app.shown()).toBe("nl");
+    expect(app.patch).not.toHaveBeenCalled();
   });
 
   it("signing in on another phone brings the account's language, and writes nothing", async () => {
@@ -164,7 +225,7 @@ describe("the app and the account speak one language", () => {
     expect(second.shown()).toBe("nl"); // at once, without internet too
   });
 
-  it("a choice made without internet is shown at once, survives a restart, and is saved when it can be", async () => {
+  it("a choice whose save failed is shown all the same, survives a restart, and is saved when it can be", async () => {
     const server = accounts({ a: { locale: "en" } });
     const first = launch(server);
     first.signIn("a");
@@ -188,9 +249,14 @@ describe("the app and the account speak one language", () => {
     const app = launch(server);
     app.signIn("a");
     await app.ask("a");
+    const wine = (part: string) => ["wine", "a", "house", "v1", part];
+    for (const part of ["insight", "extras"]) app.client.setQueryData(wine(part), {});
     server.all.set("a", { locale: "nl" });
     await app.ask("a");
     expect(app.shown()).toBe("nl");
+    // a wine's profile comes in the account's language, so it is read again; the rest of the page is not
+    expect(app.client.getQueryState(wine("insight"))?.isInvalidated).toBe(true);
+    expect(app.client.getQueryState(wine("extras"))?.isInvalidated).toBe(false);
     expect(app.patch).not.toHaveBeenCalled();
   });
 

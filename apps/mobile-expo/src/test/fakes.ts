@@ -179,7 +179,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     keptScan: { wipe: async () => undefined },
     listWish: new ListWish(),
     review,
-    language: createLanguage(fakeTextFile(), () => "en"),
+    language: createLanguage(fakeTextFile(), () => "en", fakeTextFile()),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy, review };
 }

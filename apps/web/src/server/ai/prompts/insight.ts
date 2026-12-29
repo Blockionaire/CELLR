@@ -4,6 +4,7 @@ import {
   INSIGHT_EVIDENCE,
   PAIRING_KINDS,
   RawInsightSchema,
+  type LanguageInEnglish,
   type RawInsight,
 } from "@cellr/domain";
 
@@ -42,7 +43,7 @@ export function insightUserMessage(facts: {
   region: string | null;
   country: string | null;
   appellation: string | null;
-  language: "English" | "Dutch";
+  language: LanguageInEnglish;
   /** False when asked without web search: then there is nothing to research and no sources to give. */
   research?: boolean;
 }): string {
