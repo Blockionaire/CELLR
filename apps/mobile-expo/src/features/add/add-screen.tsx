@@ -386,7 +386,7 @@ function DetailsStep({
       />
       <NearWines
         body={t("mobile.add.nearTyped")}
-        bottles={own.bottles}
+        beside={{ years: own.years, year: typedYear(details.year, details.nv) }}
         near={near}
         onPick={onPick}
         t={t}

@@ -106,6 +106,7 @@ export function CheckList({
   lines,
   fields,
   near,
+  have,
   onPick,
   onSeen,
 }: {
@@ -114,6 +115,8 @@ export function CheckList({
   fields: Pick<DraftFields, "type"> | null;
   /** Named at the line about the cellar, each with a way to choose it. */
   near?: LooksLike | undefined;
+  /** After a scan: which years of such a wine are there (have-it.ts), so another year is never taken for this bottle. */
+  have?: ((wineId: string) => string | null) | undefined;
   onPick?: ((wine: WineSummary) => void) | undefined;
   /** The person looked at a label that was hard to read: that line has no field to lead to. */
   onSeen?: (() => void) | undefined;
@@ -215,6 +218,9 @@ export function CheckList({
                     <div key={wine.id} data-testid="near-wine" className="flex flex-col gap-2">
                       <p id={`near-${wine.id}`} className="text-small font-medium text-ink">
                         {`${wine.producer} · ${wine.name}`}
+                        {have?.(wine.id) && (
+                          <span className="block font-normal text-ink-2">{have(wine.id)}</span>
+                        )}
                       </p>
                       <Button
                         type="button"

@@ -2002,6 +2002,11 @@
       "singleHint": "Eén etiket, één wijn. Bij het controleren zeg je hoeveel flessen.",
       "batchHint": "Tot 20 wijnen achter elkaar: een foto per etiket, gelezen terwijl je doorgaat. Daarna controleren en toevoegen."
     },
+    "have": {
+      "same": "Je hebt deze wijn van {year}: {count, plural, one {# fles} other {# flessen}}.",
+      "other": "Je hebt deze wijn, van {years}. Deze fles is van een ander jaar ({year}): dat jaar komt erbij.",
+      "unknown": "Je hebt deze wijn, van {years}."
+    },
     "why": {
       "catalog_identity": "Precies deze naam in de CELLR-catalogus",
       "alias": "Gevonden op een andere naam van deze wijn",

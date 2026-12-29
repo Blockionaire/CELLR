@@ -1,4 +1,10 @@
-import { formatVintage, shareWord, type AddBottlesResult, type ScanResult } from "@cellr/domain";
+import {
+  formatVintage,
+  shareWord,
+  type AddBottlesResult,
+  type HaveIt,
+  type ScanResult,
+} from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import type { StartResult } from "../../scan/flow";
 import { PermissionDeniedError } from "../../scan/flow";
@@ -14,6 +20,24 @@ import { errorText, type Translate } from "../places/copy";
  */
 
 export type { Translate };
+
+const YEARS_SHOWN = 6;
+
+/**
+ * Which years of a suggested wine are in the cellar beside the bottle in hand, as the website says it: "You have this
+ * wine, from 2016". Null when there is none of it, or the cellar is not known.
+ */
+export function haveText(t: Translate, have: HaveIt | null): string | null {
+  if (have === null) return null;
+  if (have.kind === "same")
+    return t("scan.have.same", { year: formatVintage(have.year), count: have.bottles });
+  const years =
+    have.years.slice(0, YEARS_SHOWN).map(formatVintage).join(", ") +
+    (have.years.length > YEARS_SHOWN ? ", …" : "");
+  return have.kind === "other"
+    ? t("scan.have.other", { year: formatVintage(have.year), years })
+    : t("scan.have.unknown", { years });
+}
 
 /** "14:32", in the person's own clock. */
 export function clockTime(at: number, locale: string): string {

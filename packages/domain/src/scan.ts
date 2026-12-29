@@ -190,10 +190,11 @@ const grapesNamed = (text: string | null): string[] => {
 };
 
 /**
- * What to start the "new wine" form with: the best name the label gives, never an empty one. The producer is empty when
- * what was read as one is a grape or a kind of wine (`producerDoubt`), or when only the wine's name could stand in and
- * that is one too: a "Gewurztraminer" by "Gewurztraminer" can never be found or priced. A place that was read as the
- * producer stays, for the check at the field (field-checks.ts): estates are called after places.
+ * What to start the "new wine" form with: the best name the label gives, never an empty one. The producer is empty, and so
+ * asked for, when none was read: the wine's name does not stand in for it (owner, 29 December 2026). It is empty as well
+ * when what was read as one is a grape or a kind of wine (`producerDoubt`): a "Gewurztraminer" by "Gewurztraminer" can
+ * never be found or priced. A place that was read as the producer stays, for the check at the field (field-checks.ts):
+ * estates are called after places.
  */
 export function suggestWine(facts: LabelFacts): {
   producer: string;
@@ -220,7 +221,7 @@ export function suggestWine(facts: LabelFacts): {
       : !facts.producer && facts.name && named
         ? { value: facts.name, what: named }
         : null;
-  const producer = producerDoubt ? "" : (facts.producer ?? facts.name ?? "");
+  const producer = producerDoubt ? "" : (facts.producer ?? "");
   const name =
     facts.name ?? producerDoubt?.value ?? facts.appellation ?? facts.region ?? facts.producer ?? "";
   const inName = facts.grapes.length > 0 ? [] : grapesNamed(facts.name);

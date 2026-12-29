@@ -99,6 +99,8 @@ export * from "./sommelier-plan";
 export * from "./record-suggestions";
 export * from "./record-fill";
 export * from "./near-wine";
+export * from "./same-wine";
+export * from "./wine-years";
 export * from "./price-missing";
 export * from "./server-profile-wait";
 export * from "./record-text";

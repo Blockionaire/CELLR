@@ -183,6 +183,9 @@ const slip = (a: string, b: string) => {
   return max > 0 && editDistance(a, b, max) <= max;
 };
 
+/** The same two comparisons for the gate before a suggestion (same-wine.ts). */
+export { difference as wordsOnlyIn, slip as slippedLetter };
+
 /**
  * Signs in a name that are not letters, digits or ordinary punctuation: the stars of "Auslese **", the plus of
  * "Syrah +". Normalising drops them, yet they often tell two bottlings apart, so names that differ in them are

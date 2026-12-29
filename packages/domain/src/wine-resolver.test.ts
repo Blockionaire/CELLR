@@ -37,16 +37,12 @@ describe("the household's own wine is 'found' only when nothing read contradicts
     expect(resolveWine(facts(), [own()]).status).toBe("exact_candidate");
   });
 
-  it("a Reserva or Gran Reserva label of the plain wine: a choice, never found", () => {
+  it("a Reserva or Gran Reserva label of the plain wine: another wine, so not suggested at all", () => {
     for (const name of ["Tinto Fino Reserva", "Tinto Fino Gran Reserva"]) {
       // what the score alone decided before
       expect(matchLabel(facts({ name }), [own()]).outcome).toBe("found");
-      const safe = matchLabelSafely(facts({ name }), [own()]);
-      expect(safe.outcome).toBe("choose");
-      expect(safe.matches.map((m) => m.wine.id)).toEqual(["own-1"]);
-      const resolved = resolveWine(facts({ name }), [own()]);
-      expect(resolved.status).toBe("ambiguous");
-      expect(resolved.candidates[0]!.reasons).toContain("other_bottling");
+      expect(matchLabelSafely(facts({ name }), [own()])).toEqual({ outcome: "new", matches: [] });
+      expect(resolveWine(facts({ name }), [own()]).status).toBe("not_found");
     }
   });
 

@@ -1,6 +1,6 @@
-import { normalizeText } from "./cellar";
 import { identityRelation, type IdentityRelation } from "./catalog-identity";
 import type { CatalogSearchHit } from "./catalog-search";
+import { makerRead, mayBeThisWine } from "./same-wine";
 import { countryRead, type LabelFacts } from "./scan";
 
 /**
@@ -26,9 +26,8 @@ export const RECORD_REASONS = [
   "name_variant",
   /** Alike letter for letter, not the same words: a misread or another wine. */
   "similar_name",
-  /** A word makes it another bottling (Réserve, a second wine, a colour). Offered last. */
+  /** Another bottling, and another name of that producer. No longer offered; kept for answers stored before. */
   "other_bottling",
-  /** The name differs; only the producer and the search connect them. */
   "producer_only",
   /** The source lists the year read off the label. */
   "vintage_listed",
@@ -45,30 +44,19 @@ export interface RecordSuggestion {
   vintageListed: boolean | null;
 }
 
-/** Best first. A contradiction (`different_producer`, `different_type`, `different_country`) is never offered. */
-const ORDER: Partial<Record<IdentityRelation, number>> = {
-  same: 0,
-  variant: 1,
-  uncertain: 2,
-  different_wine: 3,
-  different_cuvee: 4,
-};
+/** Best first. Another wine, producer, colour or country is never offered. */
+const ORDER = { same: 0, variant: 1, uncertain: 2 } as const;
 
-const REASON: Partial<Record<IdentityRelation, RecordReason>> = {
+const REASON: Record<keyof typeof ORDER, RecordReason> = {
   same: "same_name",
   variant: "name_variant",
   uncertain: "similar_name",
-  different_cuvee: "other_bottling",
-  different_wine: "producer_only",
 };
 
-/** With no wine name read, the producer relations that still say "this producer". */
-const PRODUCER_ONLY: ReadonlySet<IdentityRelation> = new Set(["same", "variant"]);
-
 /**
- * The provider records among `hits` that may be the wine on this label, best first, at most `most`. A record whose
- * colour or country contradicts what was read is left out (a red label never suggests a white wine); a misread
- * producer is tolerated only as far as the search itself matched it. The search's order breaks ties.
+ * The provider records among `hits` that may be the wine on this label, best first, at most `most`: only one of the
+ * producer and the name that were read (same-wine.ts), and none whose colour or country contradicts what was read (a
+ * red label never suggests a white wine). The search's order breaks ties.
  */
 export function suggestRecordsForReading(
   facts: Pick<LabelFacts, "producer" | "name" | "type" | "countryCode" | "year"> &
@@ -76,35 +64,23 @@ export function suggestRecordsForReading(
   hits: readonly CatalogSearchHit[],
   most: number = RECORD_SUGGESTIONS.most,
 ): RecordSuggestion[] {
-  const producer = facts.producer ?? facts.name ?? "";
-  if (normalizeText(producer) === "") return [];
+  const producer = makerRead(facts);
+  if (producer === null) return [];
+  // a label that gives the wine no name of its own: called by its appellation, as a new wine is
+  const name = facts.name ?? facts.appellation ?? facts.region ?? producer;
   const countryCode = countryRead({ region: null, appellation: null, ...facts });
   const out: Array<RecordSuggestion & { rank: number; at: number }> = [];
   hits.forEach((hit, at) => {
     if (hit.kind !== "record" || !hit.provider || !hit.recordId) return;
     if (facts.type && hit.type && facts.type !== hit.type) return;
     if (countryCode && hit.countryCode && countryCode !== hit.countryCode) return;
-    // the label's producer (or its only big name) against the record. Without a wine name on the label the producer
-    // must be the record's: compared with the record's own name on both sides, so only the producer can differ
-    // (review of Sprint 004B: "Castello Banfi" must never be offered another Castello's wine). Sprint 004C: and the
-    // same producer, or a spelling of it — not one letter off ("uncertain"), which would make "only the producer
-    // matches" untrue; a name on the label is what lets a person weigh a slipped letter.
-    const relation = facts.name
-      ? identityRelation(
-          { producer, name: facts.name, type: facts.type, countryCode },
-          { producer: hit.producer, name: hit.name, type: hit.type, countryCode: hit.countryCode },
-        ).relation
-      : PRODUCER_ONLY.has(
-            identityRelation(
-              { producer, name: hit.name },
-              { producer: hit.producer, name: hit.name },
-            ).relation,
-          )
-        ? "different_wine"
-        : "different_producer";
+    // the producer and the name that were read, both: never another wine of this producer, nor another producer's
+    if (!mayBeThisWine(facts, hit)) return;
+    const found = identityRelation({ producer, name }, { producer: hit.producer, name: hit.name });
+    // the gate forgives a little more than the relation does (a "Fratelli", the appellation in one of the names)
+    const relation = found.relation in ORDER ? (found.relation as keyof typeof ORDER) : "uncertain";
     const rank = ORDER[relation];
-    if (rank === undefined) return;
-    const reasons: RecordReason[] = [REASON[relation]!];
+    const reasons: RecordReason[] = [REASON[relation]];
     const listed = hit.vintages ?? [];
     const vintageListed =
       facts.year !== null && listed.length > 0 ? listed.includes(facts.year) : null;

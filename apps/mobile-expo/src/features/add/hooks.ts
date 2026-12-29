@@ -1,4 +1,4 @@
-import type { WineSummary } from "@cellr/domain";
+import type { WineSummary, WineYears } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fetchCellar, fetchMe } from "../../api/cellar";
@@ -66,6 +66,8 @@ export function useStore<T>(store: { get(): T; subscribe(listener: () => void): 
 export interface OwnCellar {
   wines: WineSummary[];
   bottles: ReadonlyMap<string, number>;
+  /** And of which years. */
+  years: WineYears;
   /** Whether the cellar is known: without it nothing says that a wine is not there. */
   loaded: boolean;
 }

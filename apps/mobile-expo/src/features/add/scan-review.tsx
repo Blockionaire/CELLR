@@ -3,6 +3,7 @@ import {
   countryName,
   inCellarOf,
   recordDifferences,
+  sameYearFirst,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
@@ -146,13 +147,14 @@ export function ScanReview({
   const used = draft.record;
   const record = recordOf(result, used);
   const origins = newWineOrigins(review, draft.fields, used);
+  // which years of a wine are there already, beside the year of this bottle as it stands below
+  const beside = { years: own.years, year: typedYear(yearText, nv) };
   const detailOf = (w: WineSummary) =>
-    wineDetail(w, {
-      why: whyOf(result, w.id),
-      bottles: own.bottles.get(w.id) ?? 0,
-      locale,
-      t,
-    });
+    wineDetail(w, { why: whyOf(result, w.id), beside, locale, t });
+  // by the year as read, so that they do not change places under the finger while a year is typed
+  const facts = result.facts;
+  const readYear = facts?.nonVintage ? null : (facts?.year ?? undefined);
+  const offered = sameYearFirst(review.offered, own.years, readYear);
   // compared with the whole cellar: after the key is drawn, never before it
   const typed = useDeferredValue(draft.fields);
   const near = useMemo(
@@ -184,7 +186,7 @@ export function ScanReview({
   const nearly = (
     <NearWines
       body={t("scan.chooseBody")}
-      bottles={own.bottles}
+      beside={beside}
       near={near}
       onPick={(wine) => flow.choose({ kind: "existing", wine })}
       t={t}
@@ -233,7 +235,7 @@ export function ScanReview({
 
           {review.offered.length > 0 ? (
             <View accessibilityRole="radiogroup" style={styles.list}>
-              {review.offered.map((wine) => (
+              {offered.map((wine) => (
                 <WineOption
                   detail={detailOf(wine)}
                   disabled={wineLocked}

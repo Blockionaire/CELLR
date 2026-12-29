@@ -250,6 +250,11 @@
       "singleHint": "One label, one wine. Say how many bottles when you check it.",
       "batchHint": "Up to 20 wines in a row: a photo per label, read while you go on. Then check and add them."
     },
+    "have": {
+      "same": "You have this wine from {year}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "You have this wine, from {years}. This bottle is of another year ({year}): that year is added beside it.",
+      "unknown": "You have this wine, from {years}."
+    },
     "why": {
       "catalog_identity": "Exactly this name in the CELLR catalogue",
       "alias": "Matched on another name of this wine",

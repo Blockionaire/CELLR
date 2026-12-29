@@ -2,6 +2,7 @@ import "server-only";
 import {
   CATALOG_SEARCH,
   labelPhrases,
+  makerRead,
   publicSearchHits,
   resolverQuery,
   resolveWine,
@@ -68,7 +69,9 @@ export function createWineResolver(deps: WineResolverDeps) {
       facts: LabelFacts,
     ): Promise<(ResolveOutcome & { records: RecordSuggestion[] }) | null> {
       const text = resolverQuery(facts);
-      if (text === null) return { ...resolveWine(facts, []), records: [] };
+      // without a producer nothing can be suggested (same-wine.ts), so there is nothing to look up
+      if (text === null || makerRead(facts) === null)
+        return { ...resolveWine(facts, []), records: [] };
       const query = searchableQuery(text);
       const phrases = labelPhrases([facts.producer, facts.name].filter(Boolean).join("\n"));
       const [own, byText, rows] = await Promise.all([

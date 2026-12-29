@@ -18,6 +18,7 @@ import {
   recordAfter,
   recordDifferences,
   RESOLVE_REASONS,
+  sameYearFirst,
   suggestWine,
   takeFromRecord,
   typeHint,
@@ -53,7 +54,8 @@ import {
   WineFields,
   type WineFieldsValue,
 } from "@/features/cellar/new-wine-form";
-import { useOwnedCounts, WineChoice } from "@/features/cellar/wine-stage";
+import { useHaveIt } from "@/features/cellar/have-it";
+import { WineChoice } from "@/features/cellar/wine-stage";
 import { useAddWish } from "@/features/wishlist/hooks";
 import { track } from "@/lib/analytics";
 import { api, errorMessage } from "@/lib/api";
@@ -162,7 +164,6 @@ export function ScanReview({
   const tTypes = useTranslations("wineTypes");
   const te = useTranslations();
   const locale = useLocale();
-  const owned = useOwnedCounts();
   const queryClient = useQueryClient();
   const addWish = useAddWish();
   const { outcome, facts, matches } = result;
@@ -175,8 +176,12 @@ export function ScanReview({
     !(["producer", "name", "type"] as const).some(
       (f) => existingWineOrigins(match, facts, path)[f].conflict !== undefined,
     );
-  const offered =
-    outcome === "choose" ? matches.map((m) => m.wine) : match && !reliable ? [match] : [];
+  const have = useHaveIt();
+  const offered = sameYearFirst(
+    outcome === "choose" ? matches.map((m) => m.wine) : match && !reliable ? [match] : [],
+    have.years,
+    facts?.nonVintage ? null : (facts?.year ?? undefined),
+  );
 
   const [pick, setPick] = useState<Pick>(() =>
     reliable && match ? { kind: "wine", wine: match } : offered.length > 0 ? null : { kind: "new" },
@@ -572,8 +577,8 @@ export function ScanReview({
                   <li key={w.id}>
                     <Candidate
                       wine={w}
-                      year={yearText}
-                      owned={owned.get(w.id)}
+                      year={have.isOther(w.id, year) ? null : yearText}
+                      have={have.textOf(w.id, year)}
                       selected={pick?.kind === "wine" && pick.wine.id === w.id}
                       onPick={() => choose({ kind: "wine", wine: w }, "candidate")}
                       why={whyOf(w.id)}
@@ -587,8 +592,8 @@ export function ScanReview({
             {pick?.kind === "wine" && !offered.some((w) => w.id === pick.wine.id) && (
               <Candidate
                 wine={pick.wine}
-                year={yearText}
-                owned={owned.get(pick.wine.id)}
+                year={have.isOther(pick.wine.id, year) ? null : yearText}
+                have={have.textOf(pick.wine.id, year)}
                 art={match && pick.wine.id === match.id ? result.art : undefined}
                 why={whyOf(pick.wine.id)}
               />
@@ -759,6 +764,7 @@ export function ScanReview({
                 inCellar,
               })}
               near={near}
+              have={(wineId) => have.textOf(wineId, year)}
               onPick={(wine) => {
                 choose({ kind: "wine", wine }, "candidate");
                 // to the wine that is chosen now, in place of the fields
@@ -810,16 +816,20 @@ export function ScanReview({
 function Candidate({
   wine,
   year,
-  owned,
+  have,
   selected = false,
   onPick,
   art,
   why,
 }: {
   wine: WineSummary;
-  /** The vintage as it stands in the form below (null: none given yet). */
+  /**
+   * The vintage as it stands in the form below. Null: none given yet, or only other years of this wine are in the cellar:
+   * beside the wine's name it would say that this very year is there.
+   */
   year: string | null;
-  owned?: number | undefined;
+  /** The years of it in the cellar, in words. */
+  have: string | null;
   selected?: boolean;
   onPick?: () => void;
   art?: BottleArtRef | null | undefined;
@@ -846,12 +856,16 @@ function Candidate({
       <WineChoice
         wine={wine}
         detail={detail}
-        owned={owned}
         selected={selected}
         onPick={onPick}
         size={onPick ? "thumb" : "card"}
         art={art}
       />
+      {have && (
+        <p className="px-1 text-small text-ink" data-testid="scan-have">
+          {have}
+        </p>
+      )}
       {why && (
         <p className="px-1 text-caption text-ink-2" data-testid="scan-why">
           {why}

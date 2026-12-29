@@ -1,5 +1,5 @@
 import { normalizeText, type WineSummary } from "./cellar";
-import { identityRelation, type IdentityRelation } from "./catalog-identity";
+import { mayBeThisWine } from "./same-wine";
 import {
   countryRead,
   isCatalogIdentity,
@@ -42,9 +42,9 @@ export const RESOLVE_REASONS = [
   "own_similar",
   /** The names are alike, not equal: a spelling, a longer form, or another wine. */
   "similar_name",
-  /** Another bottling of that name: a reserve, a second wine, another colour. */
+  /** Another bottling of that name. No longer given: it is another wine. Kept for answers stored before. */
   "other_bottling",
-  /** Only the producer fits: the label showed no wine name. */
+  /** Only the producer fits. No longer given, and kept, likewise. */
   "producer_only",
   /** What was read contradicts this wine's colour. */
   "type_differs",
@@ -71,19 +71,15 @@ export interface ResolveOutcome {
   nonVintage: boolean;
 }
 
-const REASON_OF: Partial<Record<IdentityRelation, ResolveReason>> = {
-  different_cuvee: "other_bottling",
-  different_type: "type_differs",
-  different_country: "country_differs",
-};
-
+/** Why a wine that passed the gate (`mayBeThisWine`: this producer, this name) is offered. */
 function explain(
   facts: LabelFacts,
   wine: WineSummary,
 ): { exact: boolean; reasons: ResolveReason[] } {
   const reasons: ResolveReason[] = [];
   const producer = facts.producer ?? "";
-  const name = facts.name ?? "";
+  // a label that gives the wine no name of its own: called by its appellation, as the match and a new wine call it
+  const name = facts.name ?? facts.appellation ?? facts.region ?? "";
   const sameProducer = producer !== "" && normalizeText(producer) === normalizeText(wine.producer);
   const sameName = name !== "" && normalizeText(name) === normalizeText(wine.name);
   const viaAlias =
@@ -103,18 +99,9 @@ function explain(
   if (viaAlias) reasons.push("alias");
   if (facts.type && facts.type !== wine.type) reasons.push("type_differs");
   if (country && wine.countryCode && country !== wine.countryCode) reasons.push("country_differs");
-  if (!exact) {
-    if (name === "") reasons.push("producer_only");
-    else {
-      const relation = identityRelation(
-        { producer: producer || wine.producer, name },
-        { producer: wine.producer, name: wine.name },
-      ).relation;
-      const mapped = REASON_OF[relation];
-      if (mapped && !reasons.includes(mapped)) reasons.push(mapped);
-      else if (!mapped) reasons.push(!wine.catalog ? "own_similar" : "similar_name");
-    }
-  }
+  // the very name with another colour or country beside it: that is all there is to say
+  if (!exact && !(sameProducer && sameName && reasons.length > 0))
+    reasons.push(!wine.catalog ? "own_similar" : "similar_name");
   return { exact, reasons };
 }
 
@@ -125,24 +112,25 @@ export const scanOutcomeOf = (status: ResolveStatus): Exclude<ScanOutcome, "unre
   status === "exact_candidate" ? "found" : status === "ambiguous" ? "choose" : "new";
 
 /** What was read that says this is NOT that wine, even when the names are close. */
-const CONTRADICTIONS: ReadonlySet<ResolveReason> = new Set([
-  "other_bottling",
-  "type_differs",
-  "country_differs",
-]);
+const CONTRADICTIONS: ReadonlySet<ResolveReason> = new Set(["type_differs", "country_differs"]);
 
 /**
- * `matchLabel`, with one rule more (review of Sprint 004C): the household's own wine is "found" only when nothing that
- * was read contradicts it. A "Reserva" label of the household's plain wine, or the white of its red, scored high
- * enough to be "found", one tap from filing bottles under the wrong wine; it is now offered as a choice instead, next
- * to "none of these: a new wine" (and a source's record of exactly that wine may be suggested there). A catalogue wine
- * was already "found" only on an exact identity.
+ * `matchLabel`, with two rules more.
+ * 1. Only a wine of the producer and the name that were read takes part at all (same-wine.ts, `mayBeThisWine`): by the
+ *    score alone another producer's Barolo was suggested for a Barolo, as its name and country were almost enough. A
+ *    "Reserva" label of the household's plain wine is another wine, too.
+ * 2. The household's own wine is "found" only when nothing that was read contradicts it (review of Sprint 004C): the
+ *    white of its red is offered as a choice, next to "none of these: a new wine". A catalogue wine was already "found"
+ *    only on an exact identity.
  */
 export function matchLabelSafely(
   facts: LabelFacts,
   wines: readonly WineSummary[],
 ): ReturnType<typeof matchLabel> {
-  const result = matchLabel(facts, wines);
+  const result = matchLabel(
+    facts,
+    wines.filter((wine) => mayBeThisWine(facts, wine)),
+  );
   if (result.outcome !== "found") return result;
   const top = result.matches[0]!;
   if (top.wine.catalog) return result;

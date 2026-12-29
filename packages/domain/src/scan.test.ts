@@ -141,7 +141,11 @@ describe("what the model says is checked before it is believed", () => {
     expect(suggestWine(facts({ name: null, appellation: null, region: null }))).toMatchObject({
       name: "Château Margaux",
     });
-    expect(suggestWine(facts({ producer: null }))).toMatchObject({ producer: "Pavillon Rouge" });
+    // no producer read: asked for, never filled in with the wine's name
+    expect(suggestWine(facts({ producer: null }))).toMatchObject({
+      producer: "",
+      name: "Pavillon Rouge",
+    });
     expect(suggestWine(facts({ type: null })).type).toBeNull(); // not guessed: the person chooses
   });
 });

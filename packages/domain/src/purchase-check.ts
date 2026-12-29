@@ -8,6 +8,7 @@ import {
   type WineSummary,
 } from "./cellar";
 import type { AiSharePeriod } from "./ai-share";
+import { mayBeThisWine } from "./same-wine";
 import { MATCH, nameSimilarity, scoreWine, type Confidence, type LabelFacts } from "./scan";
 import { toSommelierBottle, type SommelierBottle } from "./sommelier";
 import type { PurchaseKnowledge } from "./wine-knowledge";
@@ -224,7 +225,10 @@ function looksLikeSameWine(wine: PurchaseWine, item: CellarItem): boolean {
     countryCode: item.countryCode,
     region: item.region,
   };
-  if (wine.name) return scoreWine(purchaseFacts(wine), summary) >= MATCH.strong;
+  if (wine.name) {
+    const facts = purchaseFacts(wine);
+    return mayBeThisWine(facts, summary) && scoreWine(facts, summary) >= MATCH.strong;
+  }
   // No wine name on the label: the same estate, of the same colour, may or may not be this wine.
   return wine.type !== null && nameSimilarity(wine.producer, item.producer) >= 0.9;
 }
