@@ -86,6 +86,17 @@ describe("a wine's page", () => {
   });
 });
 
+describe("the import that onboarding opens (features/onboarding/bring-list.tsx)", () => {
+  it("lies over Home: back ends there, and only then are the tabs in front, where the PIN is offered", () => {
+    const r = realRouter();
+    r.push("/import");
+    expect(r.stack()).toEqual(["(tabs)", "import"]);
+    r.back();
+    expect(r.stack()).toEqual(["(tabs)"]);
+    expect(r.at()).toBe("(tabs)/index");
+  });
+});
+
 describe("the other screens that lead to a place", () => {
   it("come back to where they were: the cellar's racks and 3D, the Places tab, the scanner", () => {
     for (const next of [MOVE, PLACE, "/places/new"]) {
