@@ -1,11 +1,14 @@
 "use client";
 
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  BottleExtras,
-  BottleExtrasView,
-  RemindersView,
-  VintageInsightView,
+import {
+  serverProfileWaitMs,
+  type BottleExtras,
+  type BottleExtrasView,
+  type RemindersView,
+  type VintageInsightView,
 } from "@cellr/domain";
 import { api } from "@/lib/api";
 
@@ -38,6 +41,71 @@ export function useGenerateInsight(vintageId: string) {
  * Whoever sets it true sets it false again, whatever happens.
  */
 export const insightPendingKey = (vintageId: string) => ["insight-pending", vintageId] as const;
+
+/**
+ * Set by an add whose answer said the server writes the profile itself (CELLR_AUTO_PROFILE), to the moment that
+ * answer came (ms since 1970); null otherwise. See `useServerWriting`.
+ */
+export const serverWritingKey = (vintageId: string) =>
+  ["insight-server-writing", vintageId] as const;
+
+/**
+ * Whether the server is writing this wine's profile itself right now. While it is, and only while the card that
+ * asks is on screen, the profile is read again on the shared schedule (@cellr/domain `serverProfileWaitMs`: every
+ * few seconds in the first minute, calmer after it, for at most five minutes). When it lands it is shown, and what
+ * it set (the drinking window) is refreshed; when the wait is over, the card offers its button again.
+ */
+export function useServerWriting(vintageId: string, hasProfile: boolean): boolean {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const { data: since } = useQuery<number | null>({
+    queryKey: serverWritingKey(vintageId),
+    queryFn: () => null,
+    enabled: false,
+    initialData: null,
+    staleTime: Infinity,
+  });
+  // a wait that is already over is cleared by the effect at once (the time is read there, not while drawing)
+  const waiting = typeof since === "number" && !hasProfile;
+  useEffect(() => {
+    if (typeof since !== "number") return;
+    const done = () => queryClient.setQueryData(serverWritingKey(vintageId), null);
+    if (hasProfile) return void done();
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      const wait = serverProfileWaitMs(Date.now() - since);
+      // the wait is over: the card offers its button again
+      if (wait === null) return void done();
+      timer = setTimeout(() => {
+        void api
+          .get<VintageInsightView>(`/cellar/${vintageId}/insight`)
+          .then((view) => {
+            if (!live) return;
+            if (view.insight || !view.ready) {
+              queryClient.setQueryData(insightKey(vintageId), view);
+              done();
+              if (view.insight) {
+                // the profile also sets the drinking window: refresh what shows it
+                void queryClient.invalidateQueries({ queryKey: ["vintage", vintageId] });
+                router.refresh();
+              }
+              return;
+            }
+            next();
+          })
+          // offline or a blip: the next read tries again
+          .catch(() => live && next());
+      }, wait);
+    };
+    next();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [since, hasProfile, vintageId, queryClient, router]);
+  return waiting;
+}
 
 /**
  * The profile from what already exists: the household's own, or the shared profile of this exact wine and vintage

@@ -215,6 +215,26 @@ export function useBatchEnrichment({
     };
   }, [queue, scope]);
 
+  // While the server writes profiles of this batch itself: read them again for free on the shared schedule
+  // (@cellr/domain serverProfileWaitMs), only while this screen is open. Once its wait is over, what it did not write
+  // can be asked for.
+  const waiting = view.serverWriting > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      const wait = queue.nextRecheckMs();
+      if (!live || wait === null) return;
+      timer = setTimeout(() => void queue.recheck().finally(() => live && next()), wait);
+    };
+    next();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [queue, waiting]);
+
   return useMemo(
     () => ({
       ...view,

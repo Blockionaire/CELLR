@@ -1811,6 +1811,7 @@
     "intro": "Vraag een AI wat die van deze wijn weet: hoe hij smaakt, wat je erbij eet, hoe hij kan rijpen. Het wordt één keer geschreven en blijft zo staan.",
     "ask": "Vertel me over deze wijn",
     "thinking": "Even opzoeken…",
+    "serverWriting": "De analyse wordt geschreven en verschijnt hier vanzelf, meestal binnen een paar minuten.",
     "refresh": "Opnieuw schrijven",
     "notReady": "Hiervoor is nog één databasestap nodig. Al het andere werkt.",
     "style": "Stijl",
@@ -3520,6 +3521,7 @@
     "retry": "Probeer opnieuw",
     "later": "Een profiel laten schrijven kan altijd later, op de pagina van de wijn.",
     "elsewhere": "Deze profielen worden in een ander tabblad geschreven.",
+    "serverWriting": "{count, plural, one {# profiel wordt voor je geschreven en verschijnt vanzelf.} other {# profielen worden voor je geschreven en verschijnen vanzelf.}}",
     "halt": {
       "limit": "Je limiet voor profielen is voor dit uur bereikt. De rest kan later.",
       "shareDay": "Je AI-limiet van vandaag is hiervoor bereikt. Morgenochtend werkt het weer. De rest kan dan.",
@@ -3535,6 +3537,7 @@
       "pending": "Wacht",
       "working": "Bezig…",
       "skipped": "Later",
+      "server": "Wordt geschreven…",
       "failed": {
         "limit": "Limiet bereikt",
         "unavailable": "Geen antwoord",

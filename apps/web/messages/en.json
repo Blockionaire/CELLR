@@ -1811,6 +1811,7 @@
     "intro": "Ask an AI what it knows about this wine: how it tastes, what to eat with it, how it may age. It is written once and stays as it is.",
     "ask": "Tell me about this wine",
     "thinking": "Reading up on it…",
+    "serverWriting": "The analysis is being written and appears here by itself, usually within a few minutes.",
     "refresh": "Write it again",
     "notReady": "This needs one more database step before it works. Everything else is fine.",
     "style": "Style",
@@ -3520,6 +3521,7 @@
     "retry": "Try again",
     "later": "You can always have a profile written later, on the wine's page.",
     "elsewhere": "These profiles are being written in another tab.",
+    "serverWriting": "{count, plural, one {# profile is being written for you and appears by itself.} other {# profiles are being written for you and appear by themselves.}}",
     "halt": {
       "limit": "Your hourly limit for profiles is reached. The rest can be written later.",
       "shareDay": "You've reached today's AI limit for this. It works again tomorrow morning. The rest can be written then.",
@@ -3535,6 +3537,7 @@
       "pending": "Waiting",
       "working": "Writing…",
       "skipped": "Later",
+      "server": "Being written…",
       "failed": {
         "limit": "Limit reached",
         "unavailable": "No answer",

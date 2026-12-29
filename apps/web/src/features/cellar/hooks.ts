@@ -28,6 +28,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ERROR_MESSAGES } from "@cellr/domain";
 import { track } from "@/lib/analytics";
+import { serverWritingKey } from "@/features/insights/hooks";
 import { tasteKey } from "@/features/taste/hooks";
 import { api, errorMessage } from "@/lib/api";
 import { flattenLabel } from "@/lib/label-flatten";
@@ -108,8 +109,12 @@ export async function profileInBackground(
     if (!view.ready) return;
     if (!view.insight) {
       // The server writes this wine's profile itself: nothing is asked here, and no value either (a value is only
-      // looked up for a wine that has its profile; the wine page offers both).
-      if (serverWrites) return;
+      // looked up for a wine that has its profile; the wine page offers both). The cards say it is being written
+      // and read it again for a while (useServerWriting), instead of offering the button at once.
+      if (serverWrites) {
+        queryClient.setQueryData(serverWritingKey(vintageId), Date.now());
+        return;
+      }
       view = await calls.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
       queryClient.setQueryData(["insight", vintageId], view);
       // the profile also sets the drinking window: refresh what shows it (wine page, cellar, home, stats)

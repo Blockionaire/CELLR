@@ -561,7 +561,10 @@ describe("the automatic profile goes through what a tap goes through, and more s
 
   it("the wine removed, or its last bottle gone, before the call: nothing is sent", async () => {
     const gone = new DomainError("NOT_FOUND");
-    for (const second of [async () => ({ ...detail, bottles: [] }), async () => Promise.reject(gone)]) {
+    for (const second of [
+      async () => ({ ...detail, bottles: [] }),
+      async () => Promise.reject(gone),
+    ]) {
       const looks = [async () => detail, second];
       const { calls, repo, service } = profiles({
         vintage: async () => (looks.length > 1 ? looks.shift()! : looks[0]!)(),

@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { VintageInsightView } from "@cellr/domain";
+import { insightPendingKey, serverWritingKey } from "@/features/insights/hooks";
 import { profileInBackground, type ProfileCalls } from "./hooks";
 
 /**
@@ -56,6 +57,21 @@ describe("the profile a single add asks for by itself", () => {
     const s = server({});
     await run(s.calls, true);
     expect(s.sent).toEqual(["GET /cellar/v-1/insight"]);
+  });
+
+  it("when the server writes the profile: the cards are told it is being written, not that it did not run", async () => {
+    const s = server({});
+    const queryClient = new QueryClient();
+    const before = Date.now();
+    await profileInBackground(queryClient, "v-1", () => {}, true, s.calls);
+    expect(queryClient.getQueryData(insightPendingKey("v-1"))).toBe(false);
+    const since = queryClient.getQueryData<number>(serverWritingKey("v-1"));
+    expect(since).toBeGreaterThanOrEqual(before);
+    expect(since).toBeLessThanOrEqual(Date.now());
+    // without the switch nothing says the server writes it
+    const own = new QueryClient();
+    await profileInBackground(own, "v-1", () => {}, false, server({}).calls);
+    expect(own.getQueryData(serverWritingKey("v-1"))).toBeUndefined();
   });
 
   it("a refused profile is no reason to pay for a value", async () => {
