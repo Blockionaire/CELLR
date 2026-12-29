@@ -1262,7 +1262,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on. Since 1.116.0 (B9) a label scan and a Koopcheck photo take a ticket (limiter.ticket): their place in the scans budget is reserved atomically before the AI call (reserve_app_rate_limit, migration 0097) and given back when no label was read (release_app_rate_limit: only the person's own, only app:scans, only once, only within 120 s), so a refused, timed-out, unreadable, empty or failed-on-our-side reading never counts, and parallel scans can never pass the budget. What the AI charged is recorded for the budgets either way. Without 0097 (function missing) the scan is counted up front as before. Failing on purpose stays bounded by the uploads budget, which is never given back, the person's money share and the platform budget.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -2934,7 +2934,7 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "rate-limiter",
     "scan limit, sized by the household's plan",
-    "const spendScan = async () => limiter.enforce(scanLimitOf(",
+    "const scanRoom = async () => limiter.ticket(scanLimitOf(",
   ),
   edge(
     "svc-scans",
@@ -3419,6 +3419,9 @@ const edges: SystemEdge[] = [
     web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     // reads only: when a refused person can go on (0080)
     web("server/privileged/rate-limits.ts", '.rpc("app_rate_limit_retry_after"'),
+    // B9 (0097, applied with the owner's OK): a scan's place reserved, and given back when no label was read
+    web("server/privileged/rate-limits.ts", 'db.rpc("reserve_app_rate_limit"'),
+    web("server/privileged/rate-limits.ts", 'db.rpc("release_app_rate_limit"'),
     // admin reads only: the use of each limit, counts without user ids (0080)
     web("server/privileged/admin.ts", '"admin_rate_limit_usage"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
@@ -3872,7 +3875,7 @@ const edges: SystemEdge[] = [
     "rate-limiter",
     "request",
     "scan limit",
-    web("server/purchase-check/service.ts", "spendScan"),
+    web("server/purchase-check/service.ts", "ticket = await deps.scanRoom()"),
   ),
   edge(
     "svc-purchase-check",
@@ -4370,8 +4373,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.99.0",
-  reviewedOn: "2026-12-28",
+  version: "1.116.0",
+  reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
   edges,

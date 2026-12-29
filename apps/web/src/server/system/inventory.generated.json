@@ -268,9 +268,11 @@
     "record_valuation_miss",
     "record_wine_origin",
     "release_ai_spend",
+    "release_app_rate_limit",
     "release_shared_profile_research",
     "remove_friend",
     "report_community_review",
+    "reserve_app_rate_limit",
     "respond_friend_request",
     "save_storage_layout",
     "save_storage_layout_v2",
@@ -306,7 +308,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 80, "latest": "20270112000093_unfinished_accounts_purge.sql" },
+  "migrations": { "count": 81, "latest": "20270116000097_scan_reservations.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
