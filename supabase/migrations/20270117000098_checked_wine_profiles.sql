@@ -1,5 +1,5 @@
 -- Checked wine profiles that everyone with exactly the same wine may use: STORAGE ONLY. Nothing calls this yet, nobody
--- sees anything of it, and no existing function, policy or right changes: two private tables, five columns that are empty,
+-- sees anything of it, and no existing function, policy or right changes: two private tables, three columns that are empty,
 -- and functions for the server's service role (docs/MIGRATIONS.md, "Release 0098").
 --
 -- The rules are in packages/domain (checked-identity.ts, shared-profile.ts): when two wines are exactly the same, and what
@@ -12,9 +12,6 @@
 -- - Nothing lists or searches profiles. Somebody who has that very bottle in their cellar finds its profile, nobody else.
 -- - What the server read on the label stays with the photo it was read on (bottle_images), until the profile was shared or
 --   refused, and is gone with that photo: a person's account deletion and a household's deletion take it along by themselves.
--- - A wine is shared once it is known from outside one household: an outside record names it, or a second household without
---   a common member has exactly the same wine. Until then the first household's own row holds a fingerprint, no words: what
---   somebody printed on a label for a birthday is not kept for others. (Proposed; docs/RECOGNITION-ROADMAP.md.)
 --
 -- Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
@@ -48,20 +45,14 @@ create table private.checked_wine_profiles (
   release        text check (char_length(release) between 1 and 200),
   identity_key   text not null unique generated always as (private.checked_identity_key(
     identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release)) stored,
-  -- PublicWineProfile per language; how it was made is kept so that a bad model or a bad day can be found again
+  -- PublicWineProfile per language
   profile_en     jsonb check (profile_en is null or (jsonb_typeof(profile_en) = 'object' and pg_column_size(profile_en) < 8192)),
-  model_en       text check (char_length(model_en) between 1 and 80),
-  made_en_at     timestamptz,
   profile_nl     jsonb check (profile_nl is null or (jsonb_typeof(profile_nl) = 'object' and pg_column_size(profile_nl) < 8192)),
-  model_nl       text check (char_length(model_nl) between 1 and 80),
-  made_nl_at     timestamptz,
   revision       int not null default 1 check (revision >= 1),
-  -- withdrawn: no text is left, and no text may come back until an administrator allows it
+  -- withdrawn: no text is left, and no text may come back until the row is deleted by hand (the runbook)
   withdrawn_at   timestamptz,
   created_at     timestamptz not null default clock_timestamp(),
   updated_at     timestamptz not null default clock_timestamp(),
-  constraint checked_wine_profiles_made_en check ((profile_en is null) = (model_en is null) and (profile_en is null) = (made_en_at is null)),
-  constraint checked_wine_profiles_made_nl check ((profile_nl is null) = (model_nl is null) and (profile_nl is null) = (made_nl_at is null)),
   constraint checked_wine_profiles_withdrawn_or_said
     check ((withdrawn_at is not null) = (profile_en is null and profile_nl is null))
 );
@@ -85,6 +76,9 @@ revoke all on private.checked_profile_claims from public, anon, authenticated, s
 -- No right is given: people have rights per column to write in these tables, and none to these. Their own household can
 -- read them, as it reads the rest of the row.
 
+-- The reading waits here because the profile is not made in the scan's request: the person first confirms the wine, in
+-- another request, and the profile is made after that one has answered, or later still, on a tap. What a client sends back
+-- as "read" would be the client's word.
 alter table public.bottle_images
   add column label_reading jsonb
     check (label_reading is null or (jsonb_typeof(label_reading) = 'object' and pg_column_size(label_reading) < 8192));
@@ -94,25 +88,15 @@ comment on column public.bottle_images.label_reading is
 
 alter table public.vintage_insights
   add column checked_profile_id uuid references private.checked_wine_profiles on delete set null,
-  add column checked_identity   text check (checked_identity ~ '^[0-9a-f]{64}$'),
   add column checked_wine       text check (checked_wine ~ '^[0-9a-f]{64}$'),
   add constraint vintage_insights_checked_whole
-    check ((checked_identity is null) = (checked_wine is null) and (checked_profile_id is null or checked_identity is not null));
+    check (checked_profile_id is null or checked_wine is not null);
 create index vintage_insights_checked_profile_idx on public.vintage_insights (checked_profile_id) where checked_profile_id is not null;
-create index vintage_insights_checked_identity_idx on public.vintage_insights (checked_identity) where checked_identity is not null;
 comment on column public.vintage_insights.checked_profile_id is
   'The shared profile this household uses for this vintage. Only read through household_checked_wine_profile(), which checks '
   'each time that it still counts.';
-comment on column public.vintage_insights.checked_identity is
-  'Fingerprint of the exact wine this household has. Without a checked_profile_id: checked, and not known from outside yet.';
 comment on column public.vintage_insights.checked_wine is
   'Fingerprint of the household''s wine as it was then. After an edit, a rename or a merge it differs, and the link no longer counts.';
-
-alter table public.ai_consents
-  add column refused_text_version text check (refused_text_version ~ '^[a-z0-9][a-z0-9.-]{0,31}$');
-comment on column public.ai_consents.refused_text_version is
-  'The newest consent text this person said no to, so that the same question is not asked again. It says nothing about '
-  'whether they consent: given_at and withdrawn_at do.';
 
 -- ---- 3. Checks -------------------------------------------------------------------------------------------------------
 
@@ -176,6 +160,13 @@ create function private.checked_words(p_text text, p_vintage text) returns text
                               case when p_vintage = 'nv' then ' (nv|n v|non vintage) ' else ' ' || p_vintage || ' ' end, ' ', 'g'))
 $$;
 
+-- Whether every word of an identity's place stands in this region or appellation.
+create function private.checked_place_in(p_place text, p_region text, p_appellation text) returns boolean
+  language sql immutable set search_path = '' as $$
+  select string_to_array(p_place, ' ')
+         <@ string_to_array(private.normalize_text(concat_ws(' ', p_region, p_appellation)), ' ')
+$$;
+
 -- Fingerprint of what a household's wine says it is.
 create function private.checked_wine_print(p_vintage_id uuid) returns text
   language sql stable security definer set search_path = '' as $$
@@ -189,8 +180,9 @@ create function private.checked_wine_print(p_vintage_id uuid) returns text
 $$;
 
 -- The bottle this is about: the person is a member now, the bottle is in that household, and it is this wine by everything
--- the database knows of it. p_share: they also want to share it, which takes a bottle they added and a photo they took
--- themselves, and their permission in the wording the server names.
+-- the database knows of it: a wine without a country is none, and each word of the place stands in its region or appellation
+-- (which of them, and what is a legal word, only the domain knows). p_share: they also want to share it, which takes a bottle
+-- they added and a photo they took themselves, and their permission in the wording the server names.
 create function private.assert_checked_bottle(
   p_actor uuid, p_household_id uuid, p_bottle_id uuid, r private.checked_wine_profiles, p_share boolean, p_text_version text,
   out image_id uuid, out vintage_id uuid
@@ -212,7 +204,8 @@ begin
      and coalesce(v.year::text, 'nv') = r.vintage
      and b.format_ml = r.volume_ml
      and w.wine_type = r.wine_type
-     and (w.country_code is null or w.country_code = r.country_code)
+     and w.country_code = r.country_code
+     and private.checked_place_in(r.place, w.region, w.appellation)
      and private.normalize_text(pr.name) = private.normalize_text(r.producer)
      and private.checked_words(w.name, r.vintage) = private.checked_words(r.name, r.vintage);
   if not found then raise exception 'not_this_wine' using errcode = 'P0001'; end if;
@@ -259,7 +252,28 @@ begin
         and not exists (select 1 from jsonb_array_elements((p -> 'grapes') || (p -> 'pairings') || (p -> 'pairingKinds')) e
                          where jsonb_typeof(e) <> 'string' or char_length(e #>> '{}') not between 1 and 80)
         and not exists (select 1 from jsonb_array_elements(p -> 'flavors') e
-                         where private.has_exactly(e, array['group', 'notes']) is not true or jsonb_typeof(e -> 'notes') <> 'array')
+                         where private.has_exactly(e, array['group', 'notes']) is not true
+                            or (jsonb_typeof(e -> 'group') = 'string' and e ->> 'group' ~ '^[a-z_]{1,40}$') is not true
+                            or case when jsonb_typeof(e -> 'notes') = 'array'
+                                    then jsonb_array_length(e -> 'notes') not between 1 and 6
+                                         or exists (select 1 from jsonb_array_elements(e -> 'notes') n
+                                                     where jsonb_typeof(n) <> 'string' or char_length(n #>> '{}') not between 1 and 40)
+                                    else true end)
+        and not exists (select 1 from jsonb_each(p -> 'structure') e
+                         where e.value <> 'null' and (jsonb_typeof(e.value) = 'number' and e.value::text ~ '^[1-5]$') is not true)
+        and case jsonb_typeof(p -> 'abvPercent') when 'null' then true
+                 when 'number' then (p ->> 'abvPercent')::numeric between 0.5 and 25 else false end
+        and case jsonb_typeof(p -> 'decantMinutes') when 'null' then true
+                 when 'number' then (p ->> 'decantMinutes')::numeric between 0 and 240 else false end
+        and case when p -> 'serving' = 'null' then true
+                 when jsonb_typeof(p #> '{serving,minC}') = 'number' and jsonb_typeof(p #> '{serving,maxC}') = 'number'
+                 then 4 <= (p #>> '{serving,minC}')::numeric and (p #>> '{serving,maxC}')::numeric <= 20
+                      and (p #>> '{serving,minC}')::numeric <= (p #>> '{serving,maxC}')::numeric
+                 else false end
+        and jsonb_typeof(p #> '{wine,region}') in ('string', 'null')
+        and coalesce(char_length(p #>> '{wine,region}'), 1) between 1 and 120
+        and jsonb_typeof(p #> '{wine,appellation}') in ('string', 'null')
+        and coalesce(char_length(p #>> '{wine,appellation}'), 1) between 1 and 160
         -- pages anyone may open: no name, port or number for a site, nothing behind a "?"
         and not exists (select 1 from jsonb_array_elements(p -> 'sources') e
                          where private.has_exactly(e, array['name', 'url']) is not true
@@ -267,6 +281,12 @@ begin
                             or (e ->> 'url' ~ '^https://([a-z0-9-]+\.)+[a-z][a-z0-9-]+(/[^?#@\s<>]*)?$') is not true)
         and not exists (select 1 from jsonb_each(p -> 'basis') e
                          where private.has_exactly(e.value, array['status', 'reason']) is not true
+                            -- IDENTITY_FIELDS and PROFILE_FIELDS
+                            or not (e.key = any (array[
+                                 'producer', 'name', 'type', 'colour', 'country', 'place', 'vintage', 'size', 'release',
+                                 'region', 'appellation', 'grapes', 'abv', 'serving', 'decanting', 'drinkWindow', 'body', 'tannin',
+                                 'sweetness', 'acidity', 'flavors', 'pairings', 'pairingKinds', 'summary', 'style', 'tasting',
+                                 'aging', 'sources']))
                             or (e.value ->> 'status' in ('confirmed', 'supported', 'estimate')) is not true
                             or (e.value ->> 'reason' ~ '^[a-z_]{1,40}$') is not true)
         -- plain text: the domain's list is longer (public-text.ts)
@@ -282,9 +302,11 @@ begin
         and private.normalize_text(p #>> '{wine,producer}') = private.normalize_text(r.producer)
         and private.checked_words(p #>> '{wine,name}', r.vintage) = private.checked_words(r.name, r.vintage)
         and private.normalize_text(p #>> '{wine,release}') = private.normalize_text(r.release)
+        and private.checked_place_in(r.place, p #>> '{wine,region}', p #>> '{wine,appellation}')
         -- a window begins with the harvest at the earliest, and a wine without one has none
         and (p -> 'drinkWindow' = 'null'
-             or (r.vintage <> 'nv' and p #>> '{drinkWindow,from}' ~ '^\d{4}$' and p #>> '{drinkWindow,from}' >= r.vintage));
+             or (r.vintage <> 'nv' and p #>> '{drinkWindow,from}' ~ '^\d{4}$' and p #>> '{drinkWindow,from}' >= r.vintage
+                 and p #>> '{drinkWindow,until}' ~ '^\d{4}$' and p #>> '{drinkWindow,until}' > p #>> '{drinkWindow,from}'));
   if ok is not true then raise exception 'profile_of_another_wine' using errcode = '22023'; end if;
 end $$;
 
@@ -314,6 +336,7 @@ end $$;
 revoke all on function
   private.checked_identity_key(int, text, text, text, text, public.wine_type, text, text, int, text),
   private.has_exactly(jsonb, text[]), private.read_checked_identity(jsonb), private.checked_words(text, text),
+  private.checked_place_in(text, text, text),
   private.checked_wine_print(uuid),
   private.assert_checked_bottle(uuid, uuid, uuid, private.checked_wine_profiles, boolean, text),
   private.assert_checked_profile(jsonb, text, private.checked_wine_profiles),
@@ -382,11 +405,10 @@ begin
   select c.id into pid from private.checked_wine_profiles c
    where c.identity_key = r.identity_key and private.checked_profile_in(c, p_language, p_rules) is not null;
   if pid is null then return '{"state": "none"}'::jsonb; end if;
-  insert into public.vintage_insights as i (household_id, vintage_id, checked_profile_id, checked_identity, checked_wine)
-  values (p_household_id, vid, pid, r.identity_key, private.checked_wine_print(vid))
+  insert into public.vintage_insights as i (household_id, vintage_id, checked_profile_id, checked_wine)
+  values (p_household_id, vid, pid, private.checked_wine_print(vid))
   on conflict (household_id, vintage_id) do update
-     set checked_profile_id = excluded.checked_profile_id, checked_identity = excluded.checked_identity,
-         checked_wine = excluded.checked_wine
+     set checked_profile_id = excluded.checked_profile_id, checked_wine = excluded.checked_wine
    where (i.checked_profile_id, i.checked_wine) is distinct from (excluded.checked_profile_id, excluded.checked_wine);
   return public.household_checked_wine_profile(p_actor, p_household_id, vid, p_language, p_rules);
 end $$;
@@ -440,15 +462,14 @@ begin
   return found;
 end $$;
 
--- Shares a profile that passed the check (checkSharedProfile). The household's own profile is stored before this. Every
--- answer but "claim_lost" ends the claim and empties the reading of the label.
+-- Shares a profile that passed the check (checkSharedProfile). The household's own profile is stored before this.
 -- "published": everyone with this wine gets it now · "kept": there was one already, by the same or newer rules
--- "waiting": not known from outside this household yet, so nothing of it is stored but the household's own fingerprint
--- "withdrawn": it may not be shared · "claim_lost": it took too long, or this was never the holder: nothing changed
--- p_known_outside: the server found this same wine in an outside record it may use.
+-- "withdrawn": it may not be shared. These three empty the reading of the label.
+-- "refused", with a reason: something here does not hold. Only the claim is given back, nothing else changed.
+-- "claim_lost": it took too long, or this was never the holder: nothing changed.
 create function public.publish_checked_wine_profile(
   p_actor uuid, p_household_id uuid, p_bottle_id uuid, p_identity jsonb, p_language text, p_token uuid, p_profile jsonb,
-  p_model text, p_made_at timestamptz, p_text_version text, p_known_outside boolean
+  p_text_version text
 ) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   r private.checked_wine_profiles := private.read_checked_identity(p_identity);
@@ -458,67 +479,57 @@ declare
   answer text;
 begin
   perform private.assert_checked_language(p_language);
-  perform private.refuse_while_deleting(p_actor);
-  -- a deletion of the household waits for this, or this finds it gone
-  perform 1 from public.households h where h.id = p_household_id for key share;
-  select a.image_id, a.vintage_id into image, vid
-    from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) a;
-  perform private.assert_checked_profile(p_profile, p_language, r);
-  -- one at a time per wine: two households at once, one in each language, see each other
-  perform pg_advisory_xact_lock(hashtextextended('cellr.checked_profile:' || r.identity_key, 0));
-  delete from private.checked_profile_claims c
-   where c.identity_key = r.identity_key and c.language = p_language and c.token = p_token and c.expires_at > clock_timestamp();
-  if not found then return '{"state": "claim_lost"}'::jsonb; end if;
-  update public.bottle_images i set label_reading = null where i.id = image and i.label_reading is not null;
-  if not found then raise exception 'no_reading' using errcode = 'P0001'; end if;
+  begin
+    perform private.refuse_while_deleting(p_actor);
+    -- a deletion of the household waits for this, or this finds it gone
+    perform 1 from public.households h where h.id = p_household_id for key share;
+    select a.image_id, a.vintage_id into image, vid
+      from private.assert_checked_bottle(p_actor, p_household_id, p_bottle_id, r, true, p_text_version) a;
+    perform private.assert_checked_profile(p_profile, p_language, r);
+    delete from private.checked_profile_claims c
+     where c.identity_key = r.identity_key and c.language = p_language and c.token = p_token and c.expires_at > clock_timestamp();
+    if not found then return '{"state": "claim_lost"}'::jsonb; end if;
+    update public.bottle_images i set label_reading = null where i.id = image and i.label_reading is not null;
+    if not found then raise exception 'no_reading' using errcode = 'P0001'; end if;
 
-  if private.checked_withdrawn(r) then
-    answer := 'withdrawn';
-  elsif p_known_outside is not true
-        and not exists (select 1 from private.checked_wine_profiles c where c.identity_key = r.identity_key)
-        and not exists (
-          select 1 from public.vintage_insights i
-           where i.checked_identity = r.identity_key and i.household_id <> p_household_id
-             and i.checked_wine = private.checked_wine_print(i.vintage_id)
-             -- two households of one person are one opinion
-             and not exists (select 1 from public.household_members a
-                              join public.household_members b on b.user_id = a.user_id
-                             where a.household_id = i.household_id and b.household_id = p_household_id)) then
-    answer := 'waiting';
-  else
-    insert into private.checked_wine_profiles as c
-           (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release,
-            profile_en, model_en, made_en_at, profile_nl, model_nl, made_nl_at)
-    values (r.identity_rules, r.producer, r.name, r.country_code, r.place, r.wine_type, r.colour, r.vintage, r.volume_ml, r.release,
-            case when p_language = 'en' then p_profile end, case when p_language = 'en' then p_model end,
-            case when p_language = 'en' then p_made_at end,
-            case when p_language = 'nl' then p_profile end, case when p_language = 'nl' then p_model end,
-            case when p_language = 'nl' then p_made_at end)
-    on conflict (identity_key) do update
-       set profile_en = coalesce(excluded.profile_en, c.profile_en), model_en = coalesce(excluded.model_en, c.model_en),
-           made_en_at = coalesce(excluded.made_en_at, c.made_en_at),
-           profile_nl = coalesce(excluded.profile_nl, c.profile_nl), model_nl = coalesce(excluded.model_nl, c.model_nl),
-           made_nl_at = coalesce(excluded.made_nl_at, c.made_nl_at),
-           revision = c.revision + 1, updated_at = clock_timestamp()
-     where c.withdrawn_at is null
-       and coalesce(((p_profile ->> 'profileRules')::int, (p_profile ->> 'profileVersion')::int)
-                    > (((case p_language when 'en' then c.profile_en else c.profile_nl end) ->> 'profileRules')::int,
-                       ((case p_language when 'en' then c.profile_en else c.profile_nl end) ->> 'profileVersion')::int), true)
-    returning c.id into pid;
-    answer := case when pid is null then 'kept' else 'published' end;
-    if pid is null then
-      select c.id into pid from private.checked_wine_profiles c where c.identity_key = r.identity_key and c.withdrawn_at is null;
-      if pid is null then answer := 'withdrawn'; end if;   -- withdrawn at this very moment
+    if private.checked_withdrawn(r) then
+      answer := 'withdrawn';
+    else
+      insert into private.checked_wine_profiles as c
+             (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release,
+              profile_en, profile_nl)
+      values (r.identity_rules, r.producer, r.name, r.country_code, r.place, r.wine_type, r.colour, r.vintage, r.volume_ml, r.release,
+              case when p_language = 'en' then p_profile end, case when p_language = 'nl' then p_profile end)
+      on conflict (identity_key) do update
+         set profile_en = coalesce(excluded.profile_en, c.profile_en), profile_nl = coalesce(excluded.profile_nl, c.profile_nl),
+             revision = c.revision + 1, updated_at = clock_timestamp()
+       where c.withdrawn_at is null
+         and coalesce(((p_profile ->> 'profileRules')::int, (p_profile ->> 'profileVersion')::int)
+                      > (((case p_language when 'en' then c.profile_en else c.profile_nl end) ->> 'profileRules')::int,
+                         ((case p_language when 'en' then c.profile_en else c.profile_nl end) ->> 'profileVersion')::int), true)
+      returning c.id into pid;
+      answer := case when pid is null then 'kept' else 'published' end;
+      if pid is null then
+        select c.id into pid from private.checked_wine_profiles c where c.identity_key = r.identity_key and c.withdrawn_at is null;
+        if pid is null then answer := 'withdrawn'; end if;   -- withdrawn at this very moment
+      end if;
     end if;
-  end if;
 
-  if answer <> 'withdrawn' then
-    update public.vintage_insights i
-       set checked_profile_id = pid, checked_identity = r.identity_key, checked_wine = private.checked_wine_print(vid)
-     where i.household_id = p_household_id and i.vintage_id = vid and i.output is not null;
-    if not found then raise exception 'no_own_profile' using errcode = 'P0001'; end if;
-  end if;
-  return jsonb_build_object('state', answer);
+    if answer <> 'withdrawn' then
+      update public.vintage_insights i
+         set checked_profile_id = pid, checked_wine = private.checked_wine_print(vid)
+       where i.household_id = p_household_id and i.vintage_id = vid and i.output is not null;
+      if not found then raise exception 'no_own_profile' using errcode = 'P0001'; end if;
+    end if;
+    return jsonb_build_object('state', answer);
+  exception when others then
+    -- all of the above is undone; the next one does not wait five minutes for a claim that leads nowhere
+    delete from private.checked_profile_claims c
+     where c.identity_key = r.identity_key and c.language = p_language and c.token = p_token;
+    return jsonb_build_object('state', 'refused',
+      -- our own words, or a code: a message of the database may repeat what was in the row
+      'reason', case when sqlstate in ('22023', '42501', 'P0001') then sqlerrm else sqlstate end);
+  end;
 end $$;
 
 -- An administrator takes a profile back, in both languages, for every household at once. Its texts are deleted; the
@@ -531,23 +542,12 @@ begin
   if p_reason is null or p_reason !~ '^[a-z_]{1,40}$' then raise exception 'invalid_reason' using errcode = '22023'; end if;
   update private.checked_wine_profiles c
      set withdrawn_at = clock_timestamp(), updated_at = clock_timestamp(), revision = c.revision + 1,
-         profile_en = null, model_en = null, made_en_at = null, profile_nl = null, model_nl = null, made_nl_at = null
+         profile_en = null, profile_nl = null
    where c.id = p_profile_id and c.withdrawn_at is null
   returning c.revision into n;
   if n is null then return false; end if;
   insert into public.catalog_audit (action, detail, actor)
   values ('withdraw_checked_profile', jsonb_build_object('profile', p_profile_id, 'reason', p_reason, 'revision', n), p_actor);
-  return true;
-end $$;
-
--- Ends a withdrawal: the wine may be shared again, with a profile that is made and checked anew. True = it was withdrawn.
-create function public.admin_allow_checked_wine_profile(p_profile_id uuid, p_actor uuid)
-  returns boolean language plpgsql volatile security definer set search_path = '' as $$
-begin
-  delete from private.checked_wine_profiles c where c.id = p_profile_id and c.withdrawn_at is not null;
-  if not found then return false; end if;
-  insert into public.catalog_audit (action, detail, actor)
-  values ('allow_checked_profile', jsonb_build_object('profile', p_profile_id), p_actor);
   return true;
 end $$;
 
@@ -557,9 +557,8 @@ revoke all on function
   public.use_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int),
   public.claim_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int, text),
   public.release_checked_wine_profile(jsonb, text, uuid),
-  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text, timestamptz, text, boolean),
-  public.admin_withdraw_checked_wine_profile(uuid, text, uuid),
-  public.admin_allow_checked_wine_profile(uuid, uuid)
+  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text),
+  public.admin_withdraw_checked_wine_profile(uuid, text, uuid)
   from public, anon, authenticated;
 grant execute on function
   public.record_label_reading(uuid, uuid, uuid, jsonb),
@@ -567,7 +566,6 @@ grant execute on function
   public.use_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int),
   public.claim_checked_wine_profile(uuid, uuid, uuid, jsonb, text, int, text),
   public.release_checked_wine_profile(jsonb, text, uuid),
-  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text, timestamptz, text, boolean),
-  public.admin_withdraw_checked_wine_profile(uuid, text, uuid),
-  public.admin_allow_checked_wine_profile(uuid, uuid)
+  public.publish_checked_wine_profile(uuid, uuid, uuid, jsonb, text, uuid, jsonb, text),
+  public.admin_withdraw_checked_wine_profile(uuid, text, uuid)
   to service_role;

@@ -114,7 +114,6 @@ export type Database = {
         Row: {
           given_at: string | null;
           purpose: string;
-          refused_text_version: string | null;
           revision: number;
           text_version: string | null;
           updated_at: string;
@@ -125,7 +124,6 @@ export type Database = {
         Insert: {
           given_at?: string | null;
           purpose: string;
-          refused_text_version?: string | null;
           revision?: number;
           text_version?: string | null;
           updated_at?: string;
@@ -135,7 +133,6 @@ export type Database = {
         Update: {
           given_at?: string | null;
           purpose?: string;
-          refused_text_version?: string | null;
           revision?: number;
           text_version?: string | null;
           updated_at?: string;
@@ -2740,7 +2737,6 @@ export type Database = {
         Row: {
           cache_checked_at: string | null;
           cache_result: string | null;
-          checked_identity: string | null;
           checked_profile_id: string | null;
           checked_wine: string | null;
           created_at: string;
@@ -2757,7 +2753,6 @@ export type Database = {
         Insert: {
           cache_checked_at?: string | null;
           cache_result?: string | null;
-          checked_identity?: string | null;
           checked_profile_id?: string | null;
           checked_wine?: string | null;
           created_at?: string;
@@ -2773,7 +2768,6 @@ export type Database = {
         Update: {
           cache_checked_at?: string | null;
           cache_result?: string | null;
-          checked_identity?: string | null;
           checked_profile_id?: string | null;
           checked_wine?: string | null;
           created_at?: string;
@@ -3417,10 +3411,6 @@ export type Database = {
         Returns: string;
       };
       admin_ai_costs: { Args: { p_from: string; p_to: string }; Returns: Json };
-      admin_allow_checked_wine_profile: {
-        Args: { p_actor: string; p_profile_id: string };
-        Returns: boolean;
-      };
       admin_beta_feedback: {
         Args: { p_category: string; p_limit: number; p_offset: number };
         Returns: Json;
@@ -4233,10 +4223,7 @@ export type Database = {
           p_bottle_id: string;
           p_household_id: string;
           p_identity: Json;
-          p_known_outside: boolean;
           p_language: string;
-          p_made_at: string;
-          p_model: string;
           p_profile: Json;
           p_text_version: string;
           p_token: string;

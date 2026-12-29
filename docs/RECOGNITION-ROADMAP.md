@@ -410,6 +410,9 @@ whose mistakes on these three were measured on real labels, or a second, separat
 - _Two estates with the same name_ in one place.
 - _A house's own numbering_ ("MV17", "Itération"), which tells two releases apart without a word such as "edition".
 
+Two more hold from the first call on: the text of a label never reaches the research prompt, not as an instruction and not as
+a fact to repeat; and the server sends the database the domain's own match strings (`docs/MIGRATIONS.md`, "Release 0098").
+
 A printed base year or disgorgement is no part of the identity, so a look-up by key finds one profile for all of them.
 `compareIdentities` tells them apart only when it is given the text of both labels.
 

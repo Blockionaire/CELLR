@@ -4,9 +4,7 @@
 #   1. 20 households ask for one wine at once: exactly one gets a token, 19 are told it is being made.
 #   2. The whole purchase, 20 households at once: claim, "pay", publish; who is refused waits and looks. Paid once, one
 #      row, and everybody uses it.
-#   3. Two households at once, one in English and one in Dutch, of a wine nobody knows from outside: they see each other,
-#      so the second of them shares it. Never both waiting, never two rows.
-#   4. A withdrawal at the moment another language is published, ten times: whoever comes first, no text is left.
+#   3. A withdrawal at the moment another language is published, ten times: whoever comes first, no text is left.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-checked-profiles-concurrency.sh
 set -euo pipefail
@@ -63,7 +61,7 @@ create function test.fresh() returns void language sql security definer as \$\$
   delete from private.checked_wine_profiles;
   delete from private.checked_profile_claims;
   update public.bottle_images set label_reading = '{"facts": {}, "text": "Sol"}';
-  update public.vintage_insights set checked_profile_id = null, checked_identity = null, checked_wine = null;
+  update public.vintage_insights set checked_profile_id = null, checked_wine = null;
 \$\$;
 create function test.ident() returns jsonb language sql as \$\$
   select '{"rules": 1, "producer": "bodegas uno", "name": "sol", "country": "ES", "place": "rioja", "type": "red", "colour": "red",
@@ -81,10 +79,10 @@ create function test.prof(lang text) returns jsonb language sql as \$\$
 create function test.claim(k int, lang text) returns jsonb language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
   return public.claim_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, 1, 'share-1'); end \$\$;
-create function test.publish(k int, lang text, t uuid, outside boolean) returns text language plpgsql security definer as \$\$
+create function test.publish(k int, lang text, t uuid) returns text language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
-  return 'state=' || (public.publish_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, t, test.prof(lang), 'm', now(),
-                                                          'share-1', outside) ->> 'state'); end \$\$;
+  return 'state=' || (public.publish_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, t, test.prof(lang),
+                                                          'share-1') ->> 'state'); end \$\$;
 create function test.uses(k int, lang text) returns text language plpgsql security definer as \$\$
 declare x test.homes; begin select * into x from test.homes where n = k;
   return 'state=' || (public.use_checked_wine_profile(test.uid(k), x.h, x.b, test.ident(), lang, 1) ->> 'state'); end \$\$;
@@ -110,7 +108,7 @@ purchase() {
   if [ -n "$t" ]; then
     echo paid >>"$OUT/paid"
     sleep 0.3
-    as_server "select test.publish($1, 'en', '$t', true)" >>"$OUT/published"
+    as_server "select test.publish($1, 'en', '$t')" >>"$OUT/published"
   fi
   for _ in $(seq 1 300); do
     [ "$(as_server "select test.uses($1, 'en')")" = "state=ready" ] && { echo "$1" >>"$OUT/ready"; return 0; }
@@ -131,28 +129,14 @@ for round in 1 2 3; do
 done
 echo "• $N whole purchases at once, three times: paid once, one row, all $N households use it"
 
-# ---- 3. Two households, two languages, nothing known from outside -----------------------------------------------------
-for round in $(seq 1 8); do
-  su "select test.fresh()" >/dev/null
-  t1=$(claim 1 en); t2=$(claim 2 nl)
-  gate_close
-  at_barrier "select test.publish(1, 'en', '$t1', false)" >"$OUT/p1" &
-  at_barrier "select test.publish(2, 'nl', '$t2', false)" >"$OUT/p2" &
-  release_barrier 2; wait
-  got=$(cat "$OUT/p1" "$OUT/p2" | grep '^state=' | sort | tr '\n' ' ')
-  [ "$got" = "state=published state=waiting " ] || fail "round $round: two households at once: $got $(cat "$OUT/p1" "$OUT/p2" | head -3)"
-  [ "$(su "select count(*) from private.checked_wine_profiles")" = 1 ] || fail "round $round: not one row"
-done
-echo "• two households at once, one per language: the first waits, the second shares it"
-
-# ---- 4. A withdrawal at the moment of a publication -----------------------------------------------------------------
+# ---- 3. A withdrawal at the moment of a publication -----------------------------------------------------------------
 for round in $(seq 1 10); do
   su "select test.fresh()" >/dev/null
-  as_server "select test.publish(1, 'en', '$(claim 1 en)', true)" | grep -q 'state=published' || fail "round $round: the first was not published"
+  as_server "select test.publish(1, 'en', '$(claim 1 en)')" | grep -q 'state=published' || fail "round $round: the first was not published"
   id=$(su "select id from private.checked_wine_profiles")
   t2=$(claim 2 nl)
   gate_close
-  at_barrier "select test.publish(2, 'nl', '$t2', true)" >"$OUT/p2" &
+  at_barrier "select test.publish(2, 'nl', '$t2')" >"$OUT/p2" &
   at_barrier "select public.admin_withdraw_checked_wine_profile('$id', 'wrong_wine', null)" >"$OUT/w" &
   release_barrier 2; wait
   grep -Eq '^state=(published|withdrawn)$' "$OUT/p2" || fail "round $round: $(cat "$OUT/p2")"

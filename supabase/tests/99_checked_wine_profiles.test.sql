@@ -19,6 +19,22 @@ $$;
 create function test.cp_insight(h uuid, v uuid) returns public.vintage_insights language sql security definer as $$
   select i from public.vintage_insights i where household_id = h and vintage_id = v
 $$;
+-- the by-hand step of the runbook that ends a withdrawal
+create function test.cp_allow(p uuid) returns void language sql security definer as $$
+  delete from private.checked_wine_profiles where id = p and withdrawn_at is not null
+$$;
+create function test.cp_ids() returns setof uuid language sql security definer as $$ select id from private.checked_wine_profiles $$;
+-- the runbook's step after a restore, word for word
+create function test.cp_replay(noted jsonb) returns void language sql security definer as $$
+  insert into private.checked_wine_profiles as c
+         (identity_rules, producer, name, country_code, place, wine_type, colour, vintage, volume_ml, release, withdrawn_at)
+  select w.identity_rules, w.producer, w.name, w.country_code, w.place, w.wine_type, w.colour, w.vintage, w.volume_ml, w.release, w.withdrawn_at
+    from jsonb_to_recordset(noted) as w(identity_rules int, producer text, name text, country_code text, place text,
+         wine_type public.wine_type, colour text, vintage text, volume_ml int, release text, withdrawn_at timestamptz)
+  on conflict (identity_key) do update
+     set withdrawn_at = coalesce(c.withdrawn_at, excluded.withdrawn_at), profile_en = null, profile_nl = null,
+         revision = c.revision + 1, updated_at = clock_timestamp()
+$$;
 create function test.cp_reading(i uuid) returns jsonb language sql security definer as $$
   select label_reading from public.bottle_images where id = i
 $$;
@@ -41,6 +57,32 @@ create function test.cp_profile(lang text default 'en', over jsonb default '{}')
     "basis": {"name": {"status": "confirmed", "reason": "read_from_label"}}}'::jsonb || over
 $$;
 
+-- What the domain makes of these confirmed wines: its identity as the server sends it, and the wine a shared profile shows.
+-- apps/web/src/server/insights/checked-identity-sql.test.ts reads this very list, so the two cannot drift apart. Invented wines.
+create function test.cp_fixture() returns jsonb language sql as $$ select $fixture$[
+  {"facts": {"producer": "Bodegas Señorío Alto", "name": "Gran Reserva 2019", "type": "red", "colour": null, "countryCode": "ES", "region": null, "appellation": "Rioja DOCa", "year": 2019, "volumeMl": 750, "release": null},
+   "identity": {"rules": 1, "producer": "bodegas senorio alto", "name": "gran reserva", "country": "ES", "place": "rioja", "type": "red", "colour": "red", "vintage": 2019, "volumeMl": 750, "release": null},
+   "wine": {"producer": "Bodegas Señorío Alto", "name": "Gran Reserva", "countryCode": "ES", "region": null, "appellation": "Rioja DOCa", "type": "red", "colour": "red", "vintage": 2019, "volumeMl": 750, "release": null}},
+  {"facts": {"producer": "Cascina Ørsted & Figli", "name": "Vigna Straße l'Été", "type": "red", "colour": null, "countryCode": "IT", "region": "Piemonte", "appellation": "Barolo Riserva D.O.C.G.", "year": 2016, "volumeMl": 1500, "release": null},
+   "identity": {"rules": 1, "producer": "cascina orsted figli", "name": "vigna strasse l ete", "country": "IT", "place": "barolo riserva", "type": "red", "colour": "red", "vintage": 2016, "volumeMl": 1500, "release": null},
+   "wine": {"producer": "Cascina Ørsted & Figli", "name": "Vigna Straße l'Été", "countryCode": "IT", "region": "Piemonte", "appellation": "Barolo Riserva D.O.C.G.", "type": "red", "colour": "red", "vintage": 2016, "volumeMl": 1500, "release": null}},
+  {"facts": {"producer": "Weingut Alte Lay", "name": "Auslese ** 2020", "type": "white", "colour": null, "countryCode": "AT", "region": null, "appellation": "Wachau", "year": 2020, "volumeMl": 375, "release": null},
+   "identity": {"rules": 1, "producer": "weingut alte lay", "name": "auslese **", "country": "AT", "place": "wachau", "type": "white", "colour": "white", "vintage": 2020, "volumeMl": 375, "release": null},
+   "wine": {"producer": "Weingut Alte Lay", "name": "Auslese **", "countryCode": "AT", "region": null, "appellation": "Wachau", "type": "white", "colour": "white", "vintage": 2020, "volumeMl": 375, "release": null}},
+  {"facts": {"producer": "Maison Fauvrelle", "name": "Brut Nature N.V.", "type": "sparkling", "colour": "white", "countryCode": "FR", "region": null, "appellation": "Champagne", "year": null, "volumeMl": 750, "release": "Édition n° 172"},
+   "identity": {"rules": 1, "producer": "maison fauvrelle", "name": "brut nature", "country": "FR", "place": "champagne", "type": "sparkling", "colour": "white", "vintage": "nv", "volumeMl": 750, "release": "edition n 172 °"},
+   "wine": {"producer": "Maison Fauvrelle", "name": "Brut Nature", "countryCode": "FR", "region": null, "appellation": "Champagne", "type": "sparkling", "colour": "white", "vintage": "nv", "volumeMl": 750, "release": "Édition n° 172"}},
+  {"facts": {"producer": "Quinta do Solnado", "name": "Solera 1927", "type": "fortified", "colour": "red", "countryCode": "PT", "region": null, "appellation": "Porto", "year": null, "volumeMl": 500, "release": null},
+   "identity": {"rules": 1, "producer": "quinta do solnado", "name": "solera 1927", "country": "PT", "place": "porto", "type": "fortified", "colour": "red", "vintage": "nv", "volumeMl": 500, "release": null},
+   "wine": {"producer": "Quinta do Solnado", "name": "Solera 1927", "countryCode": "PT", "region": null, "appellation": "Porto", "type": "fortified", "colour": "red", "vintage": "nv", "volumeMl": 500, "release": null}},
+  {"facts": {"producer": "Κτήμα Άλφα", "name": "Ξινόμαυρο", "type": "red", "colour": null, "countryCode": "GR", "region": null, "appellation": "Naoussa", "year": 2018, "volumeMl": 750, "release": null},
+   "identity": {"rules": 1, "producer": "κτημα αλφα", "name": "ξινομαυρο", "country": "GR", "place": "naoussa", "type": "red", "colour": "red", "vintage": 2018, "volumeMl": 750, "release": null},
+   "wine": {"producer": "Κτήμα Άλφα", "name": "Ξινόμαυρο", "countryCode": "GR", "region": null, "appellation": "Naoussa", "type": "red", "colour": "red", "vintage": 2018, "volumeMl": 750, "release": null}},
+  {"facts": {"producer": "Hillside Cellars", "name": "Chenin", "type": "white", "colour": null, "countryCode": "ZA", "region": "Western Cape", "appellation": "W.O. Western Cape", "year": 2022, "volumeMl": 750, "release": null},
+   "identity": {"rules": 1, "producer": "hillside cellars", "name": "chenin", "country": "ZA", "place": "western cape", "type": "white", "colour": "white", "vintage": 2022, "volumeMl": 750, "release": null},
+   "wine": {"producer": "Hillside Cellars", "name": "Chenin", "countryCode": "ZA", "region": "Western Cape", "appellation": "W.O. Western Cape", "type": "white", "colour": "white", "vintage": 2022, "volumeMl": 750, "release": null}}
+]$fixture$::jsonb $$;
+
 -- a household with this wine of its own, one bottle that person n added, its photo with a reading, their own profile and
 -- their permission
 create function test.cp_home(n int, over jsonb default '{}', out h uuid, out v uuid, out b uuid, out i uuid, out w uuid)
@@ -50,13 +92,17 @@ begin
   insert into public.households (name, created_by) values ('Home ' || n, test.uid(n)) returning id into h;
   insert into public.household_members (household_id, user_id, role) values (h, test.uid(n), 'owner') on conflict do nothing;
   insert into public.producers (name, country_code, status, owner_household_id, origin)
-    values (coalesce(over ->> 'producer', 'Bodegas Peñasol'), 'ES', 'provisional', h, 'user_entered') returning id into p;
-  insert into public.wines (producer_id, name, wine_type, country_code, appellation, status, owner_household_id, origin)
-    values (p, coalesce(over ->> 'name', 'Gran Reserva 2019'), 'red', 'ES', 'Rioja', 'provisional', h, 'user_entered') returning id into w;
-  insert into public.wine_vintages (wine_id, year) values (w, 2019) returning id into v;
+    values (coalesce(over ->> 'producer', 'Bodegas Peñasol'), coalesce(over ->> 'countryCode', 'ES'), 'provisional', h, 'user_entered') returning id into p;
+  insert into public.wines (producer_id, name, wine_type, country_code, region, appellation, status, owner_household_id, origin)
+    values (p, coalesce(over ->> 'name', 'Gran Reserva 2019'), coalesce(over ->> 'type', 'red')::public.wine_type,
+            coalesce(over ->> 'countryCode', 'ES'), over ->> 'region',
+            case when over ? 'appellation' then over ->> 'appellation' else 'Rioja' end, 'provisional', h, 'user_entered') returning id into w;
+  insert into public.wine_vintages (wine_id, year)
+    values (w, case when over ? 'year' then (over ->> 'year')::int else 2019 end) returning id into v;
   insert into public.bottle_images (household_id, side, original_path, created_by, label_reading)
     values (h, 'front', h || '/original/' || gen_random_uuid() || '.jpg', test.uid(n), '{"facts": {}, "text": "Peñasol"}') returning id into i;
-  insert into public.bottles (household_id, vintage_id, front_image_id, added_by) values (h, v, i, test.uid(n)) returning id into b;
+  insert into public.bottles (household_id, vintage_id, format_ml, front_image_id, added_by)
+    values (h, v, coalesce((over ->> 'volumeMl')::int, 750), i, test.uid(n)) returning id into b;
   insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at)
     values (h, v, '{"summary": "their own"}', 'm', now());
   insert into public.ai_consents (user_id, purpose, text_version, given_at) values (test.uid(n), 'wine', 'share-1', now())
@@ -72,15 +118,16 @@ begin
   return j;
 end $$;
 -- one publishing as the server does it: claim, then publish with the token. The answer is the state.
-create function test.cp_publish(n int, h uuid, b uuid, outside boolean, lang text default 'en', idn jsonb default null,
+create function test.cp_publish(n int, h uuid, b uuid, lang text default 'en', idn jsonb default null,
                                 prof jsonb default null, rules int default 1) returns text language plpgsql as $$
 declare j jsonb;
 begin
   idn := coalesce(idn, test.cp_identity());
   j := public.claim_checked_wine_profile(test.uid(n), h, b, idn, lang, rules, 'share-1');
   if j ->> 'state' <> 'granted' then return 'claim:' || (j ->> 'state'); end if;
-  return public.publish_checked_wine_profile(test.uid(n), h, b, idn, lang, (j ->> 'token')::uuid,
-    coalesce(prof, test.cp_profile(lang)), 'model-x', now(), 'share-1', outside) ->> 'state';
+  j := public.publish_checked_wine_profile(test.uid(n), h, b, idn, lang, (j ->> 'token')::uuid,
+    coalesce(prof, test.cp_profile(lang)), 'share-1');
+  return concat_ws(':', j ->> 'state', j ->> 'reason');
 end $$;
 grant execute on all functions in schema test to public;
 
@@ -88,7 +135,7 @@ do $$
 declare
   a record; b record; c record; j jsonb; q text; t uuid; pid uuid; bad record; before text;
 begin
-  perform test.mk_users(6);
+  perform test.mk_users(17);
   a := test.cp_home(1); b := test.cp_home(2); c := test.cp_home(3);
 
   -- ---- who may ----------------------------------------------------------------------------------------------------
@@ -98,9 +145,8 @@ begin
     (format('select public.use_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', 1)', test.uid(1), a.h, a.b)),
     (format('select public.claim_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', 1, ''share-1'')', test.uid(1), a.h, a.b)),
     ('select public.release_checked_wine_profile(test.cp_identity(), ''en'', gen_random_uuid())'),
-    (format('select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', gen_random_uuid(), test.cp_profile(), ''m'', now(), ''share-1'', true)', test.uid(1), a.h, a.b)),
+    (format('select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', gen_random_uuid(), test.cp_profile(), ''share-1'')', test.uid(1), a.h, a.b)),
     (format('select public.admin_withdraw_checked_wine_profile(gen_random_uuid(), ''wrong'', %L)', test.uid(1))),
-    (format('select public.admin_allow_checked_wine_profile(gen_random_uuid(), %L)', test.uid(1))),
     ('select 1 from private.checked_wine_profiles'), ('select 1 from private.checked_profile_claims'),
     ('delete from private.checked_wine_profiles')) as x(q)
   loop
@@ -116,10 +162,9 @@ begin
   perform test.as_user(1);
   perform test.rec('checked profiles: a person writes none of the new columns, not even of their own rows',
     test.forbidden(format('update public.bottle_images set label_reading = ''{}'' where id = %L', a.i))
-    and test.forbidden(format('update public.vintage_insights set checked_identity = null where household_id = %L', a.h))
+    and test.forbidden(format('update public.vintage_insights set checked_wine = null where household_id = %L', a.h))
     and test.forbidden(format('update public.vintage_insights set checked_profile_id = null where household_id = %L', a.h))
-    and test.forbidden(format('insert into public.vintage_insights (household_id, vintage_id, checked_wine) values (%L, %L, null)', a.h, a.v))
-    and test.forbidden('update public.ai_consents set refused_text_version = ''x'''));
+    and test.forbidden(format('insert into public.vintage_insights (household_id, vintage_id, checked_wine) values (%L, %L, null)', a.h, a.v)));
   perform test.as_user(2);
   perform test.rec('checked profiles: another household does not see the reading of a label',
     test.cannot_read(format('select label_reading from public.bottle_images where id = %L', a.i)));
@@ -147,7 +192,7 @@ begin
     test.error_of(format(q, test.uid(2), b.h, a.b, '{}', 'share-1')) = 'P0001:not_this_wine');
   for bad in select * from (values ('year', '{"vintage": 2018}'), ('non-vintage', '{"vintage": "nv"}'), ('size', '{"volumeMl": 1500}'),
     ('type', '{"type": "white", "colour": "white"}'), ('country', '{"country": "PT"}'), ('producer', '{"producer": "bodegas montesol"}'),
-    ('name', '{"name": "reserva"}')) as x(what, over)
+    ('name', '{"name": "reserva"}'), ('place', '{"place": "rioja alavesa"}')) as x(what, over)
   loop
     perform test.rec('checked profiles: a bottle of another ' || bad.what || ' is not this wine',
       test.error_of(format(q, test.uid(1), a.h, a.b, bad.over, 'share-1')) = 'P0001:not_this_wine');
@@ -159,6 +204,14 @@ begin
     perform test.rec('checked profiles: an identity is refused with ' || bad.what,
       test.error_of(format(q, test.uid(1), a.h, a.b, bad.over, 'share-1')) = '22023:invalid_identity');
   end loop;
+  perform test.su();
+  update public.wines set country_code = null where id = a.w;
+  perform test.as_service();
+  perform test.rec('checked profiles: a wine without a country is not any country''s',
+    test.error_of(format(q, test.uid(1), a.h, a.b, '{}', 'share-1')) = 'P0001:not_this_wine');
+  perform test.su();
+  update public.wines set country_code = 'ES' where id = a.w;
+  perform test.as_service();
   perform test.rec('checked profiles: no permission in this wording, no sharing',
     test.error_of(format(q, test.uid(1), a.h, a.b, '{}', 'share-2')) = '42501:no_permission'
     and test.error_of(format(q, test.uid(1), a.h, a.b, '{}', null)) = '42501:no_permission');
@@ -192,7 +245,7 @@ begin
     and not public.release_checked_wine_profile(test.cp_identity(), 'en', t));
   j := public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1');
   perform test.cp_expire();
-  q := 'select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', %L, %L, ''m'', now(), ''share-1'', true)::text';
+  q := 'select public.publish_checked_wine_profile(%L, %L, %L, test.cp_identity(), ''en'', %L, %L, ''share-1'')::text';
   perform test.rec('checked profiles: who took too long shares nothing, and loses nothing',
     test.val(format(q, test.uid(1), a.h, a.b, j ->> 'token', test.cp_profile())) = '{"state": "claim_lost"}'
     and test.cp_count() = 0 and test.cp_reading(a.i) is not null);
@@ -203,7 +256,6 @@ begin
   perform public.release_checked_wine_profile(test.cp_identity(), 'en', (j ->> 'token')::uuid);
 
   -- ---- what may be stored ---------------------------------------------------------------------------------------------
-  t := (public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1') ->> 'token')::uuid;
   for bad in select * from (values
     ('a household', test.cp_profile('en', '{"householdId": "x"}')),
     ('a price', test.cp_profile('en', '{"value": {"lowCents": 1}}')),
@@ -221,40 +273,45 @@ begin
     ('a source in numbers', jsonb_set(test.cp_profile(), '{sources,0,url}', '"https://192.168.1.4/a"')),
     ('markup', test.cp_profile('en', '{"summary": "A <b>firm</b> red."}')),
     ('a link', test.cp_profile('en', '{"tasting": "See https://penasol.example"}')),
-    ('grapes that are no list', test.cp_profile('en', '{"grapes": "Tempranillo"}'))) as x(what, p)
+    ('grapes that are no list', test.cp_profile('en', '{"grapes": "Tempranillo"}')),
+    ('an aroma that is a story', test.cp_profile('en', jsonb_build_object('flavors', jsonb_build_array(jsonb_build_object('group', 'oak', 'notes', jsonb_build_array(repeat('a', 41))))))),
+    ('an aroma that is an object', test.cp_profile('en', '{"flavors": [{"group": "oak", "notes": [{"by": "x"}]}]}')),
+    ('aromas that are no list', test.cp_profile('en', '{"flavors": [{"group": "oak", "notes": "cedar"}]}')),
+    ('a group without aromas', test.cp_profile('en', '{"flavors": [{"group": "oak", "notes": []}]}')),
+    ('a group that is a sentence', test.cp_profile('en', '{"flavors": [{"group": "Our cellar", "notes": ["Cedar"]}]}')),
+    ('a body of nine', jsonb_set(test.cp_profile(), '{structure,body}', '9')),
+    ('a body in words', jsonb_set(test.cp_profile(), '{structure,body}', '"4"')),
+    ('alcohol in words', test.cp_profile('en', '{"abvPercent": "14"}')),
+    ('alcohol of 80%', test.cp_profile('en', '{"abvPercent": 80}')),
+    ('a boiling wine', test.cp_profile('en', '{"serving": {"minC": 16, "maxC": 60}}')),
+    ('a temperature in words', test.cp_profile('en', '{"serving": {"minC": "cool", "maxC": 18}}')),
+    ('a week in the decanter', test.cp_profile('en', '{"decantMinutes": 10080}')),
+    ('a region that goes on', jsonb_set(test.cp_profile(), '{wine,region}', to_jsonb(repeat('a', 121)))),
+    ('an appellation that is an object', jsonb_set(test.cp_profile(), '{wine,appellation}', '{"at": "x"}')),
+    ('a reason about something else', jsonb_set(test.cp_profile(), '{basis,household}', '{"status": "confirmed", "reason": "read_from_label"}'))) as x(what, p)
   loop
     perform test.rec('checked profiles: a profile is refused with ' || bad.what,
-      test.error_of(format(q, test.uid(1), a.h, a.b, t, bad.p)) = '22023:invalid_profile');
+      test.cp_publish(1, a.h, a.b, 'en', null, bad.p) = 'refused:invalid_profile');
   end loop;
   for bad in select * from (values ('vintage', '2018'), ('producer', '"Bodegas Montesol"'), ('volumeMl', '1500'), ('type', '"white"'),
-    ('countryCode', '"PT"'), ('release', '"Edition 7"')) as x(field, v)
+    ('countryCode', '"PT"'), ('release', '"Edition 7"'), ('appellation', '"Priorat"')) as x(field, v)
   loop
     perform test.rec('checked profiles: a profile of another ' || bad.field || ' is refused',
-      test.error_of(format(q, test.uid(1), a.h, a.b, t, jsonb_set(test.cp_profile(), array['wine', bad.field], bad.v::jsonb))) = '22023:profile_of_another_wine');
+      test.cp_publish(1, a.h, a.b, 'en', null, jsonb_set(test.cp_profile(), array['wine', bad.field], bad.v::jsonb)) = 'refused:profile_of_another_wine');
   end loop;
-  perform test.rec('checked profiles: nor one that is ready before the harvest',
-    test.error_of(format(q, test.uid(1), a.h, a.b, t, test.cp_profile('en', '{"drinkWindow": {"from": 2015, "until": 2030}}'))) = '22023:profile_of_another_wine');
-  perform test.rec('checked profiles: after a refusal the claim, the reading and the tables are as they were',
-    test.cp_claims() = 2 and test.cp_reading(a.i) is not null and test.cp_count() = 0);
-  perform public.release_checked_wine_profile(test.cp_identity(), 'en', t);
+  perform test.rec('checked profiles: nor one that is ready before the harvest, or over before it begins',
+    test.cp_publish(1, a.h, a.b, 'en', null, test.cp_profile('en', '{"drinkWindow": {"from": 2015, "until": 2030}}')) = 'refused:profile_of_another_wine'
+    and test.cp_publish(1, a.h, a.b, 'en', null, test.cp_profile('en', '{"drinkWindow": {"from": 2030, "until": 2026}}')) = 'refused:profile_of_another_wine');
+  perform test.rec('checked profiles: a refusal gives its claim back, and leaves the reading and the tables as they were',
+    test.cp_claims() = 1 and test.cp_reading(a.i) is not null and test.cp_count() = 0);   -- (the claim in Dutch, of before)
+  t := (public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1') ->> 'token')::uuid;
+  perform test.rec('checked profiles: but not the claim of somebody else',
+    test.val(format(q, test.uid(2), b.h, b.b, gen_random_uuid(), '{}')) = '{"state": "refused", "reason": "invalid_profile"}'
+    and test.cp_claims() = 2 and public.release_checked_wine_profile(test.cp_identity(), 'en', t));
   perform test.cp_expire();
 
-  -- ---- known from outside one household ---------------------------------------------------------------------------------
-  perform test.rec('checked profiles: a wine only this household knows waits', test.cp_publish(1, a.h, a.b, false) = 'waiting');
-  perform test.rec('checked profiles: then no word of it is stored, its reading is gone and its claim is given back',
-    test.cp_count() = 0 and test.cp_reading(a.i) is null and (test.cp_insight(a.h, a.v)).checked_identity ~ '^[0-9a-f]{64}$'
-    and (test.cp_insight(a.h, a.v)).checked_profile_id is null and (test.cp_insight(a.h, a.v)).output ->> 'summary' = 'their own');
-  perform test.rec('checked profiles: and nobody finds it',
-    public.use_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'en', 1) = '{"state": "none"}'
-    and test.cp_read(1, a.h, a.v, 'en', 1) = '{"state": "none"}');
-  perform test.rec('checked profiles: the same household again changes nothing',
-    public.record_label_reading(test.uid(1), a.h, a.i, '{"facts": {}, "text": ""}') and test.cp_publish(1, a.h, a.b, false) = 'waiting');
-  -- the same person, in both households
-  perform test.su();
-  insert into public.household_members (household_id, user_id, role) values (b.h, test.uid(4), 'member');
-  perform test.as_service();
-  perform test.rec('checked profiles: nor does a second household with a member of the first', test.cp_publish(2, b.h, b.b, false) = 'waiting');
-  perform test.rec('checked profiles: a second household does', test.cp_publish(3, c.h, c.b, false) = 'published');
+  -- ---- a publication ----------------------------------------------------------------------------------------------------
+  perform test.rec('checked profiles: one clearly read bottle is enough', test.cp_publish(3, c.h, c.b) = 'published');
   perform test.rec('checked profiles: it stands there once, with nobody and nothing of a household in it',
     test.cp_count() = 1 and test.cp_all() !~ (a.h || '|' || b.h || '|' || c.h || '|' || test.uid(3) || '|' || c.b || '|' || c.i || '|' || c.v)
     and test.cp_all() !~ 'their own');
@@ -262,12 +319,12 @@ begin
   pid := (j ->> 'id')::uuid;
   perform test.rec('checked profiles: who shared it uses it', j ->> 'state' = 'ready' and j -> 'profile' = test.cp_profile());
   perform test.rec('checked profiles: publishing needs a reading',
-    test.error_of(format('select test.cp_publish(3, %L, %L, true, ''nl'')', c.h, c.b)) = 'P0001:no_reading');
+    test.cp_publish(3, c.h, c.b, 'nl') = 'refused:no_reading');
 
   -- ---- the exact lookup -------------------------------------------------------------------------------------------------
   perform test.rec('checked profiles: nobody pays for it again',
     public.claim_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1, 'share-1') = '{"state": "ready"}'
-    and test.cp_claims() = 1);   -- (the expired one in Dutch)
+    and test.cp_claims() = 0);
   perform test.rec('checked profiles: the next household gets it, and keeps its own beside it',
     public.use_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(), 'en', 1) ->> 'id' = pid::text
     and (test.cp_insight(a.h, a.v)).checked_profile_id = pid and (test.cp_insight(a.h, a.v)).output ->> 'summary' = 'their own'
@@ -276,7 +333,7 @@ begin
     (select test.affected(format('delete from public.vintage_insights where household_id = %L', b.h))) = 1
     and public.use_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'en', 1) ->> 'state' = 'ready'
     and (test.cp_insight(b.h, b.v)).output is null);
-  for bad in select * from (values ('place', '{"place": "rioja alavesa"}'), ('release', '{"release": "edition 7"}'), ('identity rules', '{"rules": 2}')) as x(what, over)
+  for bad in select * from (values ('release', '{"release": "edition 7"}'), ('identity rules', '{"rules": 2}')) as x(what, over)
   loop
     perform test.rec('checked profiles: another ' || bad.what || ' is another wine',
       public.use_checked_wine_profile(test.uid(1), a.h, a.b, test.cp_identity(bad.over::jsonb), 'en', 1) = '{"state": "none"}');
@@ -294,17 +351,17 @@ begin
   -- ---- the other language, and newer rules --------------------------------------------------------------------------------
   perform public.record_label_reading(test.uid(1), a.h, a.i, '{"facts": {}, "text": ""}');
   perform test.rec('checked profiles: Dutch comes beside the English, in the same row',
-    test.cp_publish(1, a.h, a.b, false, 'nl') = 'published' and test.cp_count() = 1
+    test.cp_publish(1, a.h, a.b, 'nl') = 'published' and test.cp_count() = 1
     and test.cp_read(1, a.h, a.v, 'nl', 1) -> 'profile' ->> 'language' = 'nl'
     and test.cp_read(3, c.h, c.v, 'en', 1) -> 'profile' ->> 'language' = 'en');
   perform public.record_label_reading(test.uid(1), a.h, a.i, '{"facts": {}, "text": ""}');
   perform test.rec('checked profiles: one checked by newer rules takes its place',
-    test.cp_publish(1, a.h, a.b, true, 'en', null, test.cp_profile('en', '{"profileRules": 2, "summary": "Newer."}'), 2) = 'published'
+    test.cp_publish(1, a.h, a.b, 'en', null, test.cp_profile('en', '{"profileRules": 2, "summary": "Newer."}'), 2) = 'published'
     and test.cp_read(3, c.h, c.v, 'en', 2) -> 'profile' ->> 'summary' = 'Newer.'
     and test.cp_read(3, c.h, c.v, 'nl', 1) ->> 'state' = 'ready');
   perform public.record_label_reading(test.uid(1), a.h, a.i, '{"facts": {}, "text": ""}');
   perform test.rec('checked profiles: one that is no newer does not',
-    test.cp_publish(1, a.h, a.b, true, 'en', null, test.cp_profile('en', '{"summary": "Older."}'), 3) = 'kept'
+    test.cp_publish(1, a.h, a.b, 'en', null, test.cp_profile('en', '{"summary": "Older."}'), 3) = 'kept'
     and test.cp_read(3, c.h, c.v, 'en', 2) -> 'profile' ->> 'summary' = 'Newer.');
 
   -- ---- the household's wine is no longer that wine ----------------------------------------------------------------------
@@ -342,14 +399,25 @@ begin
     public.use_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'en', 1) = '{"state": "withdrawn"}'
     and public.claim_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity(), 'nl', 1, 'share-1') = '{"state": "withdrawn"}'
     and public.claim_checked_wine_profile(test.uid(2), b.h, b.b, test.cp_identity('{"rules": 2}'), 'en', 1, 'share-1') = '{"state": "withdrawn"}');
-  perform test.rec('checked profiles: until it is allowed again, and then it is made anew',
-    public.admin_allow_checked_wine_profile(pid, test.uid(5)) and not public.admin_allow_checked_wine_profile(pid, test.uid(5))
-    and test.cp_count() = 0 and (test.cp_insight(a.h, a.v)).checked_profile_id is null
+  perform test.cp_allow(pid);
+  perform test.rec('checked profiles: until the row is deleted by hand, and then it is made anew',
+    test.cp_count() = 0 and (test.cp_insight(a.h, a.v)).checked_profile_id is null
     and public.record_label_reading(test.uid(3), c.h, c.i, '{"facts": {}, "text": ""}')
-    and test.cp_publish(3, c.h, c.b, true) = 'published');
+    and test.cp_publish(3, c.h, c.b) = 'published');
+  -- a restore brings back a profile that was withdrawn after the backup, and forgets one it never had (the runbook)
+  perform test.su();
+  perform test.cp_replay('[{"identity_rules": 1, "producer": "bodegas penasol", "name": "gran reserva", "country_code": "ES", "place": "rioja",
+    "wine_type": "red", "colour": "red", "vintage": "2019", "volume_ml": 750, "release": null, "withdrawn_at": "2027-02-01T10:00:00Z"},
+    {"identity_rules": 1, "producer": "nobody", "name": "nothing", "country_code": "ES", "place": "rioja",
+    "wine_type": "red", "colour": "red", "vintage": "2019", "volume_ml": 750, "release": null, "withdrawn_at": "2027-02-01T10:00:00Z"}]');
+  perform test.as_service();
+  perform test.rec('checked profiles: after a restore the withdrawals since the backup are made again',
+    test.cp_count() = 2 and test.cp_all() !~ 'traditional' and test.cp_read(3, c.h, c.v, 'en', 1) = '{"state": "none"}'
+    and public.use_checked_wine_profile(test.uid(3), c.h, c.b, test.cp_identity(), 'en', 1) = '{"state": "withdrawn"}');
+  perform test.cp_allow(id) from test.cp_ids() as id;
   perform public.record_label_reading(test.uid(2), b.h, b.i, '{"facts": {}, "text": ""}');
   perform test.rec('checked profiles: a household stores its own profile before it shares one',
-    test.error_of(format('select test.cp_publish(2, %L, %L, true, ''nl'')', b.h, b.b)) = 'P0001:no_own_profile');
+    test.cp_publish(2, b.h, b.b, 'nl') = 'refused:no_own_profile' and test.cp_reading(b.i) is not null);
 end $$;
 
 -- A withdrawal while the profile is being made, a merge, and deletions.
@@ -360,17 +428,17 @@ declare
 begin
   a := test.cp_home(5, '{"name": "Cuvée Sol"}'); b := test.cp_home(6, '{"name": "Cuvée Sol"}');
   perform test.as_service();
-  perform test.rec('checked profiles: an outside record is enough', test.cp_publish(5, a.h, a.b, true, 'en', ident, prof) = 'published');
+  perform test.rec('checked profiles: another wine', test.cp_publish(5, a.h, a.b, 'en', ident, prof) = 'published');
   pid := (test.cp_insight(a.h, a.v)).checked_profile_id;
   t := (public.claim_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', 1, 'share-1') ->> 'token')::uuid;
   perform public.admin_withdraw_checked_wine_profile(pid, 'wrong_wine', null);
   perform test.rec('checked profiles: withdrawn while another is being made: that one is not shared either',
-    public.publish_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', t, prof || '{"language": "nl"}', 'm', now(), 'share-1', true) = '{"state": "withdrawn"}'
+    public.publish_checked_wine_profile(test.uid(6), b.h, b.b, ident, 'nl', t, prof || '{"language": "nl"}', 'share-1') = '{"state": "withdrawn"}'
     and test.cp_reading(b.i) is null and test.cp_all() !~ 'Cuvée Sol'
     and not public.release_checked_wine_profile(ident, 'nl', t));
-  perform public.admin_allow_checked_wine_profile(pid, null);
+  perform test.cp_allow(pid);
   perform public.record_label_reading(test.uid(6), b.h, b.i, '{"facts": {}, "text": ""}');
-  perform test.rec('checked profiles: allowed again', test.cp_publish(6, b.h, b.b, true, 'en', ident, prof) = 'published');
+  perform test.rec('checked profiles: allowed again', test.cp_publish(6, b.h, b.b, 'en', ident, prof) = 'published');
   pid := (test.cp_insight(b.h, b.v)).checked_profile_id;
 
   -- the household's wine goes into another one of its wines
@@ -396,21 +464,30 @@ begin
   insert into private.account_deletions (user_id) values (test.uid(5));
   perform test.as_service();
   perform test.rec('checked profiles: who is deleting their account shares nothing any more',
-    test.error_of(format('select test.cp_publish(5, %L, %L, true, ''nl'', %L, null)', a.h, a.b, ident)) = 'P0001:account_deleting'
+    test.error_of(format('select test.cp_publish(5, %L, %L, ''nl'', %L, null)', a.h, a.b, ident)) = 'P0001:account_deleting'
     and test.error_of(format('select public.record_label_reading(%L, %L, %L, null)', test.uid(5), a.h, a.i)) = 'P0001:account_deleting');
   perform test.su();
   delete from public.households where id in (a.h, b.h);
   perform test.rec('checked profiles: a household that goes takes its links and fingerprints, not what others use',
     not exists (select 1 from public.vintage_insights where household_id in (a.h, b.h)) and test.cp_all() ~ 'Cuvée Sol');
 
-  -- the wording somebody said no to
-  update public.ai_consents set refused_text_version = 'share-2' where user_id = test.uid(6);
-  perform test.as_user(6);
-  perform test.rec('checked profiles: a person reads which wording they refused, and their consent is as it was',
-    test.count_of('select 1 from public.ai_consents where refused_text_version = ''share-2'' and withdrawn_at is null') = 1);
-  perform test.su();
-  perform test.rec('checked profiles: that wording is a version, not a text',
-    test.denied(format('update public.ai_consents set refused_text_version = ''No thanks!'' where user_id = %L', test.uid(6))));
+end $$;
+
+-- What the domain sends, as it is: the household's wine is found by it, and its profile is stored.
+do $$
+declare
+  x jsonb; a record; n int := 10; prof jsonb;
+begin
+  for x in select * from jsonb_array_elements(test.cp_fixture()) loop
+    perform test.su();
+    n := n + 1;
+    a := test.cp_home(n, x -> 'facts');
+    prof := test.cp_profile() || jsonb_build_object('wine', x -> 'wine', 'drinkWindow', null);
+    perform test.as_service();
+    perform test.rec('checked profiles: the domain''s own identity and wine are accepted: ' || (x #>> '{facts,name}'),
+      test.cp_publish(n, a.h, a.b, 'en', x -> 'identity', prof) = 'published'
+      and test.cp_read(n, a.h, a.v, 'en', 1) -> 'profile' -> 'wine' = x -> 'wine');
+  end loop;
 end $$;
 
 rollback;
