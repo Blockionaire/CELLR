@@ -364,6 +364,7 @@ export function createKeptBatches(deps: {
       read: lost ? "lost" : waits && !photo ? "failed" : unsent ? "waiting" : item.read,
       // the request may have left a moment before the app was closed: the second look is counted from now
       lostAt: lost ? running() : null,
+      ...(item.mayHaveSaved && { addLostAt: running() }), // the same for an add
     };
   };
   const stopOf = (head: KeptHead, items: readonly BatchItem[]): BatchStop | null => {

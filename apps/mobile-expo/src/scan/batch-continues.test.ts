@@ -13,7 +13,14 @@ import type { MultipartBody } from "../api/multipart";
 import type { LocalPhoto } from "../api/scan";
 import { bytesOf, fakePhone } from "../test/fake-batch";
 import { nodeCipher } from "../test/fake-copy";
-import { createBatchFlow, createBatchStore, placeGone, SETTLE_MS, stateOf } from "./batch";
+import {
+  ADDING_AT_MOST_MS,
+  createBatchFlow,
+  createBatchStore,
+  placeGone,
+  SETTLE_MS,
+  stateOf,
+} from "./batch";
 import { wholeFiles } from "./batch-disk";
 import { BATCH_LIMIT, refusedHalfway } from "./batch-item";
 import {
@@ -952,6 +959,32 @@ describe("going on with a batch", () => {
     ]);
     expect(at.server.bottles).toBe(7);
     expect([...at.server.readings.values()]).toEqual([1, 1]);
+  });
+
+  it("closed while an add was on its way, and its place deleted since: the add is given its time before it is let go", async () => {
+    const { at, app } = await twoRead();
+    await app.run(async () => {
+      app.flow.confirm("key-2", true);
+      app.flow.setPlaceFor("key-2", { kind: "unit", locationId: "rack-a", label: "Cellar" });
+      await app.flow.drop("key-1");
+    });
+    const cellar = { id: "rack-a", label: "Cellar", rows: 2, cols: 6, bottles: [] } as never;
+    at.offline = true;
+    await app.run(() => app.flow.save([cellar]));
+    at.offline = false;
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    const state = () => stateOf(next.store.get()!, next.store.get()!.items[1]!);
+    expect(state()).toBe("unsure");
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("unsure");
+    at.clock += ADDING_AT_MOST_MS;
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("notSaved");
+    next.flow.setPlaceFor("key-2", { kind: "none" });
+    await next.run(() => next.flow.save([]));
+    expect(state()).toBe("saved");
+    expect(at.server.bottles).toBe(1);
   });
 
   it("on a phone put back from its own older back-up: what went in since is not read again", async () => {

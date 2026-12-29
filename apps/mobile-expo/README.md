@@ -752,10 +752,15 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   doesn't exist in this place.") is not "taken": nothing more is sent there (`placeGone`, `placesLeft`), also when the
   places cannot be read again. The card says the place, or that spot of it, no longer exists, and the photo waits,
   with everything read and filled in, until another place or no place is chosen; a photo the app itself had proposed
-  that place for shows its new proposal first and goes with the next press. The server can say this of a key that did
-  add its bottles (the place was emptied and deleted since), so for a photo that may have been added it is asked about
-  the key (`POST /bottles/lookup`): it shows as added, or its place can be changed. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
-  server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
+  that place for shows its new proposal first and goes with the next press. That holds for every photo: one that would
+  go to another place than the screen showed at the press (the places read again after an add say so) waits for the
+  next. A spot that is gone is remembered for the read of the places that still showed it, a deleted place for good;
+  neither is offered in a picker. The server looks the key up first, and checks the place before it answers the repeat
+  of an add: so it can say this of a key that did add its bottles (the place was emptied and deleted since). A photo
+  that may have been added is therefore asked about by its key (`POST /bottles/lookup`): it shows as added, or its place
+  can be changed, but not before the try whose answer was lost can no longer be running (`ADDING_AT_MOST_MS`). Every
+  other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the server looks the key
+  up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
   its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
   ready for **Try again** with the same body and key. A refusal a retry would only meet again (another 404 or 422, a 409 but
   "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
