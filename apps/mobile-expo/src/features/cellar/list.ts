@@ -106,12 +106,25 @@ export interface Shown {
   wines: number;
   bottles: number;
   worth: Worth | null;
+  /** How many of the bottles counted in it have the household's own value, and how many an estimate. */
+  basis: { own: number; estimated: number } | null;
+}
+
+/** Whose values a total of these wines is made of. Null: this cellar's server says no worth. */
+export function basisOf(items: readonly CellarItem[]): Shown["basis"] {
+  const basis = { own: 0, estimated: 0 };
+  for (const { worth } of items) {
+    if (!worth) return null;
+    basis[worth.own ? "own" : "estimated"] += worth.counted;
+  }
+  return basis;
 }
 
 export const shownOf = (items: readonly CellarItem[]): Shown => ({
   wines: items.length,
   bottles: items.reduce((sum, item) => sum + item.count, 0),
   worth: items.length > 0 ? addWorth(items.map((item) => item.worth)) : null,
+  basis: basisOf(items),
 });
 
 /** The count on the Filter button: every filter choice, and a sort other than the server's own order. */

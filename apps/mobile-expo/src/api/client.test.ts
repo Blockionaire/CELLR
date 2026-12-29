@@ -53,6 +53,24 @@ describe("a call to /api/v1", () => {
     expect(Object.keys(sentHeaders(fetch))).not.toContain("cookie");
   });
 
+  it("names the version a change was made from, on the retry after a 401 too, and only when it is given", async () => {
+    const fetch = vi
+      .fn<Fetch>(async () => jsonResponse(200, {}))
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: "UNAUTHENTICATED", message: "" } }),
+      );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const ifMatch = "2026-12-28T10:00:00.123456+00:00";
+    await api.put("/smart-cellar/storage/p1/layout", {}, { ifMatch });
+    // the server takes the tag character for character (apps/web/src/server/smart-cellar/revision.ts)
+    expect([0, 1].map((n) => sentHeaders(fetch, n)["if-match"])).toEqual([
+      `"${ifMatch}"`,
+      `"${ifMatch}"`,
+    ]);
+    await api.put("/smart-cellar/storage/p1/layout", {});
+    expect(sentHeaders(fetch, 2)).not.toHaveProperty("if-match");
+  });
+
   it("sends a header the server's bearer parser accepts", async () => {
     const fetch = vi.fn(async () => jsonResponse(200, {}));
     await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");

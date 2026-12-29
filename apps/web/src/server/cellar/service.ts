@@ -738,9 +738,18 @@ export function createCellarService(
       // fill in, and when it fails the wine is there all the same (its grapes can be added on its page).
       const withGrapes = async (wine: WineSummary): Promise<WineSummary> => {
         if (input.grapes?.length && !wine.catalog)
-          await repo
-            .setWineGrapes(wine.id, input.grapes, "fill")
-            .catch((error: unknown) => logError("wine_grapes_not_kept", error));
+          try {
+            const { ids, missing } = await repo.findGrapes(input.grapes);
+            // known to this version and not in the database (a list that is behind): how many, never which
+            if (missing.length > 0)
+              logError("wine_grapes_unknown", null, {
+                asked: input.grapes.length,
+                missing: missing.length,
+              });
+            await repo.fillWineGrapes(wine.id, ids);
+          } catch (error) {
+            logError("wine_grapes_not_kept", error);
+          }
         return wine;
       };
       const { id } = await household();
@@ -1288,7 +1297,17 @@ export function createCellarService(
       await household();
       const wine = await repo.getWine(wineId);
       if (!wine) throw new DomainError("NOT_FOUND");
-      const { grapes, ...fields } = patch;
+      const { grapes = [], grapesRemoved = [], ...fields } = patch;
+      // Every grape is looked up before anything is written: one that is not there refuses the whole edit, so a wine
+      // never loses the grapes it has to a name that could not be saved.
+      const [add, remove] = wine.catalog
+        ? []
+        : await Promise.all([repo.findGrapes(grapes), repo.findGrapes(grapesRemoved)]);
+      if (add?.missing.length || remove?.missing.length)
+        throw new DomainError(
+          "VALIDATION",
+          "One of those grapes is not known here yet, so nothing was changed.",
+        );
       const changesFields = Object.values(fields).some((v) => v !== undefined);
       const updated = wine.catalog
         ? null
@@ -1300,7 +1319,8 @@ export function createCellarService(
           "FORBIDDEN",
           "That wine comes from the shared catalogue, so it can't be edited.",
         );
-      if (grapes) await repo.setWineGrapes(wineId, grapes, "replace");
+      if (add?.ids.length || remove?.ids.length)
+        await repo.changeWineGrapes(wineId, add?.ids ?? [], remove?.ids ?? []);
       return updated;
     },
 

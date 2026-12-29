@@ -1050,6 +1050,8 @@
       "spotMissing": "That spot doesn't exist in this place.",
       "spotTaken": "That spot was just taken. Pick another.",
       "catalogueWine": "That wine comes from the shared catalogue, so it can't be edited.",
+      "grapeUnknown": "We don't know one of those grapes yet, so nothing was changed. Take it out, or try again after an update.",
+      "tooManyGrapes": "A wine keeps at most 20 grapes. Take one out first.",
       "onWishlist": "That wine is already on your wishlist.",
       "stillBottles": "There are still bottles in it. Move them out first.",
       "stillBottlesPart": "There are still bottles in the part you're removing. Move them first.",
@@ -1064,6 +1066,7 @@
       "householdClosing": "That household is being deleted, so it can't be joined.",
       "mergeRaced": "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
       "mergeMembersChanged": "The members of this household changed at the same moment, so nothing was merged. Try again.",
+      "householdChanged": "You switched to another household in the meantime, so nothing was done. Try again.",
       "wishNotesDiffer": "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
       "saveFailed": "We couldn't save that.",
       "placeExists": "You already have a place with that name.",
@@ -1192,6 +1195,8 @@
     "grapesHint": "Optional. Put a comma between them.",
     "grapesSavedAs": "{written} is saved as {name}.",
     "grapesUnknown": "{count, plural, one {We don't know {names} yet, so it is not saved.} other {We don't know these yet, so they are not saved: {names}.}}",
+    "grapesHeld": "{count, plural, one {{names} stays} other {{names} stay}} with this wine until we know every grape you fill in.",
+    "grapesLook": "Not every grape can be saved: see under Grapes. Save again to keep your other changes.",
     "placeCheck": {
       "differs": "{name} is in {place}. Please check the country.",
       "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
@@ -3591,13 +3596,15 @@
     "descriptions": {
       "privacy": "Which personal data CELLR keeps, why, who else receives it, how long it is kept and how you delete it.",
       "terms": "The terms that apply when you use CELLR.",
-      "support": "Help with CELLR: signing in, your data, the iPhone app and how to reach us."
+      "support": "Help with CELLR: signing in, your data, the iPhone app and how to reach us.",
+      "sources": "Whose data CELLR uses, under which licence, and what CELLR changed."
     },
     "links": {
       "label": "Privacy, terms and support",
       "privacy": "Privacy policy",
       "terms": "Terms of use",
       "support": "Support",
+      "sources": "Data sources",
       "in_en": "English",
       "in_nl": "Nederlands"
     },
@@ -3721,6 +3728,22 @@
       "privacy": {
         "title": "Privacy",
         "body": "What CELLR keeps and who receives it is in the privacy policy. Questions about your data go to the same e-mail address."
+      }
+    },
+    "sources": {
+      "title": "Data sources",
+      "intro": "CELLR uses data that others made. This page says whose it is, under which licence CELLR uses it, and what CELLR changed.",
+      "grapes": {
+        "title": "Grape names",
+        "body": "Part of CELLR's list of grapes, with their other names and their colour, comes from:\n\nKym Anderson (with the assistance of N. R. Aryal), Which Winegrape Varieties are Grown Where? A Global Empirical Picture. University of Adelaide Press, 2013. © 2013 Kym Anderson. Licence: Creative Commons Attribution 3.0 Unported (CC BY 3.0).\n\nCELLR selected and adapted the data. The author and the publisher have not checked the result and do not endorse CELLR.",
+        "paper": "About the book",
+        "licence": "Read the licence (CC BY 3.0)"
+      },
+      "wines": {
+        "title": "Wines and ratings",
+        "body": "Wines that CELLR shows from an external source, and the external ratings, come from the X-Wines dataset:\n\nde Azambuja, R. X., Morais, A. J., & Filipe, V. (2023). X-Wines: A Wine Dataset for Recommender Systems and Machine Learning. Big Data and Cognitive Computing, 7(1), 20.\n\nThe dataset is published under CC0 1.0. CELLR selected and adapted the data: names and kinds of wine are written the way CELLR writes them, and ratings are kept only as totals per wine and vintage. The authors have not checked the result and do not endorse CELLR.",
+        "paper": "Read the paper",
+        "licence": "Read the licence (CC0 1.0)"
       }
     }
   },

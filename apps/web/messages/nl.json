@@ -1050,6 +1050,8 @@
       "spotMissing": "Die plek bestaat niet op deze plaats.",
       "spotTaken": "Die plek is net bezet. Kies een andere.",
       "catalogueWine": "Die wijn komt uit de gedeelde catalogus en kan daarom niet worden aangepast.",
+      "grapeUnknown": "We kennen een van die druiven nog niet, dus er is niets veranderd. Haal hem weg, of probeer het na een update opnieuw.",
+      "tooManyGrapes": "Bij een wijn passen hoogstens 20 druiven. Haal er eerst een weg.",
       "onWishlist": "Die wijn staat al op je verlanglijst.",
       "stillBottles": "Er liggen nog flessen in. Haal ze er eerst uit.",
       "stillBottlesPart": "Er liggen nog flessen in het deel dat je weghaalt. Verplaats ze eerst.",
@@ -1064,6 +1066,7 @@
       "householdClosing": "Dat huishouden wordt verwijderd, dus je kunt er niet bij.",
       "mergeRaced": "Iemand veranderde op hetzelfde moment de verlanglijst, dus er is niets samengevoegd. Probeer het opnieuw.",
       "mergeMembersChanged": "De leden van dit huishouden veranderden op hetzelfde moment, dus er is niets samengevoegd. Probeer het opnieuw.",
+      "householdChanged": "Je bent intussen naar een ander huishouden gegaan, dus er is niets gedaan. Probeer het opnieuw.",
       "wishNotesDiffer": "Beide wijnen staan voor hetzelfde jaar op je verlanglijst, en hun notities zijn niet gelijk. Geef beide wensen dezelfde notitie, of maak de notitie bij de wens van deze wijn leeg, en voeg ze daarna opnieuw samen.",
       "saveFailed": "We konden dat niet opslaan.",
       "placeExists": "Je hebt al een plek met die naam.",
@@ -1192,6 +1195,8 @@
     "grapesHint": "Optioneel. Zet er een komma tussen.",
     "grapesSavedAs": "{written} wordt bewaard als {name}.",
     "grapesUnknown": "{count, plural, one {{names} kennen we nog niet en wordt niet bewaard.} other {Deze kennen we nog niet en worden niet bewaard: {names}.}}",
+    "grapesHeld": "{count, plural, one {{names} blijft} other {{names} blijven}} bij deze wijn staan totdat we elke druif kennen die je invult.",
+    "grapesLook": "Niet elke druif kan bewaard worden: kijk onder Druiven. Bewaar nog eens om je andere wijzigingen te houden.",
     "placeCheck": {
       "differs": "{name} ligt in {place}. Controleer het land.",
       "open": "{count, plural, one {{name} ligt in {place}. Land invullen?} other {{name} kan in {place} liggen. Welk land is het?}}",
@@ -3591,13 +3596,15 @@
     "descriptions": {
       "privacy": "Welke persoonsgegevens CELLR bewaart, waarom, wie ze nog meer krijgt, hoe lang ze blijven en hoe je ze verwijdert.",
       "terms": "De voorwaarden die gelden als je CELLR gebruikt.",
-      "support": "Hulp bij CELLR: inloggen, je gegevens, de iPhone-app en hoe je ons bereikt."
+      "support": "Hulp bij CELLR: inloggen, je gegevens, de iPhone-app en hoe je ons bereikt.",
+      "sources": "Van wie de gegevens zijn die CELLR gebruikt, onder welke licentie, en wat CELLR eraan veranderde."
     },
     "links": {
       "label": "Privacy, voorwaarden en hulp",
       "privacy": "Privacybeleid",
       "terms": "Gebruiksvoorwaarden",
       "support": "Hulp",
+      "sources": "Gegevensbronnen",
       "in_en": "English",
       "in_nl": "Nederlands"
     },
@@ -3721,6 +3728,22 @@
       "privacy": {
         "title": "Privacy",
         "body": "Wat CELLR bewaart en wie het krijgt, staat in het privacybeleid. Vragen over je gegevens stuur je naar hetzelfde e-mailadres."
+      }
+    },
+    "sources": {
+      "title": "Gegevensbronnen",
+      "intro": "CELLR gebruikt gegevens die anderen hebben gemaakt. Op deze pagina staat van wie ze zijn, onder welke licentie CELLR ze gebruikt en wat CELLR eraan veranderde.",
+      "grapes": {
+        "title": "Druivennamen",
+        "body": "Een deel van CELLR's lijst met druiven, met hun andere namen en hun kleur, komt uit:\n\nKym Anderson (met hulp van N. R. Aryal), Which Winegrape Varieties are Grown Where? A Global Empirical Picture. University of Adelaide Press, 2013. © 2013 Kym Anderson. Licentie: Creative Commons Naamsvermelding 3.0 Unported (CC BY 3.0).\n\nCELLR heeft de gegevens geselecteerd en bewerkt. De auteur en de uitgever hebben het resultaat niet gecontroleerd en bevelen CELLR niet aan.",
+        "paper": "Over het boek",
+        "licence": "Lees de licentie (CC BY 3.0)"
+      },
+      "wines": {
+        "title": "Wijnen en beoordelingen",
+        "body": "Wijnen die CELLR uit een externe bron toont, en de externe beoordelingen, komen uit de X-Wines-dataset:\n\nde Azambuja, R. X., Morais, A. J., & Filipe, V. (2023). X-Wines: A Wine Dataset for Recommender Systems and Machine Learning. Big Data and Cognitive Computing, 7(1), 20.\n\nDe dataset is gepubliceerd onder CC0 1.0. CELLR heeft de gegevens geselecteerd en bewerkt: namen en soorten wijn staan er zoals CELLR ze schrijft, en beoordelingen worden alleen als totalen per wijn en jaargang bewaard. De auteurs hebben het resultaat niet gecontroleerd en bevelen CELLR niet aan.",
+        "paper": "Lees het artikel",
+        "licence": "Lees de licentie (CC0 1.0)"
       }
     }
   },

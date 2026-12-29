@@ -42,9 +42,13 @@ export function StandOut({
   locale,
   t,
   onOpen,
-}: FiguresProps & { onOpen: (vintageId: string) => void }) {
+  ownValue,
+}: FiguresProps & {
+  onOpen: (vintageId: string) => void;
+  ownValue: (vintageId: string) => boolean | undefined;
+}) {
   const styles = useStyles();
-  const rows = standOutRows(t, figures, currency, locale);
+  const rows = standOutRows(t, figures, currency, locale, ownValue);
   if (rows.length === 0) return null;
   return (
     <Section title={word(t, "standOutTitle")} variant="card">
@@ -54,7 +58,7 @@ export function StandOut({
             <ListRow
               accessibilityHint={t("mobile.mine.insights.wineHint")}
               onPress={() => onOpen(row.vintageId)}
-              subtitle={row.wine}
+              subtitle={row.source ? `${row.wine}\n${row.source}` : row.wine}
               title={row.title}
               value={row.amount}
             />

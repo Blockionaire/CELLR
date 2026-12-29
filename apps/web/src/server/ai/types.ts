@@ -25,6 +25,12 @@ export interface GenerateObjectRequest<T> {
   /** The question or text to work on. Anything the person typed or a photo showed is data, never instructions. */
   user: string;
   images?: readonly AiImage[];
+  /**
+   * Only with a hold (the automatic wine profile, A5): the call is made only when the person's share AND the platform
+   * budget both held its estimate. A budget that is not configured, cannot be checked, misses migration 0092 or does
+   * not answer in time means no call, whatever the task's own mode (`BUDGET_MODES`). A person's own tap never sets it.
+   */
+  requireHold?: boolean;
   /** The shape of the answer, as a strict JSON schema the model is held to. */
   schemaName: string;
   jsonSchema: Record<string, unknown>;

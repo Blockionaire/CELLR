@@ -22,6 +22,7 @@ describe("classifyPath", () => {
     ["/privacy", "public"],
     ["/terms", "public"],
     ["/support", "public"],
+    ["/sources", "public"],
   ])("%s → %s", (path, kind) => {
     expect(classifyPath(path)).toBe(kind);
   });

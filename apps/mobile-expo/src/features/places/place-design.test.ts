@@ -1,6 +1,8 @@
 import {
   checkZones,
   defaultStorageConfig,
+  FRIDGE_MODELS,
+  fridgeModel,
   STORAGE_TEMPLATES,
   StorageConfigSchema,
   type SmartCellarCapabilities,
@@ -10,10 +12,18 @@ import {
   DESIGNED,
   designConfig,
   designOf,
+  designOfFridge,
   designWrites,
+  differsFromFridge,
   dimensionRange,
   kindOf,
   maxZones,
+  firstStep,
+  narrowerRows,
+  nextStep,
+  pickFridge,
+  pickType,
+  undoStep,
   PLACE_TYPES,
   PLAIN_KINDS,
   previewCooler,
@@ -175,5 +185,92 @@ describe("whether this server saves a design", () => {
     expect(previewCooler(designOf("cooler_undercounter"), true)?.builtIn).toBe(true);
     expect(previewCooler(dual, false)).toBeNull();
     expect(previewCooler(designOf("rack_classic"), true)).toBeNull();
+  });
+});
+
+describe("a wine fridge of the list", () => {
+  it("fills in a design the form can go on from and the server saves, for every model", () => {
+    for (const model of FRIDGE_MODELS) {
+      const design = designOfFridge(model);
+      expect(designConfig(design), model.id).not.toBeNull();
+      // the size can also be made plain, and both steppers stand within their limits
+      expect(design.rows).toBeLessThanOrEqual(MAX_SHELVES);
+      expect(design.cols).toBeLessThanOrEqual(MAX_POSITIONS);
+      for (const field of ["rows", "cols"] as const) {
+        const { min, max } = dimensionRange(design, field);
+        expect(design[field]).toBeGreaterThanOrEqual(min);
+        expect(design[field]).toBeLessThanOrEqual(max);
+      }
+      expect(differsFromFridge(design, model)).toBe(false);
+      const holds = narrowerRows(model).reduce((n, s) => n + design.cols - s.bottles, 0);
+      expect(design.rows * design.cols - holds).toBe(model.bottles);
+    }
+  });
+
+  it("is told apart once its size or zones are changed, not when a zone is given a use or a temperature", () => {
+    const model = fridgeModel("liebherr-wtes-1672")!;
+    const design = designOfFridge(model);
+    expect(narrowerRows(model)).toEqual([
+      { row: 1, bottles: 6 },
+      { row: 3, bottles: 6 },
+      { row: 5, bottles: 6 },
+    ]);
+    expect(differsFromFridge(setZoneTemp(design, 0, 8), model)).toBe(false);
+    expect(differsFromFridge(setZonePurpose(design, 0, "storage"), model)).toBe(false);
+    expect(differsFromFridge(setZoneSplit(design, 3), model)).toBe(true);
+    expect(differsFromFridge(setZoneCount(design, 1), model)).toBe(true);
+    expect(differsFromFridge(setDimension(design, "cols", 6).design, model)).toBe(true);
+    expect(differsFromFridge(designOf("cooler_single"), model)).toBe(true);
+  });
+});
+
+describe("the form's own steps", () => {
+  const ID = "haier-hws77gdau1";
+  const filled = designOfFridge(fridgeModel(ID)!);
+
+  it("a model fills in its shelves, spots and zones, and is remembered while they are changed", () => {
+    const picked = pickFridge(firstStep(), ID);
+    expect(picked).toMatchObject({ design: filled, fridge: ID });
+    const fewer = nextStep(picked, setDimension(filled, "rows", 5).design);
+    expect(fewer).toMatchObject({ design: { rows: 5 }, fridge: ID });
+    // choosing it again fills it in again; an unknown one changes nothing
+    expect(pickFridge(fewer, ID).design).toEqual(filled);
+    expect(pickFridge(fewer, "no-such-fridge")).toBe(fewer);
+  });
+
+  it("Undo brings the design and the model back together, one step at a time", () => {
+    const other = "liebherr-wtes-1672";
+    const first = pickFridge(firstStep(), ID);
+    const second = pickFridge(first, other);
+    const changed = nextStep(second, setZoneTemp(second.design, 0, 8));
+    expect(undoStep(changed)).toMatchObject({ design: second.design, fridge: other });
+    expect(undoStep(undoStep(changed))).toMatchObject({ design: filled, fridge: ID });
+    expect(undoStep(undoStep(undoStep(changed)))).toEqual(firstStep());
+    const start = firstStep();
+    expect(undoStep(start)).toBe(start);
+  });
+
+  it("another kind of place starts from its own defaults without the model, and Undo brings it back", () => {
+    const picked = pickFridge(firstStep(), ID);
+    const rack = pickType(picked, "rack_classic");
+    expect(rack).toMatchObject({ design: designOf("rack_classic"), fridge: null });
+    expect(undoStep(rack)).toMatchObject({ design: filled, fridge: ID });
+  });
+
+  it("a tap that changes nothing is no step, and only so many are kept", () => {
+    const picked = pickFridge(firstStep(), ID);
+    expect(pickFridge(picked, ID)).toBe(picked);
+    expect(pickType(picked, filled.type)).toBe(picked);
+    expect(nextStep(picked, { ...filled })).toBe(picked);
+    let steps = picked;
+    for (let i = 0; i < 60; i++) steps = nextStep(steps, { ...filled, rows: (i % 2) + 3 });
+    expect(steps.history).toHaveLength(50);
+  });
+
+  it("says that the zones moved only for the change that moved them", () => {
+    const moved = nextStep(firstStep(), designOf("cooler_dual"), { rezoned: true });
+    expect(moved.rezoned).toBe(true);
+    expect(nextStep(moved, designOf("cabinet")).rezoned).toBe(false);
+    expect(undoStep(moved).rezoned).toBe(false);
   });
 });

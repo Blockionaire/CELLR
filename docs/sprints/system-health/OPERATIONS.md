@@ -95,7 +95,7 @@ public, so a scheduled workflow's run history would show anyone when CELLR had t
 - `.github/workflows/health-heartbeat.yml` has **no schedule**: it runs only by hand, to check the setup. To schedule
   it after all, copy it into a **private** repository. A private repository's Actions minutes count against the
   plan: about 4,300 runs a month at one minute each, which exceeds the free 2,000.
-- **One external uptime provider does all three jobs below, privately.** Any provider with HTTP checks that send a
+- **One external uptime provider does all the jobs below, privately.** Any provider with HTTP checks that send a
   header, and with heartbeat (cron) monitors, will do. Examples:
   - **Better Stack Uptime**: EU data region, status pages, phone/SMS/Slack alerts;
   - **Healthchecks.io**: heartbeats; open source, can be self-hosted;
@@ -108,14 +108,16 @@ public, so a scheduled workflow's run history would show anyone when CELLR had t
   the architecture register it is the `unverified` component `better-stack`: its configuration lives in Better
   Stack, not in the repository, so CI cannot see a monitor that changes or disappears. Keep monitor ids, heartbeat
   URLs, tokens and alert contacts out of the repository (REGISTRY-GUIDE.md, "External monitoring"). The free tier
-  allows 10 monitors and heartbeats together; A–D use four.
+  allows 10 monitors and heartbeats together; A–D use four; E makes five and the optional F six.
 
-| Monitor                    | Calls                                                                                                      | Every                   | Alerts when                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| **A. Round trigger**       | `GET https://<production>/api/cron/health` with header `Authorization: Bearer <CELLR_HEALTH_ROUND_SECRET>` | 10 min                  | not 200: the app is down, or the database took no round (503)                            |
-| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: monitor not running on time, or an infrastructure check failed or is unmeasured |
-| **C. Dead man's switch**   | the provider's heartbeat URL, called **by CELLR** after every recorded round (`CELLR_HEALTH_PING_URL`)     | period 10 min, grace 20 | no ping: rounds stopped for any reason (A not firing, app or database down)              |
-| (optional) **D. Liveness** | `GET https://<production>/api/health`, no header                                                           | 1 min                   | not 200: the app does not answer                                                         |
+| Monitor                    | Calls                                                                                                      | Every                   | Alerts when                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Round trigger**       | `GET https://<production>/api/cron/health` with header `Authorization: Bearer <CELLR_HEALTH_ROUND_SECRET>` | 10 min                  | not 200: the app is down, or the database took no round (503)                                                                             |
+| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: monitor not running on time, or an infrastructure check failed or is unmeasured                                                  |
+| **C. Dead man's switch**   | the provider's heartbeat URL, called **by CELLR** after every recorded round (`CELLR_HEALTH_PING_URL`)     | period 10 min, grace 20 | no ping: rounds stopped for any reason (A not firing, app or database down)                                                               |
+| (optional) **D. Liveness** | `GET https://<production>/api/health`, no header                                                           | 1 min                   | not 200: the app does not answer                                                                                                          |
+| **E. Unusual activity**    | `GET https://<production>/api/health/watch` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 10 min                  | not 200: a wave of accounts or codes or many refusals needs a look (`look`), or it could not be judged (`unknown`)                        |
+| **F. AI spending**         | `GET https://<production>/api/health/watch?part=budget` with the same header                               | 10–60 min               | not 200: today's or this month's AI spending is at 80% of its budget, or no budget is set (`look`), or it could not be judged (`unknown`) |
 
 Steps (all in Vercel → Settings → Environment Variables, **Production**, then redeploy):
 
@@ -134,6 +136,9 @@ Steps (all in Vercel → Settings → Environment Variables, **Production**, the
    credentials in it.
 3. Redeploy production so the variables apply.
 4. Create monitors A and B (and D) at the provider with those headers. Route alerts to e-mail and phone.
+   Create monitor E with the same header as B; name it so its alert says what to do ("CELLR: look at /admin").
+   Whenever AI is on, create F the same way, on `?part=budget`: it carries all AI spending warnings, also the one
+   that no budget is set.
 5. Verify:
    - **Admin → System → Health:** within 10–20 minutes the monitor reads "Running", with the last round seconds ago.
      The cards show "Round trigger: its own CELLR_HEALTH_ROUND_SECRET", "Dead man's switch: Configured" and
@@ -153,6 +158,37 @@ What each failure means:
 | A with 503   | no round could be recorded: database down or refusing writes, migration 0047 missing, or no service role |
 | B only       | an infrastructure check failed or has no current measurement; details on System › Health                 |
 | C only       | rounds stopped while the app answers: A is paused or misconfigured                                       |
+| E only       | the app works, but a wave of accounts, a burst of sign-in codes or many refusals needs a look            |
+| F only       | today's or the month's AI spending is close to its budget, or no budget is set                           |
+
+**Monitors E and F, unusual activity (since register 1.99.0).** Each round also checks the warnings /admin shows for
+an open sign-up (`docs/OPEN-SIGNUP.md`), with the same counts and thresholds (`WATCH` and `watchWarnings` in
+`packages/domain/src/admin.ts`). They are split in two, so that a warning that stays up for days never hides a new
+one:
+
+- **E, activity** (`watch.activity`): things that come and go within hours. A wave of new accounts, a burst of
+  sign-in codes (in all, in this or the previous clock hour, or to one address), or many refusals. When it is over,
+  E turns green again, so the next wave gives a new alert. If only the previous hour's codes could not be read, E
+  says unknown, not quiet.
+- **F, budget** (`watch.budget`): all AI spending, which can stay up for a day or more. Today's AI spending at 80% of
+  the day's budget (until the UTC day ends, almost 24 hours), this month's at 80% of the month's budget, or no budget
+  set at all while an AI is configured. Kept out of E, so it never hides a later sign-up burst. Set F up whenever a
+  daily or monthly AI budget is set; checking it every 10 to 60 minutes is enough. While F fails, a second spending
+  warning of the same kind gives no new alert: look at /admin during the incident.
+
+`GET /api/health/watch` (E) and `GET /api/health/watch?part=budget` (F) read the newest stored result and answer one
+word: `200 {"status":"quiet"}`, `503 {"status":"look"}` (open /admin), or `503 {"status":"unknown"}`. Unknown
+means it could not be judged: not measured lately (monitor C says why); for E, the previous clock hour's codes could
+not be read; for F, an AI is on and its spending could not be read. Quiet is never said when that is so. Only "codes are not counted yet" (before the first clean-up job) stays
+quiet. The counts are on Admin › System › Health, under "Unusual activity". The endpoint never runs a check and never
+returns a number or a reason.
+
+It needs no new variable and no migration: the readiness token, and the functions of 0092 and 0018 that the check
+reads with the service role (without 0092 it reads `unknown`). Each round calls the sign-up counts twice (now, and
+an hour earlier for the previous clock hour's codes) and the AI total once. That total sums this month's AI calls
+through an index, the same sum every AI call already makes before it starts. A burst of codes split over two clock
+hours is still judged per hour, and by the 24-hour count. A failure is a reason to look, not an outage, so it is kept
+out of readiness (B).
 
 **Deployment Protection:** the production domain must be reachable without Vercel Authentication. It normally is.
 

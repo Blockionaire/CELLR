@@ -13,6 +13,7 @@ import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
 import {
+  filledIn,
   leaveWhenGone,
   placeOpen,
   uncertain,
@@ -46,10 +47,12 @@ import { useRefreshPhotoStorage } from "./photo-storage";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
+import { ToWishlist, useScanWish, WishedDone } from "./scan-wish";
 import { TrayPhoto } from "./tray-photo";
 import { dotOf } from "./tray";
 import { Viewfinder } from "./viewfinder";
 import { createFinder, createOnce, createWays } from "./viewfinder-model";
+import { mayWish, showsReview } from "./wish-of-scan";
 
 /** One label at a time, or Bulk Scan: a photo per wine, one after another (the web's two modes). */
 export type ScanMode = "single" | "bulk";
@@ -90,6 +93,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   }, [focused, ways]);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
+  /** A wish, or its Undo, is on its way: the way out is held. */
+  const [wishing, setWishing] = useState(false);
   const [added, setAdded] = useState<AddResult | null>(null);
   /** A single photo is on its way from the camera or the library to its draft. */
   const [preparing, setPreparing] = useState(false);
@@ -303,10 +308,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       </Text>
       <Button
         busy={waiting === "close"}
-        disabled={waiting !== null}
+        // held while a wish is on its way: left now, nobody would know whether it is on the list
+        disabled={waiting !== null || wishing}
         kind="quiet"
         // Closing the screen, or the app, keeps the batch: "End batch" on its list ends it.
-        label={bulk ? t("common.close") : leaveLabel(t, draft)}
+        label={bulk ? t("common.close") : leaveLabel(t, draft, filledIn(draft))}
         onPress={() => void done()}
       />
     </View>
@@ -314,8 +320,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      {/* Swiped away, the screen takes the camera with it: not while a photo is inside. */}
-      <Stack.Screen options={{ gestureEnabled: !shooting }} />
+      {/* Swiped away, the screen takes the camera with it: not while a photo is inside, or a wish is on its way. */}
+      <Stack.Screen options={{ gestureEnabled: !shooting && !wishing }} />
       {header}
       <ScrollView
         contentContainerStyle={capturing ? styles.capture : styles.content}
@@ -359,6 +365,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             onAnother={another}
             onCellar={() => void toCellar()}
             onClose={() => void done()}
+            onWishing={setWishing}
             scope={scope}
             t={t}
           />
@@ -542,6 +549,7 @@ function Draft(props: {
   onAnother: () => void;
   onCellar: () => void;
   onClose: () => void;
+  onWishing: (busy: boolean) => void;
 }) {
   const styles = useStyles();
   const router = useRouter();
@@ -555,6 +563,7 @@ function Draft(props: {
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** undefined: not chosen yet; null: not placed yet. */
   const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
+  const wish = useScanWish(scope, { onWished: flow.wished, onBusy: props.onWishing });
   const errorOf = (error: unknown) => addErrorText(t, error, { offline, locale });
 
   const save = () => {
@@ -585,7 +594,7 @@ function Draft(props: {
 
   if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;
 
-  return (
+  const review = (
     <View style={styles.section}>
       <Image
         accessibilityLabel={t("scan.photoAlt")}
@@ -627,16 +636,32 @@ function Draft(props: {
           ) : (
             <Button needsConnection label={t("scan.tryAgain")} onPress={() => void flow.read()} />
           )}
+          {/* never a dead end: the same review, empty, under the photo that could not be read */}
+          {offline ? (
+            <Text tone="ink2" variant="small">
+              {t("mobile.add.fillInOffline")}
+            </Text>
+          ) : null}
+          <Button
+            accessibilityHint={t("mobile.add.fillInHint")}
+            kind="secondary"
+            label={t("mobile.add.fillIn")}
+            onPress={() => flow.byHand()}
+          />
           <Button kind="quiet" label={t("scan.tryAnother")} onPress={props.onAnother} />
         </Card>
       ) : null}
 
       {result && !draft.saved ? (
         <ScanReview
-          draft={draft}
+          // nothing of the wine changes under a wish on its way
+          draft={wish.busy ? { ...draft, busy: "wishing" } : draft}
           flow={flow}
           footer={(vintageReady) => (
             <View style={styles.section}>
+              {mayWish(draft) ? (
+                <ToWishlist draft={draft} t={t} vintageReady={vintageReady} wish={wish} />
+              ) : null}
               <Text accessibilityRole="header" variant="title">
                 {t("addBottle.detailsTitle")}
               </Text>
@@ -663,7 +688,11 @@ function Draft(props: {
                 needsConnection
                 busy={draft.busy === "saving"}
                 disabled={
-                  !draft.choice || !vintageReady || draft.busy !== null || place === undefined
+                  !draft.choice ||
+                  !vintageReady ||
+                  draft.busy !== null ||
+                  wish.busy ||
+                  place === undefined
                 }
                 label={
                   draft.attempts > 0
@@ -707,6 +736,15 @@ function Draft(props: {
         />
       ) : null}
     </View>
+  );
+  // The review stays behind the wish, out of sight and out of VoiceOver's: Undo shows it as it was left.
+  return (
+    <>
+      {wish.stand.wished ? (
+        <WishedDone item={wish.stand.wished.wish} onAnother={props.onAnother} t={t} wish={wish} />
+      ) : null}
+      <View style={showsReview(wish.stand) ? null : styles.hidden}>{review}</View>
+    </>
   );
 }
 
@@ -857,6 +895,7 @@ const useStyles = makeStyles(({ colors }) => ({
   under: { textAlign: "center", paddingHorizontal: space.sm },
   section: { gap: space.md },
   saved: { gap: space.xs },
+  hidden: { display: "none" },
   photo: { width: "100%", height: 240, borderRadius: radii.tile, backgroundColor: colors.surface },
   debug: {
     flexDirection: "row",

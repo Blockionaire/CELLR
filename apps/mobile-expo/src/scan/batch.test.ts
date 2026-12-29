@@ -15,6 +15,7 @@ import { deferred, fakeFiles, fakeWipeParts } from "../test/fakes";
 import { wipeCleaners } from "../wipe";
 import {
   bottlesNowOf,
+  canFillIn,
   canReadAgain,
   countOf,
   createBatchFlow,
@@ -2219,5 +2220,86 @@ describe("photos from the viewfinder", () => {
     expect(ctx.scans()).toEqual([]);
     expect(ctx.files.pending()).toEqual([]);
     expect([...ctx.disk.files]).toEqual([]);
+  });
+});
+
+describe("a photo without an answer is filled in by hand", () => {
+  const typed = {
+    producer: "Maison Tapée",
+    name: "Blanc",
+    type: "white" as const,
+    countryCode: "FR",
+    region: "",
+    appellation: "",
+    grapes: "",
+  };
+  const down = async () => {
+    throw new ApiError("NETWORK", "no answer", true);
+  };
+
+  it("a lost one: its review opens empty, a late answer is no longer taken, and it is added once, without a photo", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = down;
+    await ctx.shoot(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(canFillIn(ctx.batch(), ctx.item(1))).toBe(true);
+    ctx.flow.byHand(key(1));
+    expect(ctx.item(1)).toMatchObject({ read: "read", editingNew: true, year: null, choice: null });
+    expect(ctx.item(1).thumbUri).not.toBeNull();
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 0,
+      items: [{ item: key(1), readings: 1, result: found() }],
+    });
+    await ctx.wait(SETTLE_MS);
+    expect(ctx.item(1).result!.outcome).toBe("unread");
+
+    ctx.flow.editNew(key(1), typed);
+    ctx.flow.setYear(key(1), 2021);
+    ctx.flow.confirm(key(1));
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(1);
+    expect(ctx.adds()[0]).toMatchObject({ idempotencyKey: key(1), year: 2021 });
+    expect(ctx.adds()[0]!.imageId ?? null).toBeNull();
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("at a limit: also the photos still waiting, each by itself; what goes on later is read without them", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unread("budget");
+    await ctx.shoot(3);
+    expect(ctx.batch().items.map((i) => canFillIn(ctx.batch(), i))).toEqual([true, true, true]);
+    ctx.flow.byHand(key(2));
+    ctx.handlers.scan = async () => found();
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(1), key(3)]);
+    expect(ctx.item(2).result!.outcome).toBe("unread");
+  });
+
+  it("without the AI's permission", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unread("consent");
+    await ctx.shoot(1);
+    ctx.flow.byHand(key(1));
+    expect(ctx.item(1)).toMatchObject({ read: "read", editingNew: true });
+  });
+
+  it("not one that was read, waits its turn, is on its way or was left out", async () => {
+    const ctx = setup();
+    const answer = deferred<ScanResult>();
+    ctx.handlers.scan = () => answer.promise;
+    await ctx.shoot(2);
+    expect(ctx.batch().items.map((i) => canFillIn(ctx.batch(), i))).toEqual([false, false]);
+    ctx.flow.byHand(key(1));
+    ctx.flow.byHand(key(2));
+    answer.resolve(found());
+    await flush();
+    expect(ctx.batch().items.map((i) => i.result?.outcome)).toEqual(["found", "found"]);
+    expect(canFillIn(ctx.batch(), ctx.item(1))).toBe(false);
+    ctx.handlers.scan = down;
+    await ctx.shoot(1);
+    ctx.flow.drop(key(3));
+    expect(canFillIn(ctx.batch(), ctx.item(3))).toBe(false);
   });
 });
