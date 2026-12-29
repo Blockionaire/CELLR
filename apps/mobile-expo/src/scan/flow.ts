@@ -7,7 +7,14 @@ import {
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
-import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
+import {
+  addBottle,
+  addBottles,
+  createWine,
+  moveBottle,
+  placeRefused,
+  type Spot,
+} from "../api/bottles";
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
@@ -82,10 +89,12 @@ export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
 
 /**
- * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409). That is
- * certain: the server undoes the whole add, its key included, and a retry of an add that did go through is answered
- * from its key before any spot is looked at. So nothing was added: the flow forgets what it sent (`sent`), and another
- * place may be chosen for the same key. Kept on the draft, not read from `error`, so that correcting the wine or the
+ * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409), or its place
+ * was deleted or made smaller (api/bottles.ts, `placeRefused`). That try added nothing: the flow forgets what it sent
+ * (`sent`), and another place may be chosen for the same key. An earlier try whose answer was lost may still have gone
+ * through: a taken spot rules that out (the server answers a known key before it looks at the spot), a place that is
+ * gone does not (it is looked up first). The key stays, so the next save is then answered with that first add
+ * (`replayed`, `replayedDifferent`) and adds nothing twice. Kept on the draft, not read from `error`, so that correcting the wine or the
  * vintage afterwards (which clears the error) does not lock the place again. (A plain one-bottle save never has
  * `sent`; the screens always save with a `ScanAdd`.)
  */
@@ -545,9 +554,9 @@ export function createScanFlow(deps: {
                 },
                 current,
               ).catch((error: unknown) => {
-                // the spot was taken: certainly nothing added (spotRefused), so the next save sends what is chosen then
-                if (error instanceof ApiError && error.code === "CONFLICT")
-                  store.update(draft.id, { sent: null });
+                // the spot was taken, or its place is gone: this try added nothing (spotRefused), so the next save
+                // sends what is chosen then
+                if (placeRefused(error)) store.update(draft.id, { sent: null });
                 throw error;
               })
             : await addBottle(

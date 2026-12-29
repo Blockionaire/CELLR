@@ -8,7 +8,7 @@ import type {
 } from "@cellr/domain";
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
-import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
+import { AUTO_PLACE, type LostPlace, type PlaceChoice } from "./batch-places";
 import { isByHand } from "./by-hand";
 import { EMPTY_FIELDS, type UsedRecord } from "./review";
 import type { WineChoice } from "./store";
@@ -93,8 +93,8 @@ export interface BatchItem {
   /** Left out by the person: not saved. A photo that may have been added is only ever put aside (`setAside`). */
   dropped: boolean;
   /**
-   * It may have been added, and the server now refuses it in a way trying again will not change (404, 422, a 409 but
-   * "spot taken"): whether the first try added it cannot be told here. Not ready; looked up in the cellar, then put
+   * It may have been added, and the server now refuses it in a way trying again will not change (404, 422, a 409; not
+   * "spot taken", nor a place that is gone, after which its key is asked for): whether the first try added it cannot be told here. Not ready; looked up in the cellar, then put
    * aside.
    */
   unclear: boolean;
@@ -193,6 +193,11 @@ export interface Batch {
    * any, it is neither added nor ended: that would lose them. Each arrives or fails within a while (`Camera.take`).
    */
   preparing: number;
+  /**
+   * Places and spots the server refused as gone while adding, so that places read before that never bring them back.
+   * Not kept on the device: a batch opened again reads the places anew.
+   */
+  lost?: readonly LostPlace[];
 }
 
 /** A photo just taken: waiting to be read, nothing decided. */

@@ -95,6 +95,8 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
     setNote(null);
     const result = await write.run(async () => {
       await moveBottleTo(scope.api, bottleId, to);
+      // an older move of it that was not heard of is overtaken by this one, wherever it was asked for
+      movedNotes.movedAgain(scope.key, bottle.vintageId, [bottleId]);
       if (tell)
         movedNotes.add(scope.key, bottle.vintageId, {
           steps: [{ bottleId, from, to }],

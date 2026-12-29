@@ -26,24 +26,32 @@ export interface TakeOutBottle extends Place {
   id: string;
 }
 
+interface Look {
+  /** Every bottle that left the cellar, newest first, straight from the server. */
+  history(): Promise<{ items: readonly Pick<HistoryItem, "bottleId" | "status">[] }>;
+}
+
+/** What History says became of the bottle; null when it has not left the cellar. Sends nothing. */
+export async function lookForOut(
+  api: Look,
+  bottle: TakeOutBottle,
+  reason: OutReason,
+): Promise<Taken | null> {
+  const left = (await api.history()).items.find((item) => item.bottleId === bottle.id);
+  if (!left) return null;
+  if (left.status !== reason) return { status: "elsewhere", was: left.status };
+  const { locationId, row, col } = bottle;
+  return { status: "out", reason, previous: { locationId, row, col }, repeated: true };
+}
+
 export async function takeOut(
-  api: {
-    remove(bottleId: string, reason: OutReason): Promise<{ previous: Place }>;
-    /** Every bottle that left the cellar, newest first, straight from the server. */
-    history(): Promise<{ items: readonly Pick<HistoryItem, "bottleId" | "status">[] }>;
-  },
+  api: Look & { remove(bottleId: string, reason: OutReason): Promise<{ previous: Place }> },
   bottle: TakeOutBottle,
   reason: OutReason,
   /** An earlier try may have gone through. */
   uncertain: boolean,
 ): Promise<Taken> {
-  const look = async (): Promise<Taken | null> => {
-    const left = (await api.history()).items.find((item) => item.bottleId === bottle.id);
-    if (!left) return null;
-    if (left.status !== reason) return { status: "elsewhere", was: left.status };
-    const { locationId, row, col } = bottle;
-    return { status: "out", reason, previous: { locationId, row, col }, repeated: true };
-  };
+  const look = () => lookForOut(api, bottle, reason);
 
   if (uncertain) {
     const found = await look();

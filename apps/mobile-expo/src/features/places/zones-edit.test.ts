@@ -10,6 +10,7 @@ import {
 } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client";
+import { readSmartPlaces } from "../../api/smart-places";
 import { setZoneCount, setZoneSplit, setZoneTemp } from "./place-design";
 import {
   asksFirst,
@@ -97,6 +98,11 @@ describe("a wine fridge as it is opened", () => {
     // a look this version cannot read would be replaced by an older one
     expect(editOf(view({ appearance: null as never }))).toBeNull();
     expect(editOf(view({ cellCapacity: undefined as never }))).toBeNull();
+    // zones a newer website wrote would be taken for none, and removed by the next save
+    const [unread] = readSmartPlaces([{ ...view(), zones: [{ shelves: [1, 2] }] }])!;
+    expect(editOf(unread)).toBeNull();
+    const [read] = readSmartPlaces([view()])!;
+    expect(editOf(read)).not.toBeNull();
   });
 });
 
@@ -147,6 +153,28 @@ describe("changing it", () => {
     // the template's limits: a dual-zone cooler has at least two shelves
     expect(setShelves(open().draft, 1).draft.design.rows).toBe(2);
     expect(asksFirst(["size", "zones"])).toBe(true);
+  });
+
+  it("fewer shelves and as many again: the zones are as they were, with what they are for and set to", () => {
+    const zones: StorageZone[] = [
+      { fromRow: 1, toRow: 2, purpose: "serving", targetTempC: 6.5 },
+      { fromRow: 3, toRow: 7, purpose: "storage", targetTempC: null },
+    ];
+    const start = open({
+      templateId: "cooler_undercounter",
+      layoutTemplateId: "cooler_undercounter",
+      rows: 7,
+      zones,
+    }).draft;
+    let now = start;
+    for (const rows of [6, 5, 4, 3, 2, 1]) now = setShelves(now, rows).draft;
+    expect(now.design.zones).toEqual([{ ...zones[0]!, toRow: 1 }]); // one shelf holds one zone
+    for (const rows of [2, 3, 4, 5, 6, 7]) now = setShelves(now, rows).draft;
+    expect(now.design).toEqual(start.design);
+    expect(changesBetween(start, now)).toEqual([]);
+    // a tap at the end of the range changes nothing, and moves no zone
+    const top = setShelves(now, 8);
+    expect(setShelves(top.draft, 9)).toEqual({ draft: top.draft, followed: [] });
   });
 
   it("another fridge brings its own zones, and the size inside its limits, said", () => {
@@ -248,5 +276,9 @@ describe("the screen", () => {
     const manage = read("edit-screen.tsx");
     expect(manage).toContain('pathname: "/places/zones"');
     expect(manage).toContain("disabled={busy || zoned}");
+    expect(manage).toContain("zoned ? withoutShelves(latest, unsure) : latest");
+  });
+  it("starts the next number of shelves from a zone that was changed", () => {
+    expect(read("zones-fields.tsx")).toContain("onChange({ draft: { typeChosen, design:");
   });
 });

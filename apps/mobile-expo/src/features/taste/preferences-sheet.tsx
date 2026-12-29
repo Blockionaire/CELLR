@@ -193,13 +193,13 @@ function ScaleQuestion({
         ))}
       </ChipGroup>
       <View style={styles.ends}>
-        <Text tone="ink3" variant="caption">
+        <Text style={styles.end} tone="ink3" variant="caption">
           {t(`taste.scales.${scale}.low`)}
         </Text>
-        <Text tone="ink2" variant="caption">
+        <Text style={styles.end} tone="ink2" variant="caption">
           {value === null ? "" : levelWord(t, scale, value)}
         </Text>
-        <Text tone="ink3" variant="caption">
+        <Text style={[styles.end, styles.last]} tone="ink3" variant="caption">
           {t(`taste.scales.${scale}.high`)}
         </Text>
       </View>
@@ -210,4 +210,6 @@ function ScaleQuestion({
 const useStyles = makeStyles(() => ({
   question: { gap: space.sm },
   ends: { flexDirection: "row", justifyContent: "space-between", gap: space.sm },
+  end: { flexShrink: 1 },
+  last: { textAlign: "right" },
 }));
