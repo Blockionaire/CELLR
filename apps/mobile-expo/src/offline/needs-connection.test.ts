@@ -89,6 +89,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "add/add-screen.tsx": [
     't("common.back")',
+    't("mobile.add.wineGone.choose")',
     't("addBottle.change")',
     't("addBottle.continue")',
     't("addBottle.back")',
@@ -104,6 +105,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.actions.separate")',
     't("mobile.batch.look")',
     't("mobile.batch.setAside.action")',
+    't("mobile.add.fillIn")',
     't("mobile.batch.actions.drop")',
     't("mobile.batch.actions.confirm")',
     't("mobile.batch.quick.noVintage")',
@@ -136,12 +138,15 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     'review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")',
     't("scan.searchMine")',
   ],
+  "add/scan-wish.tsx": ['t("scan.another")', 't("wishlist.seeWishlist")'],
   "add/scanner-screen.tsx": [
     't("mobile.batch.single")',
-    'bulk ? t("common.close") : leaveLabel(t, draft)',
+    'bulk ? t("common.close") : leaveLabel(t, draft, filledIn(draft))',
     't("mobile.batch.continue", { count: open.length })',
     't("mobile.batch.continue", { count: found.photos })',
     't("mobile.add.byHand")',
+    // fills in the photo's wine here, before anything is sent
+    't("mobile.add.fillIn")',
     't("mobile.add.camera.settings")',
     't("scan.tryAnother")',
     't("mobile.add.scan.discard")',

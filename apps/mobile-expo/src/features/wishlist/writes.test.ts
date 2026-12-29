@@ -86,7 +86,7 @@ describe("adding a wish", () => {
     const one = createWrite<WishAdded>();
     expect(await one.run(createWishAdd(api, here).send(existing, PLAIN))).toMatchObject({
       status: "done",
-      result: { kind: "added" },
+      result: { kind: "added", mine: true, wish: { wineId: WINE.id, year: null } },
     });
     const two = createWrite<WishAdded>();
     expect(await two.run(createWishAdd(api, here).send(existing, PLAIN))).toMatchObject({
@@ -108,7 +108,8 @@ describe("adding a wish", () => {
     expect(add.open()).toBe(true);
     expect(await write.run(add.send(existing, PLAIN))).toMatchObject({
       status: "done",
-      result: { kind: "added" },
+      // it may be another member's very same wish: it is not offered to be undone
+      result: { kind: "added", mine: false },
     });
     expect(add.open()).toBe(false);
     expect(h.wishes).toHaveLength(1);

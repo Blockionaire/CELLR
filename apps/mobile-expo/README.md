@@ -188,7 +188,8 @@ server-only engines, anything from `apps/web` and `console` are refused.
   and a running request goes on: coming back shows it, "Try saving again" can only answer the first add, and a new scan
   is refused until it is finished or discarded. "Discard this scan" drops the key only after a confirmation that says
   the bottle may already be saved. A step whose scan was discarded (or wiped) meanwhile sends nothing more: no
-  `POST /bottles` after a `POST /wines`.
+  `POST /bottles` after a `POST /wines`. A wine filled in by hand under a photo that was not read is kept the same way
+  (`filledIn`, scan/flow.ts), in memory only, as without a connection it cannot be saved yet; "Try another photo" ends it.
 - **What was saved** is shown from the server's answer: after a replay that asked for something else
   (`replayedDifferent`), the first add's wine and year, not the last choice.
 - **A success that cannot be read** (a body cut off on the way) is a retryable network failure, not a success: the
@@ -1639,6 +1640,11 @@ with at least three wines, one with two bottles in a place, and one wine from th
 21. **Everyone.** 17 to 20 with VoiceOver (each box says its spot and whether it is ticked; the drawings are one button
     each), with Reduce Motion (the rings are there at once), at the largest text on the smallest iPhone, light and
     dark, in Dutch.
+22. **Where a price comes from.** On a wine with a looked-up value: the tile at the top says what kind of value it is and from
+    which day; under **Worth today** a sentence says how sure it is (three or more websites close together, two, far
+    apart, one shop, auctions only, or a guess without a page). With your own value it says only that. Each bottle's price
+    says "paid". Above the list the value says it is estimates, your own values, or how many of each; sorted by worth, each
+    wine says which. Airplane mode: the same words, without the links.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
 
@@ -1807,6 +1813,16 @@ dark mode.
     read out. At the largest text size nothing is cut off.
 15. **Nothing left behind.** With a scan at its review, sign out and sign in as B: the scanner starts empty and
     nothing of A's appears in the search or the places.
+16. **To the wishlist, in a shop.** Scan a wine you do not have. Above the number of bottles: **To wishlist**. One tap: "On
+    your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
+    Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
+    wishlist already; **See your wishlist** there opens it over the scan, and back is the scan; another vintage takes the
+    message away. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
+17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
+    myself**: the fields open with your photo above them; leave the scanner and open it again: what you filled in is
+    still there; back online, add it: the bottle is there without a label photo.
+    In the cellar's list search for a wine you do not have: **Add "…" by hand** opens the add with those words
+    searched. Do the same from an empty spot of a rack. Deny the camera: **Add it by hand** is under the view.
 
 Write down per step: worked or not, and anything unexpected.
 
@@ -1934,6 +1950,8 @@ and account B in another household. Once in English and once in Dutch, once in l
 9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
    through the months. At the largest text size nothing is cut off.
 10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
+11. **Where a price comes from.** On Insights the value says whether it is your own values, estimates, or how many of each,
+    and the day it was worked out; "Worth most now" and "Cost most" say what kind of price they are.
 
 ### Device test: Bringing the old app's cellar over
 
@@ -2060,6 +2078,9 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
     spot from the web. **Add**: "That spot was just taken", the place picker and the count stay open; pick another spot
     and **Add** again: both bottles are there once, the first on the new spot. The done screen names a spot only for
     one bottle, and says how many got no place when the place was full.
+11. **Fill in a photo that was not read.** Take three in airplane mode. The first says it failed or was lost: **Fill in the wine
+    myself** opens its fields under the small photo. Fill it in, go online, **Go on**: the others are read, this one is not, and
+    **Add all** adds each once.
 
 ### Device test: The cellar without internet
 

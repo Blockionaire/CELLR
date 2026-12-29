@@ -166,11 +166,7 @@ function WishlistBody({
     return <EmptyState body={t("wishlist.notReadyBody")} title={t("wishlist.notReadyTitle")} />;
   if (data.items.length === 0)
     return (
-      <EmptyState
-        action={add}
-        body={t("mobile.mine.wishlist.emptyBody")}
-        title={t("wishlist.emptyTitle")}
-      />
+      <EmptyState action={add} body={t("wishlist.emptyBody")} title={t("wishlist.emptyTitle")} />
     );
   return (
     <>

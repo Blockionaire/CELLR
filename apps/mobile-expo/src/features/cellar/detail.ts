@@ -11,11 +11,14 @@ import {
   type HistoryEvent,
   type RatingSummary,
   type TastingView,
+  type ValueBasis,
   type VintageDetail,
   type VintageInsightView,
+  valueBasisOf,
   valueSizeUnsure,
   worthAgainstPaid,
 } from "@cellr/domain";
+import { lookedUpOn } from "./value-trust";
 
 /**
  * WHAT THE WINE'S PAGE SHOWS, worked out from `GET /cellar/:vintageId` (and the stored value, when there is one)
@@ -50,6 +53,8 @@ export interface WineFacts {
   worthCurrency: string | null;
   /** That worth may be another bottle size's: no page it rests on states one. */
   worthSizeUnsure: boolean;
+  /** What the worth rests on, and the day it was looked up. */
+  worthFrom: { basis: ValueBasis | null; on: string | null };
   /**
    * Worth against what was paid, as a fraction (0.25 = 25 % more); null when the worth is in another currency than
    * the household's, in which what was paid is counted (money.ts).
@@ -126,6 +131,9 @@ export function wineFacts(
     worthCents,
     worthCurrency,
     worthSizeUnsure: insight?.ready ? valueSizeUnsure(insight) : false,
+    worthFrom: insight?.ready
+      ? { basis: valueBasisOf(insight), on: lookedUpOn(insight) }
+      : { basis: null, on: null },
     delta,
     latestPurchase,
     summary: summarizeScores(detail.tastings.flatMap((t) => (t.score === null ? [] : [t.score]))),

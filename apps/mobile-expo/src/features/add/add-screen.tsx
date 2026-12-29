@@ -43,7 +43,7 @@ import { AddedDone } from "./done";
 import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow } from "./manual";
-import { originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
+import { nameOfAdd, originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { choose, LET_GO, lookUp, startWhere, type WhereChoice } from "./where";
 import { useWhichWine, WhichWine } from "./which-wine";
 
@@ -77,6 +77,7 @@ function Opening({ scope }: { scope: AddScope }) {
     place?: string;
     row?: string;
     col?: string;
+    name?: string;
   }>();
   // Read once: a wish leaves the list, and a wine's page is fetched again, as soon as its bottles are saved.
   const [origin] = useState<AddOrigin>(() => {
@@ -94,12 +95,22 @@ function Opening({ scope }: { scope: AddScope }) {
           : undefined,
     });
   });
-  if (origin.kind === "gone") return <WineGone waiting={scope.me.isPending} />;
-  return <AddByHand origin={origin} scope={scope} spot={spotOfAdd(params)} />;
+  /** The wine it was opened for is gone, and the person chooses one after all. */
+  const [anyway, setAnyway] = useState(false);
+  if (origin.kind === "gone" && !anyway)
+    return <WineGone onAnyway={() => setAnyway(true)} waiting={scope.me.isPending} />;
+  return (
+    <AddByHand
+      origin={origin.kind === "gone" ? { kind: "plain" } : origin}
+      scope={scope}
+      search={nameOfAdd(params)}
+      spot={spotOfAdd(params)}
+    />
+  );
 }
 
 /** Opened for a wine that is not held here any more. Which household is active may still be on its way. */
-function WineGone({ waiting }: { waiting: boolean }) {
+function WineGone({ waiting, onAnyway }: { waiting: boolean; onAnyway: () => void }) {
   const t = useText();
   const router = useRouter();
   return (
@@ -110,6 +121,11 @@ function WineGone({ waiting }: { waiting: boolean }) {
         <Card>
           <Text variant="title">{t("mobile.add.wineGone.title")}</Text>
           <Text tone="ink2">{t("mobile.add.wineGone.body")}</Text>
+          <Button
+            accessibilityHint={t("mobile.add.byHandHint")}
+            label={t("mobile.add.wineGone.choose")}
+            onPress={onAnyway}
+          />
           <Button kind="secondary" label={t("common.back")} onPress={() => router.back()} />
         </Card>
       )}
@@ -121,9 +137,12 @@ function AddByHand({
   scope,
   origin,
   spot,
+  search,
 }: {
   scope: AddScope;
   origin: AddOrigin;
+  /** What to look for as it opens: what was searched for, and not found, where it was opened. */
+  search: string;
   /** The empty spot of a place it was opened for. */
   spot: Target | null;
 }) {
@@ -145,7 +164,7 @@ function AddByHand({
     return made;
   });
   const add = useStore(flow);
-  const which = useWhichWine(scope);
+  const which = useWhichWine(scope, search);
   const [step, setStep] = useState<Step>(start.wine ? "details" : "choose");
   const [details, setDetails] = useState<DetailsText>(start.details);
   /** The save that bought the wish: a later "Add another" is another wine's. */

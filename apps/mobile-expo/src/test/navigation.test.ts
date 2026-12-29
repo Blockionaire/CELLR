@@ -97,6 +97,19 @@ describe("the import that onboarding opens (features/onboarding/bring-list.tsx)"
   });
 });
 
+describe("the wishlist, opened from a scan", () => {
+  it("lies over the scanner: back is the same scan", () => {
+    const r = realRouter();
+    r.push("/scan");
+    const before = r.stack();
+    r.push("/wishlist");
+    expect(r.at()).toBe("wishlist/index");
+    r.back();
+    expect(r.at()).toBe("scan");
+    expect(r.stack()).toEqual(before);
+  });
+});
+
 describe("the other screens that lead to a place", () => {
   it("come back to where they were: the cellar's racks and 3D, the Places tab, the scanner", () => {
     for (const next of [MOVE, PLACE, "/places/new"]) {
