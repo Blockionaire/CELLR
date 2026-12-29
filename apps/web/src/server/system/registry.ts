@@ -3804,7 +3804,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089)",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089); and correcting who made a wine at the moment it is merged, looked up, priced or corrected by somebody else (0100)",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
@@ -3814,6 +3814,8 @@ const edges: SystemEdge[] = [
     // 0089: a wish added to the wine that stays, and to the extra, at the moment of the merge
     ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
     ev("scripts/db-avatar-and-merge-concurrency.sh", "merge_wines_as_user"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-correct-producer-concurrency.sh"),
+    ev("scripts/db-correct-producer-concurrency.sh", "public.correct_wine_producer("),
   ),
   edge(
     "github-actions",
@@ -4441,7 +4443,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.171.0",
+  version: "1.172.0",
   reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,

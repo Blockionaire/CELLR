@@ -3975,6 +3975,10 @@ export type Database = {
         Returns: boolean;
       };
       content_reports_purge: { Args: Record<PropertyKey, never>; Returns: number };
+      correct_wine_producer: {
+        Args: { p_actor: string; p_from: string; p_to: string; p_wine_id: string };
+        Returns: Json;
+      };
       count_price_lookup: {
         Args: {
           p_outcome: string;

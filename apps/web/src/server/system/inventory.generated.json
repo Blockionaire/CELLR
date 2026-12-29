@@ -220,6 +220,7 @@
     "community_reviews_for_wine",
     "consume_app_rate_limit",
     "content_reports_purge",
+    "correct_wine_producer",
     "count_price_lookup",
     "create_household",
     "create_invite",
@@ -306,7 +307,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 80, "latest": "20270112000093_unfinished_accounts_purge.sql" },
+  "migrations": { "count": 81, "latest": "20270119000100_correct_wine_producer.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
