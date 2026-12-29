@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 // First, as in the index: the two files import each other.
 import { UpdateWineSchema } from "./cellar";
 import {
+  GRAPE_ALIASES,
   grapeNamed,
   grapeNotes,
   grapesEdit,
@@ -10,6 +11,7 @@ import {
   RED_GRAPES,
   splitGrapes,
   TOO_MANY_GRAPES,
+  WHITE_GRAPES,
 } from "./grapes";
 
 describe("grapeNamed", () => {
@@ -27,11 +29,17 @@ describe("grapeNamed", () => {
     ["Garnacha", "Garnacha"],
     ["Grenache", "Grenache"],
     ["Pinot Grigio", "Pinot Grigio"],
+    ["Marselan", "Marselan"],
+    ["Fernao Pires", "Fernão Pires"],
+    ["Petite Sirah", "Durif"],
+    ["Listan Prieto", "País"],
+    ["Muscat blanc a petits grains", "Muscat"],
+    ["OKUZGOZU", "Öküzgözü"],
   ])("%s is kept as %s", (written, name) => {
     expect(grapeNamed(written)).toBe(name);
   });
 
-  it.each(["Cabernet", "Malvasia Nera", "Saperavi", "Calabrese", "Merlott", "", "60%"])(
+  it.each(["Cabernet", "Malvasia Nera", "Zwartepracht", "Calabrese", "Merlott", "", "60%"])(
     "%s is not a grape it knows",
     (written) => {
       expect(grapeNamed(written)).toBeNull();
@@ -39,12 +47,58 @@ describe("grapeNamed", () => {
   );
 });
 
+it.each([
+  "Lairen", // Malvar, and Airén in the south of Spain
+  "Humagne", // Blanche and Rouge
+  "Pinela", // of Slovenia; Pinella is of the Euganean hills
+  "Morrastel", // Graciano, and Monastrell
+  "Cabernet Gernischt", // Carménère, and Cabernet Franc
+  "Maturana Tinta", // Trousseau, and a grape of its own in Rioja
+  "Auxerrois", // Auxerrois Blanc, and Malbec in Cahors
+  "Petite Syrah", // Durif, and Syrah with small berries
+  "Pelaverga", // the one of Verduno (Piccolo), and the one of Saluzzo
+])("%s means more than one grape, so it is not taken for either", (written) => {
+  expect(grapeNamed(written)).toBeNull();
+  expect(readGrapes([written])).toEqual({ names: [], renamed: [], unknown: [written] });
+});
+
+it.each([
+  ["Malvasia Preta", "Moreto"],
+  ["Refosco dal Peduncolo Rosso", "Refosco"],
+  ["Pinella", "Pinot Blanc"],
+])("%s is a grape of its own, not %s", (written, other) => {
+  expect(grapeNamed(written)).toBe(written);
+  expect(grapeNamed(other)).toBe(other);
+});
+
+it("keeps every full name of Muscat Blanc à Petits Grains as one grape, and the short names as they are", () => {
+  const written = [
+    "Muscat Blanc à Petits Grains",
+    "Moscato Bianco",
+    "Moscato Canelli",
+    "Moscatel de Grano Menudo",
+  ];
+  expect(readGrapes(written).names).toEqual(["Muscat"]);
+  for (const name of ["Moscato", "Moscatel", "Moscato Giallo", "Muscat Ottonel"])
+    expect(grapeNamed(name)).toBe(name);
+  expect(grapeNamed("Muscat of Alexandria")).toBe("Zibibbo");
+});
+
+it("reads every name of the list as itself, and no other name means two grapes", () => {
+  for (const name of [...RED_GRAPES, ...WHITE_GRAPES]) {
+    expect(splitGrapes(name)).toEqual([name]);
+    expect(grapeNamed(name)).toBe(name);
+  }
+  for (const [name, others] of Object.entries(GRAPE_ALIASES))
+    for (const other of others) expect([other, grapeNamed(other)]).toEqual([other, name]);
+});
+
 describe("readGrapes", () => {
   it("says what is saved, under which name, and what it does not know", () => {
-    expect(readGrapes("Shiraz 60%, Viognier & Saperavi")).toEqual({
+    expect(readGrapes("Shiraz 60%, Viognier & Zwartepracht")).toEqual({
       names: ["Syrah", "Viognier"],
       renamed: [{ written: "Shiraz", name: "Syrah" }],
-      unknown: ["Saperavi"],
+      unknown: ["Zwartepracht"],
     });
   });
 

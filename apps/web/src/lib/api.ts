@@ -54,6 +54,10 @@ export class ApiError extends Error {
 export const limitOf = (error: unknown): RateLimitInfo | null =>
   error instanceof ApiError ? error.limit : null;
 
+/** The household's label photos are full (STORAGE_FULL): no photo is kept, so none can be read. */
+export const storageFullOf = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "STORAGE_FULL";
+
 /**
  * Who this tab's screens belong to, and what to do when the server says that is no longer who is signed in
  * (packages/domain/src/client-person.ts). Bound once by the app's providers to the cached `GET /me`; until then (and

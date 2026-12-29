@@ -279,6 +279,50 @@ describe("the batch queue", () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
+  it("full photo storage half way: that photo fails with the reason, what was read stays, the rest waits", async () => {
+    const full = new Error("full");
+    const { q, read, pending } = queue({
+      storageFull: (e) => e === full,
+      describe: (e) => (e === full ? "Photos full" : "No connection"),
+    });
+    await q.add([photo(), photo(), photo(), photo()]);
+    pending[0]!.resolve(result());
+    await flush();
+    pending[1]!.resolve(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(4);
+    pending[2]!.reject(full);
+    await flush();
+    // every photo was already sent: none waits, but the queue is stopped for the full storage
+    expect(q.paused).toBe(false);
+    expect(q.storageFull).toBe(true);
+    expect(q.resumeAt).toBeNull();
+    // the fourth was already on its way: its answer still counts, but nothing new is sent
+    pending[3]!.resolve(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "failed", "ready"]);
+    expect(q.items[2]!.error).toBe("Photos full");
+    expect(q.items[2]!.file).not.toBeNull(); // kept, to read again once there is room
+    expect(q.items[0]!.result).not.toBeNull();
+    expect(q.retry(q.items[2]!.id)).toBe(true);
+    expect(q.storageFull).toBe(false);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
+  it("full photo storage pauses the photos still waiting, and resume reads them", async () => {
+    const full = new Error("full");
+    const { q, read, pending } = queue({ storageFull: (e) => e === full });
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.reject(full);
+    await flush();
+    expect(q.items.map((i) => i.status)).toEqual(["failed", "reading", "paused"]);
+    expect(q.storageFull).toBe(true);
+    expect(q.resume()).toBe(1);
+    expect(q.storageFull).toBe(false);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it("a photo the scan limit refused waits with the others and is read again on resume", async () => {
     const { q, read, pending } = queue({ now: () => 5 });
     await q.add([photo(), photo(), photo()]);

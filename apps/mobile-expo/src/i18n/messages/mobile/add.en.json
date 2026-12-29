@@ -74,6 +74,10 @@
     "reloaded": "The places were reloaded: pick another free spot.",
     "placeUncertain": "It may have been placed already. Tap the same spot again: placing a bottle twice is harmless."
   },
+  "storage": {
+    "notice": "Your household's label photos use {percent}% of their 1 GB. When that is full, new photos can't be kept, but you can still add wines by hand.",
+    "full": "Your household's label photos have reached their limit of 1 GB, so new photos can't be kept. You can still add wines by hand. Need more room? Ask us through Support."
+  },
   "limit": {
     "until": "That is a lot in a short time. You can try again at {time}. Nothing you did is lost.",
     "later": "That is a lot in a short time. Try again in a little while. Nothing you did is lost."
