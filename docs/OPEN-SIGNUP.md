@@ -88,7 +88,7 @@ order by entry;` and save the result somewhere private. It holds people's addres
    "invite-only", and `/terms` says it was last updated today.
 6. **Watch.** The first day every few hours, the first week daily: `/admin` ("Sign-up and spending" warns
    when something is unusual: section 4), the e-mails sent at Resend, and Supabase's Auth log for `429`. Every
-   warning except "codes are not counted" also reaches you as an alert once Better Stack's monitors E (activity) and F (the month's budget, optional) are set up
+   warning except "codes are not counted" also reaches you as an alert once Better Stack's monitors E (activity) and F (all AI spending, needed whenever AI is on) are set up
    (`docs/sprints/system-health/OPERATIONS.md` §3): the health round judges them every 10 minutes and
    `/api/health/watch` turns to `look`. Until E exists, the warnings are on that page only.
 

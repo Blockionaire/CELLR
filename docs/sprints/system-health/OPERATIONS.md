@@ -137,7 +137,8 @@ Steps (all in Vercel → Settings → Environment Variables, **Production**, the
 3. Redeploy production so the variables apply.
 4. Create monitors A and B (and D) at the provider with those headers. Route alerts to e-mail and phone.
    Create monitor E with the same header as B; name it so its alert says what to do ("CELLR: look at /admin").
-   Whenever an AI budget is set, create F the same way, on `?part=budget`: it carries all AI spending warnings.
+   Whenever AI is on, create F the same way, on `?part=budget`: it carries all AI spending warnings, also the one
+   that no budget is set.
 5. Verify:
    - **Admin → System → Health:** within 10–20 minutes the monitor reads "Running", with the last round seconds ago.
      The cards show "Round trigger: its own CELLR_HEALTH_ROUND_SECRET", "Dead man's switch: Configured" and
