@@ -73,8 +73,9 @@ While no e-mail is set up, the screen after signing up shows a "Confirm (preview
 Set up once in Cloudflare:
 
 1. D1: a database named `cellr-website-preview`, with **jurisdiction European Union** (only possible when it is made).
-2. Workers Builds: connect the repository to the Worker, root directory `/`, build command
-   `pnpm --filter @cellr/site build`, deploy command
+2. Workers Builds: connect the repository to the Worker, root directory `/`, build variables `NODE_VERSION` (22.23.4 or
+   newer, Astro asks for it) and `SKIP_DEPENDENCY_INSTALL` (`1`), build command
+   `pnpm install --frozen-lockfile --filter @cellr/site && pnpm --filter @cellr/site build`, deploy command
    `pnpm --filter @cellr/site exec wrangler deploy --env preview`.
 3. The secret `PREVIEW_PASSWORD`.
 

@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "description": "The CELLR promo website and its waitlist: Astro pages and one Cloudflare Worker.",
   "scripts": {
     "dev": "astro build && wrangler d1 migrations apply DB --local && wrangler dev",
