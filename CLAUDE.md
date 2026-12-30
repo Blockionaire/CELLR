@@ -1,6 +1,6 @@
 # CELLR — working agreements for Claude Code
 
-Node 22.18 or newer (type stripping; `engines` in package.json). pnpm monorepo: `apps/web` (Next.js App Router, Supabase) and `packages/domain` (pure TypeScript). Run everything from
+Node 22.18 or newer (type stripping; `engines` in package.json). pnpm monorepo: `apps/web` (Next.js App Router, Supabase), `apps/site` (the promo website, `docs/WEBSITE.md`) and `packages/domain` (pure TypeScript). Run everything from
 the repository root. Communicate with the owner in English; code, comments and docs in English too.
 
 ## Before you finish any change

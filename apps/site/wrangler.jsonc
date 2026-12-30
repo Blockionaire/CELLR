@@ -1,0 +1,59 @@
+{
+  // The CELLR website: static pages from Astro, and one Worker for the waitlist. docs/WEBSITE.md says how it is set up.
+  // No ids, addresses or secrets here: the repository is public. The databases are found by their name.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cellr-website",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "keep_vars": true, // variables set in Cloudflare stay when a new version is deployed
+  "workers_dev": false, // production is reached on its own domain only
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }, // invocation logs would hold unsubscribe links
+    "traces": { "enabled": false },
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "html_handling": "drop-trailing-slash",
+    "run_worker_first": ["/api/*"], // pages and pictures cost no Worker request
+  },
+  "vars": { "STAGE": "production" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "cellr-website", "migrations_dir": "migrations" },
+  ],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "5201", "simple": { "limit": 10, "period": 60 } },
+  ],
+  "triggers": { "crons": ["17 * * * *"] },
+
+  "env": {
+    // The private preview: its own Worker and its own list, behind a password.
+    "preview": {
+      "name": "cellr-website-preview",
+      "workers_dev": true,
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "404-page",
+        "html_handling": "drop-trailing-slash",
+        "run_worker_first": true, // everything asks for the password
+      },
+      "vars": { "STAGE": "preview" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cellr-website-preview",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "ratelimits": [
+        { "name": "LIMIT", "namespace_id": "5202", "simple": { "limit": 10, "period": 60 } },
+      ],
+      "triggers": { "crons": ["47 * * * *"] },
+    },
+  },
+}

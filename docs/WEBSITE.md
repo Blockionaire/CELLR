@@ -1,0 +1,112 @@
+# The promo website and its waitlist
+
+`apps/site`: the landing page that follows a bottle from label to glass, with one goal: people on the waitlist for the
+iPhone app. It is a package of its own and shares nothing with the web app: no code, no database, no key. (The web app's own
+welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
+
+**Not public yet.** Going live is the owner's decision (below).
+
+| Part                       | What it is                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `src/pages`, `src/layouts` | Astro pages, built to plain files: the page, privacy, terms, support, not found                                     |
+| `src/scripts`              | the page's behaviour. `main.js` starts everything; `scene.js` (the 3D) comes last and may be missing                |
+| `labels/`                  | what is printed on the bottles, as a folder that can be swapped ([labels/README.md](../apps/site/labels/README.md)) |
+| `worker/`                  | one Cloudflare Worker: `/api/waitlist`, the preview's password, the hourly round                                    |
+| `migrations/`              | the waitlist's table (Cloudflare D1, SQLite). Like Supabase's: never edit one that has been applied                 |
+| `wrangler.jsonc`           | both environments. No ids and no addresses: databases are found by name                                             |
+
+## How the waitlist works
+
+- Whoever signs up gets the lowest free founder number of 1 to 100 straight away, and one e-mail with a link.
+- Confirmed within 48 hours of the e-mail: the number stays theirs. Not confirmed: the number goes back. After 14 days an
+  address that was never confirmed is deleted.
+- After 100 the page becomes a normal waitlist by itself.
+- "Leave the list" in the e-mail deletes the row and frees the number.
+- The count on the page is the real count. A signup nobody confirmed yet counts too, for at most 48 hours after the e-mail.
+- If the e-mail cannot be sent, the signup is kept and the hourly round tries again (20 an hour, production and preview,
+  only when `SITE_URL` is set).
+- Signing up again with a known address sends the e-mail again, at most every ten minutes, and shows no number.
+- Ten requests a minute for each internet address; a hidden field catches simple scripts. A real robot check (Turnstile) is
+  not built: add it before paid advertising.
+
+To see the list: Cloudflare dashboard, D1, the database, `select * from signups`.
+
+## On your own computer
+
+```bash
+pnpm --filter @cellr/site dev      # builds, makes a local database, http://localhost:8787
+pnpm --filter @cellr/site test     # the waitlist's rules, on a local database engine
+```
+
+Nothing here reaches Cloudflare. After a change to a page, stop and start again.
+
+## The variables
+
+**Build variables** (Cloudflare: the Worker, Settings, Build, Variables). All may stay unset.
+
+| Name                       | Value                                           | Unset                                                |
+| -------------------------- | ----------------------------------------------- | ---------------------------------------------------- |
+| `CELLR_SITE_URL`           | `https://` and the host, nothing after it       | search engines are kept out, no link preview picture |
+| `CELLR_LEGAL_NAME`         | the person or business responsible              | privacy, terms and support say "Draft"               |
+| `CELLR_CONTACT_EMAIL`      | the address for questions and deletion requests | the same                                             |
+| `CELLR_LEGAL_REGISTRATION` | a business registration number                  | the line is left out                                 |
+| `CELLR_LABELS`             | a folder in `apps/site/labels/`                 | `own`                                                |
+
+**The Worker's variables and secrets** (the Worker, Settings, Variables and Secrets; `keep_vars` keeps them when a new version
+is deployed).
+
+| Name                                 | Value                                              | Unset                                                         |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------- |
+| `SITE_URL`                           | the same address, for the links in the e-mail      | the address of the request; the hourly round sends no e-mails |
+| `MAIL_FROM`                          | `CELLR <name@domain>`, a domain verified in Resend | no e-mails; signups are kept                                  |
+| `RESEND_API_KEY` (secret)            | a key that may only send, for that domain only     | the same                                                      |
+| `PREVIEW_PASSWORD` (secret, preview) | the preview's password; the user name is `cellr`   | the preview is closed for everyone                            |
+
+Production and preview each get their own values, and their own Resend key
+([PREVIEW-ISOLATION.md](review-environment/PREVIEW-ISOLATION.md) §3.8).
+
+## The private preview
+
+The Worker `cellr-website-preview`: the same code, its own database, everything behind the password, never in search engines.
+While no e-mail is set up, the screen after signing up shows a "Confirm (preview only)" button in place of the e-mail.
+
+Set up once in Cloudflare:
+
+1. D1: a database named `cellr-website-preview`, with **jurisdiction European Union** (only possible when it is made).
+2. Workers Builds: connect the repository to the Worker, root directory `/`, build command
+   `pnpm --filter @cellr/site build`, deploy command
+   `pnpm --filter @cellr/site exec wrangler deploy --env preview`.
+3. The secret `PREVIEW_PASSWORD`.
+
+A new migration is applied by hand, before the version that needs it:
+`pnpm --filter @cellr/site exec wrangler d1 migrations apply DB --remote --env preview` (without `--env` for production).
+
+## Going live
+
+Only with the owner's yes. In this order:
+
+1. **The domain** is bought and is a zone in Cloudflare.
+2. **The wine names and labels.** The site shows eleven famous wines by name on bottles with CELLR's own label designs.
+   Decide with a lawyer, or with the producers' permission, whether the names may be used like this. The producers' own labels
+   go on the site only with their permission.
+3. **Resend**: verify the domain (SPF, DKIM, DMARC), make a key that may only send.
+4. **Who runs CELLR**: the name and the contact address, and a lawyer's look at privacy and terms.
+5. **D1**: a database named `cellr-website`, jurisdiction European Union; apply the migrations.
+6. **The Worker** `cellr-website`: variables and secret as above; Workers Builds on `main` with
+   `pnpm --filter @cellr/site exec wrangler deploy`; then the custom domain.
+7. Sign up with an address of your own at Gmail, Outlook and iCloud: does the e-mail arrive in the inbox, do confirming and
+   leaving work? Delete the test rows.
+8. Open the site on a real iPhone and a real computer.
+
+To go back: remove the custom domain from the Worker. The list stays.
+
+**Costs.** Everything fits Cloudflare's free plan and Resend's free plan (100 e-mails a day, 3,000 a month; one site and one
+app on the same Resend account share that). Pages and pictures cost no Worker request. More than 100 signups a day: the rest of
+the e-mails go out the next day, or the owner chooses a paid plan.
+
+## Facts to check before going live, and now and then
+
+- **"Over 100,000 wines"**: the catalogue held 100,646 on 2026-12-04.
+- **Drinking windows** (`src/scripts/wines.js`): published by critics, checked in December 2026.
+- **"Open or wait?"** (`src/scripts/game.js`): the answers are for today. Bottles that must wait "until 2028" need a new line in 2028.
+- **The story's years**: 2019 to 2030 for the red. "Today" on the curve moves by itself.

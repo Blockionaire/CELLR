@@ -7,3 +7,7 @@ docs/spikes
 apps/web/public
 supabase/templates
 supabase/config.toml
+apps/site/dist
+apps/site/.astro
+apps/site/.wrangler
+apps/site/worker-configuration.d.ts

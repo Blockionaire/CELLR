@@ -1,0 +1,53 @@
+// CELLR's own label designs, drawn by src/scripts/bottles.js. None copies a producer's label; the names are theirs.
+import perignonGlass from "../../src/art/glass-perignon.jpg?url";
+import yquemGlass from "../../src/art/glass-yquem.jpg?url";
+
+export const WINES = {
+  sassicaia: {
+    shape: "sassicaia",
+    producer: "Tenuta San Guido",
+    name: ["Sassicaia"],
+    year: "2019",
+    place: "Bolgheri, Italy",
+    art: "cypresses",
+    glass: "#17140d",
+    lit: 0.035,
+    foil: "#5d1626",
+    label: [0.19, 0.53],
+    back: true,
+  },
+  yquem: {
+    shape: "yquem",
+    look: yquemGlass,
+    clear: true,
+    producer: "Sauternes",
+    name: ["Château", "d’Yquem"],
+    year: "2021",
+    place: "Bordeaux, France",
+    art: "mist",
+    paper: "#f7f1df",
+    acc: "#d29a2c",
+    text: "#94651a",
+    foil: "#d6ad55",
+    label: [0.28, 0.59],
+    sign: "#5a3408",
+    signY: 0.2,
+  },
+  perignon: {
+    shape: "perignon",
+    look: perignonGlass,
+    producer: "Champagne",
+    name: ["Dom", "Pérignon"],
+    year: "2018",
+    place: "Épernay, France",
+    art: "stars",
+    paper: "#1c1a17",
+    ink: "#ecd7a0",
+    acc: "#d9b45e",
+    soft: "#c9b684",
+    foil: "#c79b45",
+    label: [0.09, 0.4],
+    sign: "#f0d58c",
+    frame: 1,
+  },
+};

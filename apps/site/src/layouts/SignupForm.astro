@@ -1,0 +1,8 @@
+---
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+---
+
+<form class="wl" id={id} novalidate><div class="field"><input id={`${id}-mail`} name="email" type="email" required autocomplete="email" inputmode="email" enterkeyhint="go" placeholder="Your email" aria-label="Email address" aria-describedby={`${id}-err`} /><button class="btn" type="submit" data-cta>Claim your spot</button></div><input class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" /><p class="err" id={`${id}-err`} role="alert"></p><button class="btn mine" type="button"></button><p class="fine">Only CELLR news. Unsubscribe any time. <a href="/privacy">Privacy</a></p></form>

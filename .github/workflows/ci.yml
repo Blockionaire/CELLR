@@ -70,6 +70,9 @@ jobs:
         run: node apps/web/scripts/preview-isolation-check.mjs
       # Next also type-checks the e2e files; this is what the e2e job used to catch on every pull request.
       - run: pnpm build
+      # The promo website (docs/WEBSITE.md): static files, no variables needed.
+      - name: The promo website builds
+        run: pnpm --filter @cellr/site build
       # Only the files Next lists for them, on Linux as on Vercel: sharp must start there and make a picture.
       - name: The two admin functions that make small bottle pictures carry sharp
         run: node apps/web/scripts/sharp-trace-check.mjs

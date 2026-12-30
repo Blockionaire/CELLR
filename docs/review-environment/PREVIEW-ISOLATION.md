@@ -204,6 +204,18 @@ production data, production spend or real people, it belongs in §3.2 or gets a 
 
 Both are set for Preview. The provider's hard limit is the guarantee; the application budget is the first, finer line.
 
+### 3.8 The promo website is not on Vercel
+
+`apps/site` runs on Cloudflare as two Workers with a database each ([WEBSITE.md](../WEBSITE.md)). It never gets a variable of the
+web app, and the web app none of these.
+
+| Variable                                                                                                                    | Production                        | Preview                                              |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| `SITE_URL`, `MAIL_FROM`                                                                                                     | the site's own address and sender | the preview's, or unset                              |
+| `RESEND_API_KEY` (secret)                                                                                                   | a key that may only send          | a key of its own, or unset (no e-mails)              |
+| `PREVIEW_PASSWORD` (secret)                                                                                                 | never                             | the preview's password; unset, the preview is closed |
+| `CELLR_SITE_URL`, `CELLR_LEGAL_NAME`, `CELLR_CONTACT_EMAIL`, `CELLR_LEGAL_REGISTRATION`, `CELLR_LABELS` (build; not secret) | the owner's values                | unset, or a trial value                              |
+
 ## 4. What the owner sets by hand (once)
 
 The agent changes no hosted setting and never sees a secret. Values go from the provider's dashboard straight into
