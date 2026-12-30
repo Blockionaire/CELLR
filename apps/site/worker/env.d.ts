@@ -6,6 +6,6 @@ interface Env {
   MAIL_FROM?: string;
   /** Secret. A Resend key that may only send. */
   RESEND_API_KEY?: string;
-  /** Secret, preview only. The user name is "cellr". */
+  /** Secret, preview only: what the preview's own login page asks for. */
   PREVIEW_PASSWORD?: string;
 }

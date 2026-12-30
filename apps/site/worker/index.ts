@@ -111,7 +111,7 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     if (isPreview(env)) {
-      const closed = await gate(request, env.PREVIEW_PASSWORD);
+      const closed = await gate(request, env);
       if (closed) return closed;
     }
     if (url.pathname.startsWith("/api/")) {

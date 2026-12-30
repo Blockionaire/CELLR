@@ -252,9 +252,10 @@ describe("the question after signing up", () => {
 });
 
 describe("the private preview", () => {
-  const login = (password: string) => ({
-    headers: { authorization: `Basic ${btoa(`cellr:${password}`)}` },
-  });
+  const login = (password: string) => ask("/preview-login", { method: "POST", body: password });
+  const cookie = async () =>
+    (await login("open sesame")).headers.get("set-cookie")?.split(";")[0] ?? "";
+  const html = { accept: "text/html,*/*" };
   beforeEach(() => {
     env = {
       ...env,
@@ -264,21 +265,40 @@ describe("the private preview", () => {
     } as unknown as Env;
   });
 
-  it("asks for the password for pages and for the list, and stays closed without one set", async () => {
-    expect((await ask("/")).status).toBe(401);
+  it("shows a page that asks for the password, and keeps the list and the files closed", async () => {
+    const door = await ask("/", { headers: html });
+    expect(door.status).toBe(401);
+    expect(door.headers.get("www-authenticate")).toBeNull(); // no login window of the browser
+    expect(await door.text()).toContain("Open the preview");
     expect((await ask("/api/waitlist")).status).toBe(401);
-    expect((await ask("/", login("wrong"))).status).toBe(401);
-    const inside = await ask("/", login("open sesame"));
-    expect(inside.status).toBe(200);
+    expect((await ask("/", { headers: { cookie: "__Host-cellr-preview=made-up" } })).status).toBe(
+      401,
+    );
+  });
+
+  it("lets in who knows the password, however a phone writes it, and nobody else", async () => {
+    expect((await login("wrong")).status).toBe(401);
+    expect((await login("")).status).toBe(401);
+    expect((await login(" Open sesame ")).status).toBe(204);
+    const inside = await ask("/", { headers: { ...html, cookie: await cookie() } });
+    expect(await inside.text()).toBe("page");
     expect(inside.headers.get("x-robots-tag")).toContain("noindex");
+    allowed = false;
+    expect((await login("open sesame")).status).toBe(429);
+  });
+
+  it("ends every visit when the password changes, and is closed without one", async () => {
+    const old = await cookie();
+    env = { ...env, PREVIEW_PASSWORD: "another" } as unknown as Env;
+    expect((await ask("/", { headers: { cookie: old } })).status).toBe(401);
     env = { ...env, PREVIEW_PASSWORD: undefined } as unknown as Env;
-    expect((await ask("/", login("undefined"))).status).toBe(503);
+    expect((await ask("/", { headers: { cookie: old } })).status).toBe(503);
   });
 
   it("hands over the confirmation link itself while no e-mail is set up", async () => {
     const answer = await ask("/api/waitlist", {
       method: "POST",
-      headers: { ...login("open sesame").headers, "content-type": "application/json" },
+      headers: { cookie: await cookie(), "content-type": "application/json" },
       body: JSON.stringify({ email: "ann@example.com" }),
     });
     expect(await answer.json()).toMatchObject({

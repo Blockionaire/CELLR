@@ -60,14 +60,15 @@ is deployed).
 | `SITE_URL`                           | the same address, for the links in the e-mail      | the address of the request; the hourly round sends no e-mails |
 | `MAIL_FROM`                          | `CELLR <name@domain>`, a domain verified in Resend | no e-mails; signups are kept                                  |
 | `RESEND_API_KEY` (secret)            | a key that may only send, for that domain only     | the same                                                      |
-| `PREVIEW_PASSWORD` (secret, preview) | the preview's password; the user name is `cellr`   | the preview is closed for everyone                            |
+| `PREVIEW_PASSWORD` (secret, preview) | the preview's password                             | the preview is closed for everyone                            |
 
 Production and preview each get their own values, and their own Resend key
 ([PREVIEW-ISOLATION.md](review-environment/PREVIEW-ISOLATION.md) §3.8).
 
 ## The private preview
 
-The Worker `cellr-website-preview`: the same code, its own database, everything behind the password, never in search engines.
+The Worker `cellr-website-preview`: the same code, its own database, everything behind a password page of its own (a cookie
+remembers it for 30 days), never in search engines.
 While no e-mail is set up, the screen after signing up shows a "Confirm (preview only)" button in place of the e-mail.
 
 Set up once in Cloudflare:
