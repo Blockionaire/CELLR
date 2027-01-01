@@ -1,5 +1,5 @@
 /**
- * The door of the private preview: a page of its own that asks for the password, then a cookie. Not the browser's login
+ * The door of a site that is not public: a page of its own that asks for the password, then a cookie. Not the browser's login
  * window: some browsers and mail apps never show it, and then nobody gets in.
  */
 const LOGIN = "/preview-login";
@@ -34,13 +34,13 @@ function same(a: string, b: string): boolean {
 const typed = (value: string) => value.trim().toLowerCase();
 
 const page = (nonce: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>CELLR preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>CELLR</title>
 <style nonce="${nonce}">*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-content:center;justify-items:center;padding:24px;text-align:center;color:#f4ece6;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(90% 60% at 50% 34%,#4a1422,#260d15 45%,#0e090b) #0e090b}
 h1{margin:0 0 6px;font:400 44px/1.05 Georgia,"Times New Roman",serif}p{margin:0;color:#ccbfb9}form{display:grid;gap:12px;width:min(340px,100%);margin-top:26px}
 input,button{width:100%;height:54px;border-radius:99px;font:inherit;text-align:center}input{border:1px solid rgb(255 255 255/.35);background:rgb(14 9 11/.62);color:inherit}
 button{border:0;background:#d9b873;color:#1a1012;font-weight:600;cursor:pointer}:focus-visible{outline:2px solid #e6c98e;outline-offset:3px}#say{min-height:1.5em;color:#f3b7a0}</style></head>
-<body><h1>Private preview</h1><p>The CELLR website is not public yet.</p>
-<form id="door"><input id="word" name="password" type="text" required autofocus autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Password" aria-label="Password"><button>Open the preview</button><p id="say" role="alert"></p></form>
+<body><h1>Almost there</h1><p>The CELLR website is not open yet.</p>
+<form id="door"><input id="word" name="password" type="text" required autofocus autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Password" aria-label="Password"><button>Open</button><p id="say" role="alert"></p></form>
 <script nonce="${nonce}">
 document.getElementById("door").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -58,7 +58,7 @@ document.getElementById("door").addEventListener("submit", async (event) => {
 export async function gate(request: Request, env: Env): Promise<Response | null> {
   const headers = { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" };
   if (!env.PREVIEW_PASSWORD) {
-    return new Response("This preview is closed.", { status: 503, headers });
+    return new Response("This site is closed.", { status: 503, headers });
   }
   const password = typed(env.PREVIEW_PASSWORD);
   const right = await pass(password);
@@ -78,7 +78,7 @@ export async function gate(request: Request, env: Env): Promise<Response | null>
   if (same(shown, right)) return null;
   // A page of the site asks for the password; its files and the list only say no.
   if (request.method !== "GET" || !request.headers.get("accept")?.includes("text/html")) {
-    return new Response("This is a private preview of the CELLR website.", {
+    return new Response("The CELLR website is not open yet.", {
       status: 401,
       headers,
     });

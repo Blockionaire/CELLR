@@ -91,8 +91,8 @@ function draw() {
   });
   $("offer").textContent = full ? "The first 100 are in" : "Be one of the first 100";
   $("deal").textContent = full
-    ? "CELLR is coming to iPhone. Join the waitlist and we’ll email you when it’s your turn."
-    : "CELLR is coming to iPhone. Founding members get in before everyone else.";
+    ? "CELLR is coming to iPhone. Join the waitlist and we’ll email you when it’s ready."
+    : "CELLR is coming to iPhone. What the first 100 get is still a surprise.";
   all(".perks", (e) => {
     e.hidden = full;
   });
@@ -108,13 +108,13 @@ function welcome(say = {}) {
   $("hi").textContent =
     say.title ?? (mine ? `Founder ${mine} of ${total}` : "You’re on the waitlist");
   $("where").textContent =
-    say.text ?? (mine ? `${spotName(mine)} is yours.` : "We’ll email you when it’s your turn.");
+    say.text ?? (mine ? `${spotName(mine)} is yours.` : "We’ll email you when CELLR is ready.");
   $("todo").textContent =
     say.todo ??
     (me?.confirmed
-      ? "Your email is confirmed. We invite people in small groups."
+      ? "Your email is confirmed. We’ll email you when CELLR is ready."
       : mine
-        ? "Tap the link in your email within 48 hours to confirm. We invite people in small groups."
+        ? "Tap the link in your email within 48 hours to confirm."
         : "Tap the link in your email to confirm.");
   $("mineRack").hidden = !mine;
   $("ask").hidden = !key || !me;
@@ -183,7 +183,7 @@ all(".chips button", (b) => {
     try {
       await call("/cellar", { key, size: b.dataset.size });
       all(".chips button", (o) => o.setAttribute("aria-pressed", o == b));
-      $("thanks").textContent = "Thanks, that helps us decide who to invite first.";
+      $("thanks").textContent = "Thanks, good to know.";
     } catch (error) {
       $("thanks").textContent = trouble(error);
     }

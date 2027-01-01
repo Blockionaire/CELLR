@@ -25,7 +25,7 @@ export function confirmation(
     ? "You’re confirmed. Open your spot with the button below."
     : founder
       ? `Your founder number is held for ${HOLD_HOURS} hours. Confirm your email address to keep it.`
-      : "Confirm your email address, and we’ll email you when it’s your turn.";
+      : "Confirm your email address, and we’ll email you when CELLR is ready.";
   const button = done ? "See your spot" : founder ? "Confirm my spot" : "Confirm my place";
   const why =
     "You get this email because this address was filled in on the CELLR website. Wasn’t that you? Then do nothing, and we delete it.";

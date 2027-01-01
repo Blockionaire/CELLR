@@ -10,6 +10,8 @@ const json = (body: unknown, status = 200) =>
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isPreview = (env: Env) => env.STAGE === "preview";
+/** The password page is there unless the configuration says "open", word for word. A preview is never open. */
+const isOpen = (env: Env) => (env.DOOR as string) === "open" && !isPreview(env);
 
 /** What the browser may know about its own signup. */
 const mine = (s: list.Signup) => ({ founder: s.founder, confirmed: s.confirmed_at !== null });
@@ -110,7 +112,7 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    if (isPreview(env)) {
+    if (!isOpen(env)) {
       const closed = await gate(request, env);
       if (closed) return closed;
     }
@@ -129,7 +131,7 @@ export default {
       }
     }
     const page = await env.ASSETS.fetch(request);
-    if (!isPreview(env)) return page;
+    if (isOpen(env)) return page;
     const answer = new Response(page.body, page);
     answer.headers.set("x-robots-tag", "noindex, nofollow");
     return answer;

@@ -4,14 +4,14 @@
 iPhone app. It is a package of its own and shares nothing with the web app: no code, no database, no key. (The web app's own
 welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
 
-**Not public yet.** Going live is the owner's decision (below).
+**Not public yet.** The live version can stand on its own domain behind a closed door (below); opening it is the owner's decision.
 
 | Part                       | What it is                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `src/pages`, `src/layouts` | Astro pages, built to plain files: the page, privacy, terms, support, not found                                     |
 | `src/scripts`              | the page's behaviour. `main.js` starts everything; `scene.js` (the 3D) comes last and may be missing                |
 | `labels/`                  | what is printed on the bottles, as a folder that can be swapped ([labels/README.md](../apps/site/labels/README.md)) |
-| `worker/`                  | one Cloudflare Worker: `/api/waitlist`, the preview's password, the hourly round                                    |
+| `worker/`                  | one Cloudflare Worker: `/api/waitlist`, the closed door, the hourly round                                           |
 | `migrations/`              | the waitlist's table (Cloudflare D1, SQLite). Like Supabase's: never edit one that has been applied                 |
 | `wrangler.jsonc`           | both environments. No ids and no addresses: databases are found by name                                             |
 
@@ -55,20 +55,29 @@ Nothing here reaches Cloudflare. After a change to a page, stop and start again.
 **The Worker's variables and secrets** (the Worker, Settings, Variables and Secrets; `keep_vars` keeps them when a new version
 is deployed).
 
-| Name                                 | Value                                              | Unset                                                         |
-| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------- |
-| `SITE_URL`                           | the same address, for the links in the e-mail      | the address of the request; the hourly round sends no e-mails |
-| `MAIL_FROM`                          | `CELLR <name@domain>`, a domain verified in Resend | no e-mails; signups are kept                                  |
-| `RESEND_API_KEY` (secret)            | a key that may only send, for that domain only     | the same                                                      |
-| `PREVIEW_PASSWORD` (secret, preview) | the preview's password                             | the preview is closed for everyone                            |
+| Name                        | Value                                                                           | Unset                                                         |
+| --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `SITE_URL`                  | the same address, for the links in the e-mail                                   | the address of the request; the hourly round sends no e-mails |
+| `MAIL_FROM`                 | `CELLR <name@domain>`, a domain verified in Resend                              | no e-mails; signups are kept                                  |
+| `RESEND_API_KEY` (secret)   | a key that may only send, for that domain only                                  | the same                                                      |
+| `PREVIEW_PASSWORD` (secret) | the password of the closed door, one for production and another for the preview | the door is closed for everyone                               |
 
 Production and preview each get their own values, and their own Resend key
 ([PREVIEW-ISOLATION.md](review-environment/PREVIEW-ISOLATION.md) §3.8).
 
+## The door
+
+`DOOR` in `wrangler.jsonc` decides who gets in. Only the word `open` opens the site, and only in production; with anything else,
+or without it, every request meets the password page (`worker/gate.ts`) and search engines are told to stay away. Without a
+password nobody gets in. A cookie remembers the password for 30 days; a new password makes every cookie worthless.
+
+To open the site, with the owner's yes, in one pull request: production's `DOOR` becomes `"open"` and its `run_worker_first`
+becomes `["/api/*"]`, so that pages and pictures cost no Worker request. Both are needed: with only the second, the pages
+would be public while the door says closed. To close it again, turn both back.
+
 ## The private preview
 
-The Worker `cellr-website-preview`: the same code, its own database, everything behind a password page of its own (a cookie
-remembers it for 30 days), never in search engines.
+The Worker `cellr-website-preview`: the same code, its own database, always behind the door.
 While no e-mail is set up, the screen after signing up shows a "Confirm (preview only)" button in place of the e-mail.
 
 Set up once in Cloudflare:
@@ -94,11 +103,13 @@ Only with the owner's yes. In this order:
 3. **Resend**: verify the domain (SPF, DKIM, DMARC), make a key that may only send.
 4. **Who runs CELLR**: the name and the contact address, and a lawyer's look at privacy and terms.
 5. **D1**: a database named `cellr-website`, jurisdiction European Union; apply the migrations.
-6. **The Worker** `cellr-website`: variables and secret as above; Workers Builds on `main` with
-   `pnpm --filter @cellr/site exec wrangler deploy`; then the custom domain.
+6. **The Worker** `cellr-website`: variables and secrets as above, with a password of its own; Workers Builds on `main` with
+   `pnpm --filter @cellr/site exec wrangler deploy`. Check that the door is closed in the version that runs; then the custom
+   domain.
 7. Sign up with an address of your own at Gmail, Outlook and iCloud: does the e-mail arrive in the inbox, do confirming and
    leaving work? Delete the test rows.
 8. Open the site on a real iPhone and a real computer.
+9. **Open the door** (above).
 
 To go back: remove the custom domain from the Worker. The list stays.
 

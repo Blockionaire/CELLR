@@ -20,13 +20,14 @@ const { title, description, changed } = Astro.props;
     {
       isDraft && (
         <p class="draft">
-          <strong>Draft: not final yet.</strong> Who runs CELLR and how to reach them is not filled in yet, and the text
+          <strong>Draft: not final yet.</strong> {site.name ? "The contact address" : "Who runs CELLR and how to reach them"} is not filled in yet, and the text
           has not been checked by a lawyer.
         </p>
       )
     }
     <slot />
     <h2>Who runs CELLR</h2>
+    {site.name && <p>CELLR is a product of {site.name}, which is responsible for your data.</p>}
     <dl>
       <div><dt>Name</dt><dd>{site.name ?? "not filled in yet"}</dd></div>
       <div>

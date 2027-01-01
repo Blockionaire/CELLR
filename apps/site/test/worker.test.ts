@@ -33,6 +33,7 @@ beforeEach(async () => {
     ...proxy.env,
     DB: db,
     STAGE: "production",
+    DOOR: "open",
     SITE_URL: SITE,
     MAIL_FROM: "CELLR <hello@site.example>",
     RESEND_API_KEY: "test-key",
@@ -251,6 +252,24 @@ describe("the question after signing up", () => {
   });
 });
 
+describe("production's door", () => {
+  it.each([undefined, "", "closed", "Open"])("is closed when it says %j", async (door) => {
+    env = { ...env, DOOR: door, PREVIEW_PASSWORD: "open sesame" } as unknown as Env;
+    expect((await ask("/")).status).toBe(401);
+    expect((await ask("/api/waitlist")).status).toBe(401);
+    env = { ...env, PREVIEW_PASSWORD: undefined } as unknown as Env;
+    expect((await ask("/")).status).toBe(503);
+  });
+
+  it("lets everyone in when it is open, and a preview is never open", async () => {
+    const page = await ask("/");
+    expect(page.status).toBe(200);
+    expect(page.headers.get("x-robots-tag")).toBeNull();
+    env = { ...env, STAGE: "preview" } as unknown as Env;
+    expect((await ask("/")).status).toBe(503);
+  });
+});
+
 describe("the private preview", () => {
   const login = (password: string) => ask("/preview-login", { method: "POST", body: password });
   const cookie = async () =>
@@ -269,7 +288,7 @@ describe("the private preview", () => {
     const door = await ask("/", { headers: html });
     expect(door.status).toBe(401);
     expect(door.headers.get("www-authenticate")).toBeNull(); // no login window of the browser
-    expect(await door.text()).toContain("Open the preview");
+    expect(await door.text()).toContain("not open yet");
     expect((await ask("/api/waitlist")).status).toBe(401);
     expect((await ask("/", { headers: { cookie: "__Host-cellr-preview=made-up" } })).status).toBe(
       401,

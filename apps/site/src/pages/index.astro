@@ -3,6 +3,7 @@ import word from "../art/word.png";
 import mark from "../art/mark.png";
 import Page from "../layouts/Page.astro";
 import SignupForm from "../layouts/SignupForm.astro";
+import { site } from "../site";
 import { PICTURES } from "../scripts/wines.js";
 import "../styles/page.css";
 import "../styles/waitlist.css";
@@ -105,8 +106,8 @@ import "../styles/waitlist.css";
 <div class="join" id="join">
  <div class="lineup" aria-hidden="true"><img src={PICTURES.scharzhof} alt="" loading="lazy" style="--n:5"><img src={PICTURES.corton} alt="" loading="lazy" style="--n:4"><img src={PICTURES.margaux} alt="" loading="lazy" style="--n:3"><img src={PICTURES.romanee} alt="" loading="lazy" style="--n:2"><img src={PICTURES.yquem} alt="" loading="lazy" style="--n:1"><img src={PICTURES.sassicaia} alt="" loading="lazy" style="--n:0"><img src={PICTURES.perignon} alt="" loading="lazy" style="--n:1"><img src={PICTURES.petrus} alt="" loading="lazy" style="--n:2"><img src={PICTURES.montrachet} alt="" loading="lazy" style="--n:3"><img src={PICTURES.grange} alt="" loading="lazy" style="--n:4"><img src={PICTURES.lesclos} alt="" loading="lazy" style="--n:5"></div>
  <h2 id="offer">Be one of the first 100</h2>
- <p id="deal">CELLR is coming to iPhone. Founding members get in before everyone else.</p>
- <ul class="perks"><li>Early access, before the App Store</li><li>Your own founder number</li><li>A direct line to us for your ideas</li></ul>
+ <p id="deal">CELLR is coming to iPhone. What the first 100 get is still a surprise.</p>
+ <ul class="perks"><li>Your own founder number</li><li>A surprise for founding members</li><li>The first to hear when CELLR is ready</li></ul>
  <div class="hundred" role="img"></div>
  <p class="left"></p>
  <SignupForm id="bottom" />
@@ -128,7 +129,7 @@ import "../styles/waitlist.css";
  <div class="view" id="leave" hidden><h2 tabindex="-1">Leave the list?</h2><p>We delete your email address. If you have a founder number, it goes to someone else.</p>
   <div class="pick"><button class="btn ghost" type="button" id="stay">Stay</button><button class="btn" type="button" id="go">Leave the list</button></div><p class="err" id="stuck" role="alert"></p></div>
 </dialog>
-<footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p></footer>
+<footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p>{site.name && <p>CELLR is a product of {site.name}.</p>}</footer>
 
 <div id="scan" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
 <canvas id="gl" aria-hidden="true"></canvas>
