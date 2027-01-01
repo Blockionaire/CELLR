@@ -1,4 +1,5 @@
 import { QUESTIONS } from "../src/survey";
+import { SEND } from "./send";
 
 const STYLE = `*{box-sizing:border-box}body{margin:0;background:#0e090b;color:#f4ece6;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1080px;margin:0 auto;padding:32px 20px 80px}header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between}
@@ -15,7 +16,8 @@ input{width:100%;height:46px;margin:0 0 14px;padding:0 18px;border:1px solid rgb
 .bar i{grid-column:1/-1;height:6px;border-radius:9px;background:rgb(255 255 255/.1);overflow:hidden}.bar i::after{content:"";display:block;height:100%;width:var(--w);background:#d9b873;border-radius:9px}
 @media(max-width:640px){#rows li{grid-template-columns:44px 1fr}.do{grid-column:1/-1;justify-content:start}}`;
 
-const SCRIPT = `const Q = ${JSON.stringify(QUESTIONS)};
+const SCRIPT = `${SEND}
+const Q = ${JSON.stringify(QUESTIONS)};
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const when = (at) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -23,7 +25,7 @@ const label = (q, a) => q.options.find(([id]) => id === a)?.[1] ?? a;
 let all = [], spots = 100;
 
 async function load() {
-  const answer = await fetch("/admin/signups");
+  const answer = await send("/admin/signups");
   if (answer.status === 401) return location.reload();
   if (!answer.ok) throw new Error();
   ({ signups: all, spots } = await answer.json());
@@ -34,7 +36,7 @@ async function act(path, id, done) {
   $("say").textContent = "";
   let text = done;
   try {
-    const answer = await fetch("/admin/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const answer = await send("/admin/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
     if (answer.status === 401) return location.reload();
     if (!answer.ok) text = WHY[(await answer.json()).error] ?? "That didn’t work. Try again.";
     await load();

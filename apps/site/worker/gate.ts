@@ -1,3 +1,5 @@
+import { SEND } from "./send";
+
 /**
  * A closed door: a page of our own that asks for a password, then a cookie. Not the browser's login window: some browsers and
  * mail apps never show it, and then nobody gets in. There are two: the whole site while it is not public, and /admin.
@@ -49,19 +51,22 @@ const page = (
 <style nonce="${nonce}">*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-content:center;justify-items:center;padding:24px;text-align:center;color:#f4ece6;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(90% 60% at 50% 34%,#4a1422,#260d15 45%,#0e090b) #0e090b}
 h1{margin:0 0 6px;font:400 44px/1.05 Georgia,"Times New Roman",serif}p{margin:0;color:#ccbfb9}form{display:grid;gap:12px;width:min(340px,100%);margin-top:26px}
 input,button{width:100%;height:54px;border-radius:99px;font:inherit;text-align:center}input{border:1px solid rgb(255 255 255/.35);background:rgb(14 9 11/.62);color:inherit}
-button{border:0;background:#d9b873;color:#1a1012;font-weight:600;cursor:pointer}:focus-visible{outline:2px solid #e6c98e;outline-offset:3px}#say{min-height:1.5em;color:#f3b7a0}</style></head>
+button:disabled{opacity:.6}button{border:0;background:#d9b873;color:#1a1012;font-weight:600;cursor:pointer}:focus-visible{outline:2px solid #e6c98e;outline-offset:3px}#say{min-height:1.5em;color:#f3b7a0}</style></head>
 <body><h1>${door.title}</h1><p>${door.text}</p>
 <form id="door"><input id="word" name="password" type="text" required autofocus autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Password" aria-label="Password"><button>Open</button><p id="say" role="alert"></p></form>
-<script nonce="${nonce}">
+<script nonce="${nonce}">${SEND}
 document.getElementById("door").addEventListener("submit", async (event) => {
   event.preventDefault();
   const say = document.getElementById("say");
+  const button = event.target.querySelector("button");
   say.textContent = "";
+  button.disabled = true;
   try {
-    const answer = await fetch("${door.login}", { method: "POST", body: document.getElementById("word").value });
+    const answer = await send("${door.login}", { method: "POST", body: document.getElementById("word").value }, 5000);
     if (answer.ok) location.reload(); // the same address, with the part after # that a link in an e-mail needs
     else say.textContent = answer.status === 429 ? "Too many tries. Wait a minute." : "That is not the password.";
-  } catch { say.textContent = "That didn’t work. Check your connection."; }
+  } catch { say.textContent = "That didn’t work. Check your connection and try again."; }
+  button.disabled = false;
 });
 </script></body></html>`;
 

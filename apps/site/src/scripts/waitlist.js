@@ -24,8 +24,19 @@ function keep(value) {
   }
 }
 
+/** Fetch that tries again: Safari on a phone loses the first POST after another app was in front (worker/send.ts). */
+async function send(path, init) {
+  for (let left = 2; ; left--) {
+    try {
+      return await fetch(path, { ...init, signal: AbortSignal.timeout(15_000) });
+    } catch (error) {
+      if (!left) throw error;
+      await new Promise((go) => setTimeout(go, left === 2 ? 250 : 1500));
+    }
+  }
+}
 async function call(path, body) {
-  const answer = await fetch(
+  const answer = await send(
     "/api/waitlist" + path,
     body
       ? {
@@ -234,6 +245,12 @@ async function fromMail() {
   return true;
 }
 addEventListener("hashchange", fromMail);
+// Back from another app: a fresh count, and a connection that works again before someone signs up. Not at once: Safari on a
+// phone loses what is asked in the first moment.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState == "visible")
+    setTimeout(() => call("").then(update, () => undefined), 600);
+});
 async function start() {
   if (await fromMail()) return;
   const asked = key;
