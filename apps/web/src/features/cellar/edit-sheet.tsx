@@ -7,6 +7,7 @@ import {
   BottleYearSchema,
   countryName,
   ERROR_MESSAGES,
+  knownMessage,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
@@ -14,8 +15,9 @@ import {
   vintageCheck,
   WINE_COUNTRIES,
   type VintageDetail,
+  type WineSummary,
 } from "@cellr/domain";
-import { checkMessage, errorMessage } from "@/lib/api";
+import { ApiError, checkMessage, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Sheet } from "@/ui/sheet";
@@ -23,6 +25,7 @@ import { useToast } from "@/ui/toast";
 import { FieldNote, FieldNotes } from "./field-checks";
 import { GrapesField } from "./grapes-field";
 import { useSetBottleYear, useUpdatePurchase, useUpdateWine } from "./hooks";
+import { MakerField } from "./maker-field";
 import { PlaceCheck } from "./place-check";
 import { grapesToTell, winePatch } from "./wine-patch";
 
@@ -30,19 +33,21 @@ interface EditSheetProps {
   open: boolean;
   onClose: () => void;
   detail: VintageDetail;
+  /** To the sheet that moves the bottles to another wine: that one, or null to choose it there. */
+  onMove: (to: WineSummary | null) => void;
 }
 
-export function EditSheet({ open, onClose, detail }: EditSheetProps) {
+export function EditSheet({ open, onClose, detail, onMove }: EditSheetProps) {
   const t = useTranslations("editWine");
   return (
     <Sheet open={open} onClose={onClose} title={t("title")} description={detail.wine.name}>
       {/* Remounted on every open, so the fields always start from what is saved. */}
-      {open && <EditForm detail={detail} onClose={onClose} />}
+      {open && <EditForm detail={detail} onClose={onClose} onMove={onMove} />}
     </Sheet>
   );
 }
 
-function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => void }) {
+export function EditForm({ detail, onClose, onMove }: Omit<EditSheetProps, "open">) {
   const t = useTranslations("editWine");
   const te = useTranslations();
   const tCheck = useTranslations("addBottle.fieldCheck");
@@ -74,6 +79,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     }
   })();
 
+  const [producer, setProducer] = useState(wine.producer);
+  /** The producer the server said this wine is there under already. */
+  const [taken, setTaken] = useState<string | null>(null);
   const [name, setName] = useState(wine.name);
   const [region, setRegion] = useState(wine.region ?? "");
   const [country, setCountry] = useState(wine.countryCode ?? "");
@@ -108,7 +116,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
       return setError(te("addBottle.grapesLook"));
     }
 
-    const changed = winePatch(wine, { name, region, country, appellation, grapes });
+    const changed = winePatch(wine, { producer, name, region, country, appellation, grapes });
 
     const purchasePatch = purchase.changes({ price, date, shop });
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
@@ -129,9 +137,12 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (purchaseParsed && !purchaseParsed.success)
       return setError(checkMessage(purchaseParsed.error.issues, te));
 
+    let makerSaved = false;
     try {
-      if (wineParsed?.success)
+      if (wineParsed?.success) {
         await updateWine.mutateAsync({ wineId: wine.id, patch: wineParsed.data });
+        makerSaved = wineParsed.data.producer !== undefined;
+      }
       if (purchaseParsed?.success)
         await updatePurchase.mutateAsync({
           vintageId: detail.vintageId,
@@ -146,7 +157,11 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
       // The bottle now lives on its new year's page: show it there (Back still leads to the cellar).
       if (movedTo && movedTo !== detail.vintageId) router.replace(`/cellar/${movedTo}`);
     } catch (e) {
-      setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
+      if (e instanceof ApiError && knownMessage(e.serverMessage) === "makerWine")
+        setTaken(producer);
+      const message = errorMessage(e, (k) => te(k), ERROR_MESSAGES);
+      // what was paid or the year was refused after the producer was saved: never as if nothing was
+      setError(makerSaved ? `${te("errors.known.makerSaved")} ${message}` : message);
     }
   }
 
@@ -156,6 +171,27 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
         <h3 className="text-small font-medium uppercase tracking-[0.14em] text-ink-2">
           {t("wineSection")}
         </h3>
+        {wine.producerEditable && (
+          <MakerField
+            wine={wine}
+            fields={{
+              producer,
+              name,
+              type: wine.type,
+              countryCode: country,
+              region,
+              appellation,
+              grapes,
+            }}
+            onChange={(patch) => {
+              if (patch.producer !== undefined) setProducer(patch.producer);
+              if (patch.region !== undefined) setRegion(patch.region);
+              if (patch.grapes !== undefined) setGrapes(patch.grapes);
+            }}
+            taken={taken === producer}
+            onMove={onMove}
+          />
+        )}
         <Field
           label={te("addBottle.nameLabel")}
           autoComplete="off"

@@ -479,17 +479,22 @@ export function useSetBottleYear() {
 
 export function useUpdateWine() {
   const queryClient = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: cellarKey }),
+      queryClient.invalidateQueries({ queryKey: ["vintage"] }),
+      // another producer takes the AI profile and the looked-up prices away
+      queryClient.invalidateQueries({ queryKey: ["insight"] }),
+      queryClient.invalidateQueries({ queryKey: winesKey }),
+      queryClient.invalidateQueries({ queryKey: racksKey }),
+      queryClient.invalidateQueries({ queryKey: smartStorageKey }),
+    ]);
   return useMutation({
     mutationFn: (input: { wineId: string; patch: UpdateWine }) =>
       api.patch<WineSummary>(`/wines/${input.wineId}`, input.patch),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: cellarKey }),
-        queryClient.invalidateQueries({ queryKey: ["vintage"] }),
-        queryClient.invalidateQueries({ queryKey: winesKey }),
-        queryClient.invalidateQueries({ queryKey: racksKey }),
-        queryClient.invalidateQueries({ queryKey: smartStorageKey }),
-      ]),
+    onSuccess: refresh,
+    // the producer can be saved while the rest of the edit is not; the error is not kept waiting for it
+    onError: () => void refresh(),
   });
 }
 

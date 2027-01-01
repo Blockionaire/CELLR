@@ -492,6 +492,21 @@ export function createInsightsService(deps: InsightsDeps) {
     }
   }
 
+  /**
+   * With the claim in hand, before anything is spent: the wine is still called what the question will ask about. A
+   * producer that is corrected (0100) waits for no claim but is refused while there is one, so what is read here holds until the
+   * answer is kept, and an answer about the wrong producer is never written beside the right one.
+   */
+  async function stillThatWine(asked: VintageDetail): Promise<void> {
+    const { wine } = await deps.vintage(asked.vintageId);
+    if (wine.producer !== asked.wine.producer || wine.name !== asked.wine.name)
+      throw new DomainError(
+        "CONFLICT",
+        "This wine was changed at the same moment, so nothing was done. Try again.",
+        { retryable: true },
+      );
+  }
+
   async function priceGaps(): Promise<PriceGapsView> {
     const { id } = await deps.household();
     const nothing: PriceGapsView = {
@@ -748,6 +763,7 @@ export function createInsightsService(deps: InsightsDeps) {
 
       async function research(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
+        await stillThatWine(detail);
         await deps.spend();
 
         const ask = async (research: boolean) => {
@@ -939,6 +955,7 @@ export function createInsightsService(deps: InsightsDeps) {
 
       async function lookUp(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.valuation) throw beingAsked();
+        await stillThatWine(detail);
         // Before the hour's allowance: a month that is used up costs the person nothing of it.
         const month = await deps.priceMonth?.(id).catch((error: unknown) => {
           logError("price_month_not_read", error);

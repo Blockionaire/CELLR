@@ -2,6 +2,8 @@ import { grapeNotes, grapesEdit, type UpdateWine, type WineDetail } from "@cellr
 
 /** The wine's part of the edit sheet, as typed. */
 export interface WineForm {
+  /** Only when it can be corrected (`producerEditable`). */
+  producer?: string | undefined;
   name: string;
   region: string;
   /** "" for none. */
@@ -17,6 +19,12 @@ export interface WineForm {
  */
 export function winePatch(wine: WineDetail, form: WineForm): UpdateWine {
   const patch: UpdateWine = {};
+  if (
+    wine.producerEditable &&
+    form.producer !== undefined &&
+    form.producer.trim() !== wine.producer
+  )
+    Object.assign(patch, { producer: form.producer, producerWas: wine.producer });
   if (form.name.trim() !== wine.name) patch.name = form.name;
   if (form.region.trim() !== (wine.region ?? "")) patch.region = form.region;
   if (form.country !== (wine.countryCode ?? ""))

@@ -269,6 +269,10 @@ jobs:
       # wait.
       - name: Purging unfinished accounts under concurrency (0093)
         run: bash scripts/db-unfinished-accounts-concurrency.sh
+      # Correcting who made a wine (0100) at the moment it is merged, looked up, priced, valued, corrected by somebody else
+      # or entered again under the right maker: waited for, then done whole or refused; nothing of the wrong maker is left.
+      - name: Correcting a wine's producer under concurrency (0100)
+        run: bash scripts/db-correct-producer-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against

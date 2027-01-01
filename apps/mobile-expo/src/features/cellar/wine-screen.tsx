@@ -9,6 +9,7 @@ import {
   type BottleView,
   type VintageDetail,
   type VintageInsightView,
+  type WineSummary,
   todayLocal,
   serverProfileWaitMs,
   type AddBottlesResult,
@@ -736,10 +737,12 @@ function Loaded({
   };
   /** One bottle goes to the move screen at once; with more, first which ones. */
   const moveSome = () => (detail.bottles.length > 1 ? pickSeveral() : many.move(detail.bottles));
-  const startMerge = () => {
-    merging.start();
+  /** To the sheet that moves the bottles to another wine: that one, or null to choose it there. */
+  const mergeInto = (to: WineSummary | null) => {
+    merging.start(to);
     setSheet("merge");
   };
+  const startMerge = () => mergeInto(null);
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
@@ -1323,7 +1326,8 @@ function Loaded({
               key={`worth-${detail.vintageId}`}
               onFill={{
                 year: facts.count > 0 ? () => setSheet("vintage") : null,
-                maker: startMerge,
+                maker: wine.producerEditable ? () => setSheet("edit") : startMerge,
+                correct: wine.producerEditable === true,
               }}
               onSaid={(message) => setSaid(success(message))}
               title={`${wine.name} ${vintage}`}
@@ -1560,7 +1564,14 @@ function Loaded({
       ) : null}
       {many.sheet}
       {sheet === "edit" ? (
-        <EditSheet detail={detail} onClose={() => setSheet(null)} onSaved={saved} writes={writes} />
+        <EditSheet
+          context={context}
+          detail={detail}
+          onClose={() => setSheet(null)}
+          onMove={mergeInto}
+          onSaved={saved}
+          writes={writes}
+        />
       ) : null}
       {sheet === "purchase" ? (
         <PurchaseSheet

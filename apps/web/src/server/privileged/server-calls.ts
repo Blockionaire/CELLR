@@ -40,6 +40,9 @@ export function serverCalls(userId: string) {
     recordCatalogConfirmation: (a: ArgsOf<"catalog_record_confirmation_as_user">) =>
       writer().rpc("catalog_record_confirmation_as_user", as(a)),
     mergeWines: (a: ArgsOf<"merge_wines_as_user">) => writer().rpc("merge_wines_as_user", as(a)),
+    // who made a wine of the household's own (0100)
+    correctProducer: (a: ArgsOf<"correct_wine_producer">) =>
+      writer().rpc("correct_wine_producer", as(a)),
     /**
      * How many reviews this person published from this household's tastings of a wine: only the number, since a review
      * is readable for the server alone (0052). Someone else's are not counted: a merge that would delete one is refused

@@ -73,7 +73,11 @@ function page(
   producer: string,
   type: WineType,
   year: number | null,
-  { bottles = true, vintageId = `v${++wines}` }: { bottles?: boolean; vintageId?: string } = {},
+  {
+    bottles = true,
+    vintageId = `v${++wines}`,
+    correct = false,
+  }: { bottles?: boolean; vintageId?: string; correct?: boolean } = {},
 ) {
   kept.state = [];
   const draw = () => {
@@ -98,7 +102,7 @@ function page(
         averageCents: null,
         wine: { producer, type },
         year,
-        onFill: { ...fill, year: bottles ? fill.year : null },
+        onFill: { ...fill, year: bottles ? fill.year : null, correct },
         onSaid: () => undefined,
       }),
     );
@@ -150,6 +154,16 @@ describe("looking up a price", () => {
       ),
     ]);
     worth.tap("Choose the right wine");
+    expect(fill.maker).toHaveBeenCalledOnce();
+  });
+
+  it("offers to correct the producer where that can be done", () => {
+    const worth = page("Gewurztraminer", "white", 2019, { correct: true });
+    worth.tap("Look up the value");
+    expect(worth.says()).toEqual([
+      expect.stringContaining("If that isn't the maker, the price found may be for another wine."),
+    ]);
+    worth.tap("Correct the producer");
     expect(fill.maker).toHaveBeenCalledOnce();
   });
 

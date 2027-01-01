@@ -222,6 +222,7 @@
     "community_reviews_for_wine",
     "consume_app_rate_limit",
     "content_reports_purge",
+    "correct_wine_producer",
     "count_price_lookup",
     "create_household",
     "create_invite",
@@ -317,7 +318,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 86, "latest": "20270118000099_bottle_art_small.sql" },
+  "migrations": { "count": 87, "latest": "20270119000100_correct_wine_producer.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -1216,6 +1217,7 @@
     { "from": "server/catalog/", "to": "server/db/" },
     { "from": "server/cellar/", "to": "server/db/" },
     { "from": "server/cellar/", "to": "server/log.ts" },
+    { "from": "server/cellar/", "to": "server/privileged/" },
     { "from": "server/context.ts", "to": "server/db/" },
     { "from": "server/db/", "to": "lib/session-cookies.ts" },
     { "from": "server/db/", "to": "server/env.ts" },

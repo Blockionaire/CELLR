@@ -31,8 +31,11 @@ export interface Merging {
   write: Write<MergeOutcome>;
   target: WineSummary | null;
   setTarget: (target: WineSummary | null) => void;
-  /** For a sheet that is opened: a merge that is on its way, may be done or was found done goes on where it was. */
-  start: () => void;
+  /**
+   * For a sheet that is opened, with the wine it is about when that was chosen already. A merge that is on its way, may
+   * be done or was found done goes on where it was, for its own wine.
+   */
+  start: (into: WineSummary | null) => void;
 }
 
 export function useMerging(context: CellarContext, detail: VintageDetail): Merging {
@@ -45,10 +48,10 @@ export function useMerging(context: CellarContext, detail: VintageDetail): Mergi
     write,
     target,
     setTarget,
-    start() {
+    start(into) {
       if (mergeHeld(write.state)) return;
       write.reset();
-      setTarget(null);
+      setTarget(into);
     },
   };
 }

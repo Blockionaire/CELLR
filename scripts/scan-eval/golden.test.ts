@@ -116,9 +116,9 @@ describe("the resolver's golden set: readings of a label", () => {
     // every case a person labelled as exactly one wine is found as that wine (no precision bought with recall)
     expect(exact).toBe(expectedExact);
     expect({ cases: golden.vision.length, exact, ambiguous, notFound, unread, wrong }).toEqual({
-      cases: 36,
+      cases: 37,
       exact: 20,
-      ambiguous: 9,
+      ambiguous: 10,
       // By name, for nothing is offered here: a wine is suggested only when its producer and its own name match
       // (same-wine.ts). Another bottling (V08), only a style word (V20), nobody's wine (V28), no name of a wine (V29),
       // no producer (V30, V33).

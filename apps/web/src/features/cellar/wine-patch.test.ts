@@ -35,6 +35,16 @@ describe("the edit sheet's wine", () => {
     });
   });
 
+  it("sends another producer with the one the person saw, and only where it can be corrected", () => {
+    const own = { ...wine, producerEditable: true };
+    expect(winePatch(own, { ...formOf(own), producer: " Maison Alpha " })).toEqual({});
+    expect(winePatch(own, { ...formOf(own), producer: "Maison Beta" })).toEqual({
+      producer: "Maison Beta",
+      producerWas: "Maison Alpha",
+    });
+    expect(winePatch(wine, { ...formOf(wine), producer: "Maison Beta" })).toEqual({});
+  });
+
   it("compares with the wine as the form opened: another member's grape is not taken off", () => {
     // meanwhile somebody added Merlot; this person changes the region, or adds a grape
     expect(winePatch(wine, { ...formOf(wine), region: "Médoc" })).toEqual({ region: "Médoc" });

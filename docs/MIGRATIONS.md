@@ -3267,6 +3267,166 @@ cleared with their picture, and harm nothing. Removing the column is a later for
 `canceling statement due to lock timeout` `wine_bottle_art` was busy; rerun at a quieter moment. With `violates check
 constraint "wine_bottle_art_original_check"` a picture has a name the server never gave: stop, and look at that row.
 
+## 2u. Release 0100 (a household corrects who made its own wine): after 0099, migration first, then the server, the app build last
+
+One file, `20270119000100_correct_wine_producer.sql`, applied with the owner's go after two reviews. It adds one function for
+the server's service role, `correct_wine_producer`, and replaces one trigger function, `private.wines_guard_identity`, with
+0030's text and one more narrow way through it. No table, column, policy or right changes, and applying it changes no row.
+
+**Why.** Somebody who entered "Gewurztraminer" as the producer could not correct it anywhere: only an admin could. Renaming
+the producer is no answer. A producer is a row that other wines hang under too: all of the household's wines by that maker,
+or, for a producer of the shared catalogue, everybody's. So the one wine is hung under another producer, which the server
+finds or makes as it does when a wine is added.
+
+| What                                                                                                                                   | At a correction                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The wine's id and address, bottles and places, tastings, wishes, stars, photos, grapes, years, alcohol, region, other names, reminders | stay                                                                                                    |
+| The household's **own value**                                                                                                          | stays                                                                                                   |
+| The **AI profile**, the **prices looked up**, "no price was found" and its wait                                                        | go: they are about the maker that was wrong. Nothing is looked up again by itself; a person asks for it |
+| The admin's verified link to a catalogue wine, or the remembered "it is not that one"                                                  | goes. An admin can link the wine again                                                                  |
+| Catalogue evidence                                                                                                                     | goes, by the trigger of 0024                                                                            |
+| The credit of an outside record                                                                                                        | unlinked and kept as history when that record names another maker; stays when it names the new one      |
+| The producer that was wrong                                                                                                            | stays, also when no wine is left under it: it is offered to nobody else and harms nothing               |
+
+**What it answers.** `corrected`, or a refusal with nothing changed: `not_found` (no such wine for this person), `shared` (a
+catalogue wine), `stale` (somebody else changed the maker), `conflict` (the household or the shared catalogue has this wine
+under the right maker: the person wants to merge the two, and the answer names the other), `busy` (a price or profile of it
+is being paid for, which ends within five minutes, 0087), `reviewed` (a member's published review rests on a tasting of it;
+the author takes it back first, since a review names the wine to strangers and its words are its author's).
+
+**Reviews that are hidden or removed.** A moderator can put a hidden review back as long as it hangs on a tasting. It is about
+the wine as it was named, so on a corrected wine it would come back under the wrong maker. A correction therefore
+detaches every review of that wine that is not published, as 0052 does when a tasting moves to another wine: its text, its
+reason and the moderator's decision stay in the table, and it cannot be published again. A review being published for the
+first time, hidden or put back at that very moment is waited for first. One being published again from another tasting can
+meet the correction head-on instead (below).
+
+**Beside 0094 to 0099, which are installed on staging and on production.** It uses nothing of them, so the same file also
+works on a database built without them, such as a restored older copy:
+
+- **0096 not installed** (the merge is 0089's): a merge and a correction of the same wine can meet head-on, because 0089 takes
+  the wine before its years. The database then undoes one of the two whole (40P01) and trying again works.
+  **0096 installed:** both take the link, the tastings, the years and then the wine, so one waits for the other.
+- **0098 not installed:** there is no link to a profile shared by everyone, so nothing can be left.
+  **0098 installed:** the link stands in the household's row of `vintage_insights` (`checked_profile_id` and
+  `checked_wine`, the fingerprint of the wine it was compared with). The correction deletes that whole row and makes a new
+  one with only the own value, so the link goes, and the household no longer counts as one that has that exact wine. The function names none of
+  those columns, so it is the same text on both databases. If a profile is being shared at that very moment, 0098 keeps the
+  fingerprint of the wine as it was when it was compared, producer included: a link written after the correction does
+  not fit the wine any more and does not count. The shared profile itself, which other households may use, is not touched.
+
+**The order with the server.** Nothing breaks either way. The new server asks the database whether the function is there and
+only then tells the website and the app that the producer can be corrected; the old server never calls it. An app from
+before sends no producer, and works as it did. A new app with an old server is never told that it can, so it shows no field.
+
+**Before you start.** Two reviews and the owner's yes; the checks are green on the head; a recent production backup is
+checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows **0099 as the last version applied
+remotely**, with `20270119000100` the only one that is local and not remote. The dry run below must name **exactly one
+file**. Anything else: **stop**. The file is the one that was reviewed:
+
+```bash
+git fetch origin
+git hash-object supabase/migrations/20270119000100_correct_wine_producer.sql                # this is what is sent
+git rev-parse <PR head>:supabase/migrations/20270119000100_correct_wine_producer.sql        # the reviewed commit: the same
+```
+
+Then, read-only, on each target:
+
+```sql
+-- the guard is exactly 0030's: true. False: somebody changed it since; stop, this release would undo that change
+-- (without carriage returns, which a file applied from Windows may have)
+select md5(replace(prosrc, E'\r', '')) = 'fd97eab74af12c41e43a6ec1c0088758' as is_0030
+from pg_proc where oid = 'private.wines_guard_identity()'::regprocedure;
+
+-- write these numbers down
+select (select count(*) from public.wines) as wines, (select count(*) from public.producers) as producers,
+       (select count(*) from public.vintage_insights) as insights, (select count(*) from public.vintage_valuations) as prices,
+       (select count(*) from public.wine_links) as links;
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
+`20270119000100_correct_wine_producer.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       md5(replace(p.prosrc, E'\r', '')) = case p.proname when 'wines_guard_identity' then '6b6aa230c2eeb7c3516ddc66d668c7a6'
+                                             else '2526cfa74eda4d8131a33ef801b4a661' end as is_0100,
+       p.prosecdef                                               as definer,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p
+where p.oid in ('public.correct_wine_producer(uuid, uuid, uuid, uuid)'::regprocedure, 'private.wines_guard_identity()'::regprocedure)
+order by p.proname;
+-- correct_wine_producer: t, t, t, f, f. wines_guard_identity: is_0100 t, definer f (its rights are those of any trigger function)
+
+select tgenabled from pg_trigger where tgrelid = 'public.wines'::regclass and tgname = 'wines_immutable';  -- O: the guard is on
+```
+
+and the numbers again: the same as before, apart from what people did in between.
+
+**Stop rules.** Stop, and apply nothing further, when a check above gives another answer; when staging's test below differs
+from what it says; or when, after production, a producer changes that nobody corrected. The switch to stop corrections is
+to close the function to the server:
+`revoke execute on function public.correct_wine_producer(uuid, uuid, uuid, uuid) from service_role;` (undo it with the
+matching `grant`). From that moment every correction is refused with nothing changed ("The producer can't be corrected here
+yet"). The field itself goes a little later: a running server asks again whether the function is open after five minutes, or
+at once after such a refusal, and a page that is already open keeps its field until it is loaded again. Opened again,
+the field is back within a minute. It is a change to a database, so it needs the owner's go like any other.
+
+**On staging, with a test account,** before production: enter a wine with the producer "Gewurztraminer", a year, a bottle
+and your own value; enter a second one with the same producer. Correct the producer of the first to an invented maker. The
+first has that maker, its bottle and your own value, and no profile or price; the second still says "Gewurztraminer". Try it
+on a wine of the shared catalogue: there is no field for it.
+
+**Rolling back.** The server of before does not call the function. A new migration can drop it and put 0030's guard back.
+Corrections already made stay, and what was cleared was only ever looked up: it is asked for again.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0100 is applied. Rerun it.
+
+**Known and accepted.**
+
+- A server from before 0100 reads the wine before it takes the claim of a paid lookup. A correction in the fraction of a
+  second between the two lets it look up the old maker once more. The new server reads the wine again once it has the claim.
+- A review being published at the very moment of a correction can be about the record that the wine named just before. Its
+  author can take it back, and publishing it again judges the wine anew.
+- `publish_community_review` (0062) locks the author's existing review first and the tasting afterwards, the opposite of the
+  correction. An author who publishes their review again from another tasting of the same wine and year during a correction
+  can therefore meet it head-on. The database undoes one of the two whole after about a second (40P01). Nothing is lost: the
+  review stays published once, the wine keeps its maker, and trying again works.
+- A moderator who puts a hidden review back while a correction holds it waits, and is then refused by the rule that a published
+  review has a tasting (23514), not by the function's own message (22023). The admin's screen says the same for both: not
+  saved, its tasting may be gone.
+- A published review stops the correction for as long as it stands, also when its author has left the household. No bottle or
+  tasting is touched by that, and the bottles can still be moved to the right wine if nobody else's review rests on it.
+- A correction frees the wait for a new price, since it is another question. Every lookup still counts towards the person's
+  hourly allowance and the budgets.
+- Another spelling of the same name ("TRIMBACH", "Trimbach") is the same producer for CELLR, so it cannot be corrected with
+  this.
+- A bottle photo that a reviewer already approved for a catalogue wine stays approved: the reviewer looked at the photo. A
+  photo that still waits keeps the producer's name as it was when it was sent (`producer_text`), so the reviewer reads the
+  wrong maker beside it and goes by the label.
+- An admin who links the wine to a catalogue wine at that very moment: started first, the link is waited for and goes with
+  the correction; started second, it waits and stands, although the admin saw the old maker. Unlinking it is one step in the
+  admin's screen. In the same way a label being confirmed at that moment can leave one catalogue vote for the old maker. It
+  decides nothing without an admin, and goes at the next change of the wine.
+- A correction and the deletion of the account or household it belongs to can meet head-on. The database then undoes one
+  of them whole. The correction says to try again; the deletion says that it did not finish, and trying again goes on
+  with what is left.
+- A producer that the server made for a correction that the database then refused stays, with no wine under it. Only that
+  household can see it, it shows nowhere as a wine, and the next try or the next bottle of that maker uses it. Removing it
+  would need a second write that can itself meet a wine being added there.
+- Producer and name are never changed in one edit: they are two writes, and the name could be refused after the correction
+  took the old profile and prices away. The server refuses such an edit before it writes anything and asks for the new name
+  first. The other fields (country, region, appellation, grapes) are saved after the correction. When that fails, the person
+  reads that the new producer was saved and the rest was not, and saving once more finishes it.
+- No line is written in the admin's audit log. That log is for what an admin changes in the catalogue and in other people's
+  wines; a household's edits of its own wine are not logged either (its name, region or grapes).
+- The database does not compare other names (aliases), as the admin's reassignment does. The server compares the wine's name
+  with the other names of catalogue wines before it asks, as when a wine is added. What slips through leaves two wines in one
+  cellar, which the person can merge. Two wines of one household with the same maker, name and kind stay impossible.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

@@ -159,6 +159,24 @@ describe("the cellar's writes", () => {
     expect(puts.map((r) => r.body)).toEqual([{ favorite: true }, { favorite: true }]);
   });
 
+  it("a producer saved without the rest of the edit is still an error, and the pages show it", async () => {
+    const s = await stack();
+    const message =
+      "The new producer was saved, but not all of the other changes. Save again to finish.";
+    s.network.mockImplementationOnce(async () => {
+      s.h.wines[0]!.producer = "Domaine Exemple";
+      return new Response(
+        JSON.stringify({ error: { code: "CONFLICT", message, retryable: true } }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      );
+    });
+    await expect(s.writes.updateWine(WINE.id, { region: "Bordeaux" })).rejects.toMatchObject({
+      serverMessage: message,
+    });
+    await settledAll(s.queryClient);
+    expect(s.data.wine().wine.producer).toBe("Domaine Exemple");
+  });
+
   it("a favourite the server has stays when reading the cellar again fails, and an old answer cannot undo it", async () => {
     const s = await stack();
     const fail = () => Promise.reject(new TypeError("Network request failed"));

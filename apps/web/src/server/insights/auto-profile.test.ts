@@ -688,12 +688,13 @@ describe("the automatic profile goes through what a tap goes through, and more s
     }
   });
 
-  it("a tap is not held to it: it reads the wine once, as before", async () => {
+  it("a tap is not held to it: it only checks that the wine is still the same", async () => {
     const vintage = vi.fn(async () => detail);
     const { calls, service } = profiles({ vintage });
     await service.generate("v1");
     expect(calls).toHaveLength(1);
-    expect(vintage).toHaveBeenCalledTimes(2); // the start, and once more for the answer, as before
+    // the start, with the claim in hand (its producer may have been corrected), and for the answer
+    expect(vintage).toHaveBeenCalledTimes(3);
   });
 
   it("a deadline too near for a whole call: no paid call is started", async () => {

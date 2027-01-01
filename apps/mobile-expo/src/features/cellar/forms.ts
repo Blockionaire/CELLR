@@ -20,6 +20,8 @@ import {
 // ---- Edit the wine ---------------------------------------------------------------------------------
 
 export interface WineForm {
+  /** Null when the server cannot correct it, or not of this wine (`producerEditable`): then there is no field for it. */
+  producer: string | null;
   name: string;
   region: string;
   /** "" for none. */
@@ -30,6 +32,7 @@ export interface WineForm {
 }
 
 export const wineFormOf = (wine: WineDetail): WineForm => ({
+  producer: wine.producerEditable ? wine.producer : null,
   name: wine.name,
   region: wine.region ?? "",
   countryCode: wine.countryCode ?? "",
@@ -51,6 +54,9 @@ export type WinePatch =
  */
 export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
   const patch: UpdateWine = {};
+  // with the one the person saw: the server does not put a correction over another member's
+  if (form.producer !== null && form.producer.trim() !== wine.producer)
+    Object.assign(patch, { producer: form.producer, producerWas: wine.producer });
   if (form.name.trim() !== wine.name) patch.name = form.name;
   if (form.region.trim() !== (wine.region ?? "")) patch.region = form.region;
   if (form.countryCode !== (wine.countryCode ?? ""))

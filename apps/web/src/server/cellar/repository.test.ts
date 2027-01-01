@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissingTable, toImageRef, toVintage } from "./repository";
+import { isMissingTable, toImageRef, toVintage, VINTAGE_COLUMNS } from "./repository";
 
 describe("a database that has not had the tastings step yet", () => {
   it("is recognised from what PostgREST and Postgres say", () => {
@@ -192,6 +192,20 @@ describe("a wine's grapes", () => {
       ]),
     ).toEqual(["Viognier", "Grenache", "Syrah"]);
     expect(row([])).toEqual([]);
+  });
+
+  it("a page's wine is known as the catalogue's or not, which the page itself does not say", () => {
+    // without the column every wine would pass for the household's own
+    expect(VINTAGE_COLUMNS).toMatch(/wines!inner\([^)]*\bstatus\b/);
+    const read = (status: string) =>
+      toVintage({
+        id: "v1",
+        year: 2019,
+        wines: { id: "w1", name: "Alpha", status, producers: { name: "Test" } },
+      } as unknown as Parameters<typeof toVintage>[0]);
+    expect(read("canonical").shared).toBe(true);
+    expect(read("provisional").shared).toBe(false);
+    expect(read("canonical").wine).toEqual(read("provisional").wine);
   });
 });
 

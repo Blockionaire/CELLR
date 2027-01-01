@@ -177,6 +177,8 @@ export interface CellarPagesDeps {
   vintages: ReturnType<typeof createVintagePages>;
   insights: InsightPages;
   favorites: () => Promise<readonly string[]>;
+  /** Whether this database can correct who made a wine (producer-correction.ts, `available`): asked, never done, here. */
+  producersCorrectable: () => Promise<boolean>;
   /** The library's published bottle pictures by wine. Failing = none, as on a wine's own page. */
   bottleArt: (wineIds: string[]) => Promise<ReadonlyMap<string, BottleArtRef>>;
   /** What the wine's own page is put together with (insights/service.ts), and when it says it drinks well. */
@@ -207,16 +209,25 @@ export function createCellarPages(deps: CellarPagesDeps) {
       const real = ids.filter(isId);
       if (real.length === 0) return { householdId, items: [], missing: ids, more };
 
-      const [vintages, tastings, insights, valuations, misses, extras, favorites] =
-        await Promise.all([
-          deps.vintages.vintages(householdId, real),
-          deps.vintages.tastings(householdId, real),
-          deps.insights.insights(householdId, real),
-          deps.insights.valuations(householdId, real),
-          deps.insights.priceMisses(householdId, real),
-          deps.insights.extras(householdId, real),
-          deps.favorites(),
-        ]);
+      const [
+        vintages,
+        tastings,
+        insights,
+        valuations,
+        misses,
+        extras,
+        favorites,
+        producersCorrectable,
+      ] = await Promise.all([
+        deps.vintages.vintages(householdId, real),
+        deps.vintages.tastings(householdId, real),
+        deps.insights.insights(householdId, real),
+        deps.insights.valuations(householdId, real),
+        deps.insights.priceMisses(householdId, real),
+        deps.insights.extras(householdId, real),
+        deps.favorites(),
+        deps.producersCorrectable(),
+      ]);
       // A vintage without a bottle of this household is not theirs to look at, also when the catalogue has it.
       const theirs = [...vintages.values()].filter((v) => v.bottles.length > 0);
       const art = theirs.length
@@ -242,6 +253,7 @@ export function createCellarPages(deps: CellarPagesDeps) {
           currency,
           userId: deps.userId,
           now: at,
+          producersCorrectable,
         });
         return {
           page,

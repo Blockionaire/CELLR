@@ -429,7 +429,7 @@
       },
       "own": [],
       "expect": {
-        "status": "not_exact",
+        "status": "not_found",
         "never": ["C4", "C5", "C6"]
       }
     },
@@ -801,7 +801,7 @@
       },
       "own": [],
       "expect": {
-        "status": "not_exact",
+        "status": "not_found",
         "never": ["C7", "C8"]
       }
     },
@@ -1077,7 +1077,7 @@
       },
       "own": [],
       "expect": {
-        "status": "not_exact",
+        "status": "not_found",
         "never": ["C14", "C15"]
       }
     },
@@ -1201,7 +1201,7 @@
       },
       "own": [],
       "expect": {
-        "status": "not_exact",
+        "status": "not_found",
         "never": ["C1", "C2", "C3"]
       }
     },
@@ -1297,6 +1297,36 @@
         "wine": "C3",
         "year": 2021,
         "nonVintage": false
+      }
+    },
+    {
+      "id": "V37",
+      "why": "the household's wine, its producer written longer: asked about, never asserted",
+      "read": {
+        "is_wine_label": true,
+        "producer": "Domaine Jean Test",
+        "wine_name": "Cuvée Alpha",
+        "vintage": 2019,
+        "non_vintage": false,
+        "wine_type": "red",
+        "country_code": "FR",
+        "region": null,
+        "appellation": null,
+        "grapes": [],
+        "abv_percent": null,
+        "volume_ml": 750,
+        "text_seen": "",
+        "label_corners": null,
+        "confidence": {
+          "producer": "high",
+          "wine_name": "high",
+          "vintage": "high"
+        }
+      },
+      "own": ["O3"],
+      "expect": {
+        "status": "ambiguous",
+        "never": ["O3", "C14", "C15"]
       }
     }
   ],

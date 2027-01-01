@@ -29,10 +29,13 @@ export function MergeWineSheet({
   open,
   onClose,
   detail,
+  into = null,
 }: {
   open: boolean;
   onClose: () => void;
   detail: VintageDetail;
+  /** The wine it opens with, chosen already in the edit sheet. */
+  into?: WineSummary | null;
 }) {
   const t = useTranslations("merge");
   const tc = useTranslations("common");
@@ -43,7 +46,9 @@ export function MergeWineSheet({
   const refresh = useRefreshCellar();
   const wines = useWines();
   const [query, setQuery] = useState("");
-  const [target, setTarget] = useState<WineSummary | null>(null);
+  /** Undefined until somebody chooses here, or goes back to the list (null). */
+  const [chosen, setTarget] = useState<WineSummary | null | undefined>(undefined);
+  const target = chosen === undefined ? into : chosen;
   const [error, setError] = useState<string | null>(null);
 
   const candidates = useMemo(
@@ -81,7 +86,7 @@ export function MergeWineSheet({
   });
 
   const close = () => {
-    setTarget(null);
+    setTarget(undefined);
     setQuery("");
     setError(null);
     onClose();

@@ -250,7 +250,16 @@ const never = (what: string) => () => {
 };
 
 /** The two ways to the same pages: the wine's own three routes, and the one for many. As in services.ts. */
-function services(tables: Tables, broken: Record<string, { code: string }> = {}) {
+function services(
+  tables: Tables,
+  broken: Record<string, { code: string }> = {},
+  correctable = false,
+) {
+  const producers = {
+    available: async () => correctable,
+    current: never("a producer"),
+    correct: never("a correction"),
+  };
   const single = database(tables, broken);
   const batch = database(tables, broken);
   const now = () => NOW;
@@ -264,7 +273,7 @@ function services(tables: Tables, broken: Record<string, { code: string }> = {})
   const insightsRepo = createInsightsRepository(single.db);
   const cellarService = createCellarService(
     { ...createCellarRepository(single.db), getActiveHousehold: household },
-    { userId: ME, now, bottleArt, drinkWindows: () => insights.windows() },
+    { userId: ME, now, bottleArt, producers, drinkWindows: () => insights.windows() },
   );
   const insights = createInsightsService({
     repo: insightsRepo,
@@ -283,6 +292,7 @@ function services(tables: Tables, broken: Record<string, { code: string }> = {})
     vintages: createVintagePages(batch.db),
     insights: createInsightPages(batch.db),
     favorites: () => createCellarRepository(batch.db).listFavoriteWineIds(ME),
+    producersCorrectable: producers.available,
     bottleArt,
     insightView: toInsightView,
     windowOf,
@@ -346,6 +356,21 @@ describe("the pages of many wines in one answer", () => {
     expect(second!.insight.nextValuationAt).not.toBeNull();
     for (const item of [answer.items[0], first, opened]) expect(item!.insight.priceMiss).toBeNull();
     expect(answer.items[0]!.page.wine.favorite).toBe(true);
+  });
+
+  it("says as the wine's own page does whose producer can be corrected: never a catalogue wine's", async () => {
+    const tables = cellar();
+    const shared = tables.wine_vintages!.find((v) => v.id === id("v", 3))!;
+    shared.wines = { ...(shared.wines as Row), status: "canonical" };
+    for (const correctable of [true, false]) {
+      const { pages, one } = services(tables, {}, correctable);
+      const answer = await pages.pages(ids(1, 3));
+      expect(answer.items).toEqual([await one(id("v", 1)), await one(id("v", 3))]);
+      expect(answer.items.map((i) => i.page.wine.producerEditable === true)).toEqual([
+        correctable,
+        false,
+      ]);
+    }
   });
 
   it("one that is gone, another household's, nobody's or no id at all: each only named, and all the same", async () => {
@@ -499,8 +524,8 @@ describe("the pages can only read", () => {
     expect(wiring).not.toBeNull();
     const given = [...wiring![1]!.matchAll(/^      (\w+)/gm)].map((m) => m[1]);
     expect(given).toEqual([
-      ...["userId", "household", "vintages", "insights", "favorites", "bottleArt"],
-      ...["insightView", "windowOf"],
+      ...["userId", "household", "vintages", "insights", "favorites", "producersCorrectable"],
+      ...["bottleArt", "insightView", "windowOf"],
     ]);
     expect(wiring![1]).not.toMatch(/llm|spend|claim|limiter|calls|writ|insightsRepo/i);
     for (const file of ["./pages.ts", "../insights/pages.ts"]) {

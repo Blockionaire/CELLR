@@ -72,8 +72,7 @@ export function WorthSection({
   averageCents: number | null;
   wine: Pick<WineSummary, "producer" | "type">;
   year: number | null;
-  /** Where what a look-up would miss is put right; without a bottle there is no vintage to fill in. */
-  onFill: { year: (() => void) | null; maker: () => void };
+  onFill: MissingFill;
   onSaid: (message: string) => void;
   /** Its title, for moving VoiceOver's focus there when the page jumps to it. */
   headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
@@ -162,6 +161,15 @@ export function WorthSection({
   );
 }
 
+/** Where what a look-up would miss is put right. */
+interface MissingFill {
+  /** Null without a bottle: there is no vintage to fill in then. */
+  year: (() => void) | null;
+  maker: () => void;
+  /** Whether `maker` leads to a field for the producer; else to the sheet that moves the bottles to another wine. */
+  correct: boolean;
+}
+
 /** Before a look-up: what is missing, what that does to the price, and where to put it right. */
 export function PriceMissingNote({
   missing,
@@ -170,11 +178,16 @@ export function PriceMissingNote({
 }: {
   missing: PriceMissing;
   producer: string;
-  onFill: { year: (() => void) | null; maker: () => void };
+  onFill: MissingFill;
 }) {
   const t = useText();
   const says = [
-    ...(missing.maker ? [makerText(producer, missing.maker, t), t("insights.valueNoMaker")] : []),
+    ...(missing.maker
+      ? [
+          makerText(producer, missing.maker, t),
+          onFill.correct ? t("insights.valueWrongMaker") : t("insights.valueNoMaker"),
+        ]
+      : []),
     ...(missing.year ? [t("insights.valueNoYear")] : []),
   ];
   return (
@@ -184,7 +197,7 @@ export function PriceMissingNote({
         <Button
           needsConnection
           kind="secondary"
-          label={t("insights.valueFillMaker")}
+          label={onFill.correct ? t("insights.valueFixMaker") : t("insights.valueFillMaker")}
           onPress={onFill.maker}
         />
       ) : null}

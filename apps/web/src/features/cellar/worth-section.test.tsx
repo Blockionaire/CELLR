@@ -49,7 +49,8 @@ const page = (
     locale = "en",
     bottles = true,
     vintageId = `v${++wines}`,
-  }: { locale?: "en" | "nl"; bottles?: boolean; vintageId?: string } = {},
+    correct = false,
+  }: { locale?: "en" | "nl"; bottles?: boolean; vintageId?: string; correct?: boolean } = {},
 ) =>
   livePage(
     (node: ReactNode) =>
@@ -71,7 +72,7 @@ const page = (
         currency: "EUR",
         wine: { producer, type },
         year,
-        onFill: { ...fill, year: bottles ? fill.year : null },
+        onFill: { ...fill, year: bottles ? fill.year : null, correct },
       }),
   );
 
@@ -107,6 +108,15 @@ describe("looking up a price", () => {
     );
     expect(worth.text()).not.toContain("Fill in the vintage");
     await worth.press("Choose the right wine");
+    expect(fill.maker).toHaveBeenCalledOnce();
+  });
+
+  it("offers to correct the producer where that can be done", async () => {
+    const worth = page("Gewurztraminer", "white", 2019, { correct: true });
+    await worth.press("Look up the value");
+    expect(worth.text()).toContain("the price found may be for another wine.");
+    expect(worth.text()).not.toContain("move the bottles there");
+    await worth.press("Correct the producer");
     expect(fill.maker).toHaveBeenCalledOnce();
   });
 
