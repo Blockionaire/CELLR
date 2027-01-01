@@ -1,3 +1,4 @@
+import { admin } from "./admin";
 import { gate } from "./gate";
 import { send } from "./mail";
 import * as list from "./waitlist";
@@ -14,7 +15,11 @@ const isPreview = (env: Env) => env.STAGE === "preview";
 const isOpen = (env: Env) => (env.DOOR as string) === "open" && !isPreview(env);
 
 /** What the browser may know about its own signup. */
-const mine = (s: list.Signup) => ({ founder: s.founder, confirmed: s.confirmed_at !== null });
+const mine = (s: list.Signup) => ({
+  founder: s.founder,
+  confirmed: s.confirmed_at !== null,
+  answers: list.answers(s),
+});
 
 /** A small JSON body from our own page, or null. Another site cannot send this content type without asking first. */
 async function body(request: Request): Promise<Record<string, unknown> | null> {
@@ -75,7 +80,9 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== "POST") return json({ error: "not-found" }, 404);
 
   const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const { success } = await env.LIMIT.limit({ key: visitor });
+  // The answers to the questions count apart: five quick taps must not use up the tries for signing up.
+  const kind = url.pathname === "/api/waitlist/answer" ? "answer " : "";
+  const { success } = await env.LIMIT.limit({ key: kind + visitor });
   if (!success) return json({ error: "slow-down" }, 429);
 
   // The mail program's own unsubscribe button (RFC 8058): a form, not JSON, and nobody to look at the answer.
@@ -87,7 +94,7 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
 
   const input = await body(request);
   if (!input) return json({ error: "bad-request" }, 400);
-  const { link, key, size } = input;
+  const { link, key } = input;
 
   if (route === "POST /api/waitlist/confirm" && typeof link === "string") {
     const signup = await list.confirm(env.DB, link, Date.now());
@@ -99,12 +106,10 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
       ? json(await overview(env))
       : json({ error: "link" }, 404);
   }
-  if (route === "POST /api/waitlist/cellar" && typeof key === "string") {
-    const known = list.CELLAR_SIZES.find((s) => s === size);
-    if (!known) return json({ error: "bad-request" }, 400);
-    return (await list.answer(env.DB, key, known))
-      ? json({ ok: true })
-      : json({ error: "key" }, 404);
+  if (route === "POST /api/waitlist/answer" && typeof key === "string") {
+    const kept = await list.answer(env.DB, key, input.question, input.answer);
+    if (kept === null) return json({ error: "bad-request" }, 400);
+    return kept ? json({ ok: true }) : json({ error: "key" }, 404);
   }
   return json({ error: "not-found" }, 404);
 }
@@ -112,6 +117,9 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+      return admin(request, env, url); // has a password of its own, whether the site is open or not
+    }
     if (!isOpen(env)) {
       const closed = await gate(request, env);
       if (closed) return closed;

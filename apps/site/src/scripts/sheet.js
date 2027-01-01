@@ -12,7 +12,7 @@ export function show(id) {
 }
 export const close = () => sheet.close();
 $("shut").onclick = close;
-sheet.addEventListener("close", () => dispatchEvent(new Event("wine"))); // the 3D rests while the sheet is open
+sheet.addEventListener("close", () => dispatchEvent(new Event("wine"))); // the bottles rest while the sheet is open
 
 /** The phone's own share menu, else the clipboard. */
 export async function share(text, out) {

@@ -1,4 +1,4 @@
-// The app screen: swipe the shelf, tap a wine, its card opens. This works without the 3D.
+// The app screen: swipe the shelf, tap a wine, its card opens. This works without the moving bottles.
 import { $, EASE, calm } from "./dom.js";
 import { CARDS, PICTURES, TODAY } from "./wines.js";
 

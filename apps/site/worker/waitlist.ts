@@ -1,3 +1,5 @@
+import { QUESTIONS, type Answers } from "../src/survey";
+
 /** The waitlist's rules and its database. One hundred founding spots; whoever comes after waits in line. */
 export const SPOTS = 100;
 /** An unconfirmed founder number goes back after this long, counted from the e-mail. */
@@ -8,10 +10,8 @@ const HOUR = 3_600_000;
 /** The same address gets no second e-mail within this time. */
 const RESEND_AFTER = HOUR / 6;
 
-export const CELLAR_SIZES = ["under-25", "25-100", "over-100"] as const;
-export type CellarSize = (typeof CELLAR_SIZES)[number];
-
-export interface Signup {
+/** A row of the list. An answer nobody gave is null. */
+export interface Signup extends Record<keyof Required<Answers>, string | null> {
   id: number;
   email: string;
   founder: number | null;
@@ -92,13 +92,26 @@ export async function leave(db: D1Database, link: string): Promise<boolean> {
   return meta.changes > 0;
 }
 
-export async function answer(db: D1Database, key: string, size: CellarSize): Promise<boolean> {
+/** Keeps an answer to one of the questions. Null: there is no such question or answer. False: nobody has this key. */
+export async function answer(
+  db: D1Database,
+  key: string,
+  question: unknown,
+  given: unknown,
+): Promise<boolean | null> {
+  const known = QUESTIONS.find((q) => q.id === question);
+  if (!known?.options.some(([id]) => id === given)) return null;
+  // The column's name comes from our own list, never from the request.
   const { meta } = await db
-    .prepare("update signups set cellar = ?2 where key = ?1")
-    .bind(key, size)
+    .prepare(`update signups set ${known.id} = ?2 where key = ?1`)
+    .bind(key, given)
     .run();
   return meta.changes > 0;
 }
+
+/** What someone answered so far. */
+export const answers = (s: Signup): Answers =>
+  Object.fromEntries(QUESTIONS.flatMap(({ id }) => (s[id] === null ? [] : [[id, s[id]]])));
 
 export async function mailed(db: D1Database, id: number, now: number): Promise<void> {
   await db.prepare("update signups set mailed_at = ?2 where id = ?1").bind(id, now).run();
@@ -128,4 +141,21 @@ export async function tidy(
       .bind(now - HOLD_HOURS * HOUR),
   ]);
   return { freed: freed?.meta.changes ?? 0, forgotten: forgotten?.meta.changes ?? 0 };
+}
+
+// ---------- for the admin page
+export async function everyone(db: D1Database): Promise<Signup[]> {
+  const { results } = await db
+    .prepare("select * from signups order by created_at desc, id desc limit 5000")
+    .all<Signup>();
+  return results;
+}
+
+export async function byId(db: D1Database, id: number): Promise<Signup | null> {
+  return db.prepare("select * from signups where id = ?1").bind(id).first<Signup>();
+}
+
+export async function remove(db: D1Database, id: number): Promise<boolean> {
+  const { meta } = await db.prepare("delete from signups where id = ?1").bind(id).run();
+  return meta.changes > 0;
 }

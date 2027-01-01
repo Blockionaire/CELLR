@@ -119,13 +119,19 @@ const components = [
     summary:
       "The CELLR landing page (Astro) and its waitlist (one Cloudflare Worker); not public yet",
     responsibility:
-      "A workspace package of its own that shares nothing with the web app: no import, no table, no session, no key. Static pages built by Astro (the page that follows a 3D bottle, the Open or wait? game, privacy, terms, support) and one Worker for /api/waitlist: it puts an address on the list, gives the lowest free of 100 founder numbers inside one database statement, sends one confirmation e-mail through Resend, confirms, deletes on request, and keeps one answer about the size of the cellar. An hourly round sends e-mails that failed, frees numbers nobody confirmed within 48 hours and deletes addresses that were never confirmed after 14 days. Two Workers with a database each: production, reached on its own domain only, and a private preview. A door (the variable DOOR, worker/gate.ts) puts everything behind a password page: always in the preview, and in production until the configuration says open. The labels on the bottles are a folder that can be swapped; CELLR's own designs are the default. Set-up: docs/WEBSITE.md.",
+      "A workspace package of its own that shares nothing with the web app: no import, no table, no session, no key. Static pages built by Astro (the page that follows a bottle, played back from pictures that studio/ filmed in advance with three.js, which is not part of the site; the Open or wait? game, privacy, terms, support) and one Worker for /api/waitlist: it puts an address on the list, gives the lowest free of 100 founder numbers inside one database statement, sends one confirmation e-mail through Resend, confirms, deletes on request, and keeps the answers to five optional questions. The same Worker serves /admin, closed without a password of its own (ADMIN_PASSWORD): the owner sees the signups and their answers there, sends a confirmation again, deletes someone and downloads the list. An hourly round sends e-mails that failed, frees numbers nobody confirmed within 48 hours and deletes addresses that were never confirmed after 14 days. Two Workers with a database each: production, reached on its own domain only, and a private preview. A door (the variable DOOR, worker/gate.ts) puts everything behind a password page: always in the preview, and in production until the configuration says open. The labels on the bottles are a folder that can be swapped; CELLR's own designs are the default. Set-up: docs/WEBSITE.md.",
     inputs: [
       "E-mail addresses",
       "Links from the confirmation e-mail",
-      "How many bottles someone has",
+      "Answers to five optional questions",
+      "The owner's password",
     ],
-    outputs: ["Pages", "How many founding spots are left", "Confirmation e-mails (Resend)"],
+    outputs: [
+      "Pages",
+      "How many founding spots are left",
+      "Confirmation e-mails (Resend)",
+      "The list, for the owner only",
+    ],
     sources: ["apps/site/"],
     risks: [
       {
@@ -141,6 +147,13 @@ const components = [
         title: "Someone can find out whether an address is on the waitlist",
         detail:
           "Signing up again answers that the address is on the list already, so that people who lost the e-mail are helped. It gives no number and no key, and sends the e-mail again at most every ten minutes.",
+      },
+      {
+        id: "R-SITE-3",
+        severity: "medium",
+        title: "One password opens the whole list of signups",
+        detail:
+          "The owner's page has no accounts and no second step. A long random password, ten tries a minute for each internet address and a cookie only this site can send hold off guessing; Cloudflare Access in front of /admin would add a real sign-in.",
       },
     ],
   },
@@ -4634,7 +4647,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.191.1",
+  version: "1.192.0",
   reviewedOn: "2027-01-01",
   repository: "Blockionaire/CELLR",
   components,

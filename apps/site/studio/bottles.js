@@ -1,9 +1,8 @@
 // The bottles in 3D: shapes and glass. What is printed on them comes from a set of labels (labels/README.md).
 import * as THREE from "three";
 
-export const L = 3.4; // bottle length, as in the app's own 3D cellar
-export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-export const ease = (t) => t * t * (3 - 2 * t);
+import { L, clamp, ease } from "../src/scripts/tracks.js";
+
 export const lathe = (pts, n) =>
   new THREE.LatheGeometry(
     pts.map(([x, y]) => new THREE.Vector2(x, y)),

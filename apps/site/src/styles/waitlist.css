@@ -463,13 +463,16 @@ dialog.sheet[open] {
   min-height: 1.4em;
 }
 .chips {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   width: 100%;
   max-width: 420px;
 }
+.chips button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .chips button {
-  flex: 1;
   min-height: 46px;
   padding: 0 4px;
   border: 1px solid rgb(255 255 255/0.34);
@@ -641,4 +644,46 @@ dialog.sheet[open] {
   .hero .go {
     width: 46vw;
   }
+}
+/* ---------- the questions after signing up, one at a time */
+.steps {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+.steps i {
+  width: 22px;
+  height: 4px;
+  border-radius: 9px;
+  background: rgb(255 255 255/0.18);
+  transition: background 0.3s;
+}
+.steps i.on {
+  background: var(--brass2);
+}
+#question {
+  text-wrap: balance;
+  outline: none;
+}
+.chips:empty,
+#type:empty,
+#reply:empty,
+#askErr:empty,
+.steps:empty {
+  display: none;
+}
+.quiet {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink2, #ccbfb9);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.quiet[hidden] {
+  display: none;
 }

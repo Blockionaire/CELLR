@@ -1,6 +1,7 @@
 // The waitlist on the page. The count and the numbers come from the list itself (worker/).
 import { $, EASE, all, calm } from "./dom.js";
 import { close, share, show } from "./sheet.js";
+import { survey } from "./survey.js";
 
 const ARROW =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
@@ -117,7 +118,7 @@ function welcome(say = {}) {
         ? "Tap the link in your email within 48 hours to confirm."
         : "Tap the link in your email to confirm.");
   $("mineRack").hidden = !mine;
-  $("ask").hidden = !key || !me;
+  survey(!!key && !!me, me?.answers);
   $("invite").hidden = !me;
   $("try").hidden = !say.link;
   if (say.link) $("try").href = say.link;
@@ -178,16 +179,14 @@ $("pill").onclick = (e) => {
     welcome();
   }
 };
-all(".chips button", (b) => {
-  b.onclick = async () => {
-    try {
-      await call("/cellar", { key, size: b.dataset.size });
-      all(".chips button", (o) => o.setAttribute("aria-pressed", o == b));
-      $("thanks").textContent = "Thanks, good to know.";
-    } catch (error) {
-      $("thanks").textContent = trouble(error);
-    }
-  };
+addEventListener("cellr:answer", async ({ detail }) => {
+  // the survey shows the next question at once; only a failed save comes back to it
+  try {
+    await call("/answer", { key, question: detail.question, answer: detail.answer });
+    if (me) me.answers = { ...me.answers, [detail.question]: detail.answer };
+  } catch (error) {
+    detail.failed(trouble(error));
+  }
 });
 $("bring").onclick = () =>
   share("I’m on the list for CELLR, an app for your wine cellar. Join me?", $("shared"));

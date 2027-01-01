@@ -6,14 +6,16 @@ welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
 
 **Not public yet.** The live version can stand on its own domain behind a closed door (below); opening it is the owner's decision.
 
-| Part                       | What it is                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `src/pages`, `src/layouts` | Astro pages, built to plain files: the page, privacy, terms, support, not found                                     |
-| `src/scripts`              | the page's behaviour. `main.js` starts everything; `scene.js` (the 3D) comes last and may be missing                |
-| `labels/`                  | what is printed on the bottles, as a folder that can be swapped ([labels/README.md](../apps/site/labels/README.md)) |
-| `worker/`                  | one Cloudflare Worker: `/api/waitlist`, the closed door, the hourly round                                           |
-| `migrations/`              | the waitlist's table (Cloudflare D1, SQLite). Like Supabase's: never edit one that has been applied                 |
-| `wrangler.jsonc`           | both environments. No ids and no addresses: databases are found by name                                             |
+| Part                       | What it is                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `src/pages`, `src/layouts` | Astro pages, built to plain files: the page, privacy, terms, support, not found                                                     |
+| `src/scripts`              | the page's behaviour. `main.js` starts everything; `film.js` (the moving bottles) comes last and may be missing                     |
+| `src/survey.ts`            | the questions after signing up, for the page, the Worker and the owner's page together                                              |
+| `studio/`                  | the 3D scene, filmed in advance into `labels/<set>/film/`. Not part of the site ([labels/README.md](../apps/site/labels/README.md)) |
+| `labels/`                  | what is printed on the bottles, as a folder that can be swapped ([labels/README.md](../apps/site/labels/README.md))                 |
+| `worker/`                  | one Cloudflare Worker: `/api/waitlist`, the closed door, the owner's page `/admin`, the hourly round                                |
+| `migrations/`              | the waitlist's table (Cloudflare D1, SQLite). Like Supabase's: never edit one that has been applied                                 |
+| `wrangler.jsonc`           | both environments. No ids and no addresses: databases are found by name                                                             |
 
 ## How the waitlist works
 
@@ -29,7 +31,16 @@ welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
 - Ten requests a minute for each internet address; a hidden field catches simple scripts. A real robot check (Turnstile) is
   not built: add it before paid advertising.
 
-To see the list: Cloudflare dashboard, D1, the database, `select * from signups`.
+- Signing up is followed by five questions, one at a time, all optional. A browser shows them once by itself (`cellr-survey` in
+  its storage); whoever did not finish finds a quiet link on the screen about their spot. Another question is a new entry in
+  `src/survey.ts`, a new column by migration, and a line in the privacy text.
+
+## Seeing and managing the list
+
+`/admin` on the site, behind a password of its own (`ADMIN_PASSWORD`; without one it is closed for everyone). It works the same
+with the door closed or open, and search engines are told to stay away. It shows who signed up, who confirmed and what they answered,
+with totals for each question. You can send the confirmation e-mail again, delete someone (the founder number is free again) and
+download the list for Excel. Every visitor's private link and key stay out of it.
 
 ## On your own computer
 
@@ -55,12 +66,13 @@ Nothing here reaches Cloudflare. After a change to a page, stop and start again.
 **The Worker's variables and secrets** (the Worker, Settings, Variables and Secrets; `keep_vars` keeps them when a new version
 is deployed).
 
-| Name                        | Value                                                                           | Unset                                                         |
-| --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `SITE_URL`                  | the same address, for the links in the e-mail                                   | the address of the request; the hourly round sends no e-mails |
-| `MAIL_FROM`                 | `CELLR <name@domain>`, a domain verified in Resend                              | no e-mails; signups are kept                                  |
-| `RESEND_API_KEY` (secret)   | a key that may only send, for that domain only                                  | the same                                                      |
-| `PREVIEW_PASSWORD` (secret) | the password of the closed door, one for production and another for the preview | the door is closed for everyone                               |
+| Name                        | Value                                                                                            | Unset                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `SITE_URL`                  | the same address, for the links in the e-mail                                                    | the address of the request; the hourly round sends no e-mails |
+| `MAIL_FROM`                 | `CELLR <name@domain>`, a domain verified in Resend                                               | no e-mails; signups are kept                                  |
+| `RESEND_API_KEY` (secret)   | a key that may only send, for that domain only                                                   | the same                                                      |
+| `PREVIEW_PASSWORD` (secret) | the password of the closed door, one for production and another for the preview                  | the door is closed for everyone                               |
+| `ADMIN_PASSWORD` (secret)   | the password of `/admin`, long and hard to guess, one for production and another for the preview | `/admin` is closed for everyone                               |
 
 Production and preview each get their own values, and their own Resend key
 ([PREVIEW-ISOLATION.md](review-environment/PREVIEW-ISOLATION.md) §3.8).
@@ -72,7 +84,7 @@ or without it, every request meets the password page (`worker/gate.ts`) and sear
 password nobody gets in. A cookie remembers the password for 30 days; a new password makes every cookie worthless.
 
 To open the site, with the owner's yes, in one pull request: production's `DOOR` becomes `"open"` and its `run_worker_first`
-becomes `["/api/*"]`, so that pages and pictures cost no Worker request. Both are needed: with only the second, the pages
+becomes `["/api/*", "/admin", "/admin/*"]`, so that pages and pictures cost no Worker request. Both are needed: with only the second, the pages
 would be public while the door says closed. To close it again, turn both back.
 
 ## The private preview
@@ -87,7 +99,7 @@ Set up once in Cloudflare:
    newer, Astro asks for it) and `SKIP_DEPENDENCY_INSTALL` (`1`), build command
    `pnpm install --frozen-lockfile --filter @cellr/site && pnpm --filter @cellr/site build`, deploy command
    `pnpm --filter @cellr/site exec wrangler deploy --env preview`.
-3. The secret `PREVIEW_PASSWORD`.
+3. The secrets `PREVIEW_PASSWORD` and `ADMIN_PASSWORD`.
 
 A new migration is applied by hand, before the version that needs it:
 `pnpm --filter @cellr/site exec wrangler d1 migrations apply DB --remote --env preview` (without `--env` for production).

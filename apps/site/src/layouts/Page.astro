@@ -36,6 +36,7 @@ const address = site.url && !hidden ? site.url + path : null;
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
+    <slot name="head" />
     <script is:inline src="/boot.js"></script>
   </head>
   <body><slot /></body>

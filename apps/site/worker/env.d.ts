@@ -8,4 +8,6 @@ interface Env {
   RESEND_API_KEY?: string;
   /** Secret, while the door is closed: what the password page asks for. Production and preview each have their own. */
   PREVIEW_PASSWORD?: string;
+  /** Secret: the password of /admin, where the owner sees and manages the list. Unset: /admin is closed. */
+  ADMIN_PASSWORD?: string;
 }

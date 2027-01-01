@@ -3,10 +3,9 @@ import { readFileSync } from "node:fs";
 const PARTS = {
   "Geist (font)": "@fontsource-variable/geist",
   "Instrument Serif (font)": "@fontsource/instrument-serif",
-  "three.js": "three",
 };
 
-/** The notices that must travel with the fonts and the 3D library. */
+/** The notices that must travel with the fonts. */
 export function GET() {
   const text = Object.entries(PARTS).map(
     ([name, from]) =>

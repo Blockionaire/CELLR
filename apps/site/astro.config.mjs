@@ -13,6 +13,6 @@ export default defineConfig({
     resolve: {
       alias: { "@labels": fileURLToPath(new URL(`./labels/${labels}`, import.meta.url)) },
     },
-    build: { assetsInlineLimit: 0, chunkSizeWarningLimit: 900 }, // scripts stay files: the security policy allows no inline ones
+    build: { assetsInlineLimit: 0 }, // scripts stay files: the security policy allows no inline ones
   },
 });

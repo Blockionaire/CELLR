@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import worker from "../worker/index";
+import { QUESTIONS, TYPES } from "../src/survey";
 import * as list from "../worker/waitlist";
 
 const HOUR = 3_600_000;
@@ -18,9 +19,12 @@ beforeAll(async () => {
   // The real D1 engine on this computer, empty and in memory. Nothing here reaches Cloudflare.
   proxy = await getPlatformProxy<Env>({ persist: false, remoteBindings: false });
   db = proxy.env.DB;
-  const sql = readFileSync(new URL("../migrations/0001_waitlist.sql", import.meta.url), "utf8");
-  for (const statement of sql.replace(/--.*$/gm, "").split(";"))
-    if (statement.trim()) await db.prepare(statement).run();
+  const folder = new URL("../migrations/", import.meta.url);
+  for (const file of readdirSync(folder).sort()) {
+    const sql = readFileSync(new URL(file, folder), "utf8");
+    for (const statement of sql.replace(/--.*$/gm, "").split(";"))
+      if (statement.trim()) await db.prepare(statement).run();
+  }
 });
 afterAll(() => proxy.dispose());
 
@@ -110,7 +114,7 @@ describe("signing up", () => {
   it("puts number 101 on the normal waitlist", async () => {
     await fill(100);
     const { data } = await join("late@example.com");
-    expect(data.me).toEqual({ founder: null, confirmed: false });
+    expect(data.me).toEqual({ founder: null, confirmed: false, answers: {} });
     expect(mails[0]?.subject).toBe("Confirm your place on the CELLR waitlist");
   });
 
@@ -176,9 +180,9 @@ describe("the links in the e-mail", () => {
   it("confirms, also a second time, and the browser finds its spot again", async () => {
     await join("ann@example.com");
     const first = await post("/api/waitlist/confirm", { link: await link("ann@example.com") });
-    expect(first.data.me).toEqual({ founder: 1, confirmed: true });
+    expect(first.data.me).toEqual({ founder: 1, confirmed: true, answers: {} });
     const again = await post("/api/waitlist/confirm", { link: await link("ann@example.com") });
-    expect(again.data.me).toEqual({ founder: 1, confirmed: true });
+    expect(again.data.me).toEqual({ founder: 1, confirmed: true, answers: {} });
     const back = await ask("/api/waitlist", { headers: { "x-cellr-key": String(first.data.key) } });
     expect(await back.json()).toMatchObject({ me: { founder: 1, confirmed: true } });
   });
@@ -231,7 +235,7 @@ describe("the hourly round", () => {
     expect(await list.takenSpots(db)).toEqual([2]);
     await join("cat@example.com");
     const late = await post("/api/waitlist/confirm", { link: await link("ann@example.com") });
-    expect(late.data.me).toEqual({ founder: 3, confirmed: true });
+    expect(late.data.me).toEqual({ founder: 3, confirmed: true, answers: {} });
     await join("dan@example.com");
     await age(15 * 24);
     await everyHour();
@@ -240,15 +244,111 @@ describe("the hourly round", () => {
   });
 });
 
-describe("the question after signing up", () => {
-  it("keeps one of three answers, for whoever has the key", async () => {
+describe("the questions after signing up", () => {
+  it("keeps every answer the page can give, for whoever has the key, and shows them to that browser", async () => {
     const { data } = await join("ann@example.com");
-    expect((await post("/api/waitlist/cellar", { key: data.key, size: "25-100" })).status).toBe(
-      200,
-    );
-    expect(await row("ann@example.com")).toMatchObject({ cellar: "25-100" });
-    expect((await post("/api/waitlist/cellar", { key: data.key, size: "a lot" })).status).toBe(400);
-    expect((await post("/api/waitlist/cellar", { key: "nope", size: "25-100" })).status).toBe(404);
+    const all: Record<string, string> = {};
+    for (const q of QUESTIONS)
+      for (const [answer] of q.options) {
+        const body = { key: data.key, question: q.id, answer };
+        expect((await post("/api/waitlist/answer", body)).status).toBe(200);
+        all[q.id] = answer;
+      }
+    expect(await row("ann@example.com")).toMatchObject(all);
+    const again = await ask("/api/waitlist", { headers: { "x-cellr-key": String(data.key) } });
+    expect(await again.json()).toMatchObject({ me: { answers: all } });
+  });
+  it("refuses an answer, a question or a key it does not know", async () => {
+    const { data } = await join("ann@example.com");
+    const give = async (key: unknown, question: unknown, answer: unknown) =>
+      (await post("/api/waitlist/answer", { key, question, answer })).status;
+    expect(await give(data.key, "cellar", "a lot")).toBe(400);
+    expect(await give(data.key, "email", "x@example.com")).toBe(400);
+    expect(await give(data.key, "founder", 1)).toBe(400);
+    expect(await give("nope", "cellar", "25-100")).toBe(404);
+  });
+  it("has a closing line for every last answer", () => {
+    expect(Object.keys(TYPES)).toEqual(QUESTIONS.at(-1)?.options.map(([id]) => id));
+  });
+});
+
+describe("the owner's page", () => {
+  const PASSWORD = "Sesame-Two";
+  const enter = async (word = PASSWORD) => {
+    const answer = await ask("/admin/login", { method: "POST", body: word });
+    return answer.headers.get("set-cookie")?.split(";")[0] ?? "";
+  };
+  const change = (path: string, id: unknown, cookie: string, type = "application/json") =>
+    ask(path, {
+      method: "POST",
+      headers: { "content-type": type, cookie },
+      body: JSON.stringify({ id }),
+    });
+  beforeEach(() => {
+    env.ADMIN_PASSWORD = PASSWORD;
+  });
+
+  it("is closed without its password, also when the site is open, and without one set", async () => {
+    await join("ann@example.com");
+    for (const path of ["/admin", "/admin/signups", "/admin/signups.csv"]) {
+      const answer = await ask(path, { headers: { accept: "text/html" } });
+      expect(answer.status).toBe(401);
+      expect(await answer.text()).not.toContain("ann@");
+    }
+    expect(await enter("sesame")).toBe("");
+    const id = (await row("ann@example.com"))?.id;
+    expect((await change("/admin/remove", id, "")).status).toBe(401);
+    expect(await row("ann@example.com")).not.toBeNull();
+    const cookie = await enter();
+    delete env.ADMIN_PASSWORD;
+    expect((await ask("/admin/signups", { headers: { cookie } })).status).toBe(503);
+  });
+  it("does not open with the password or the cookie of the closed site", async () => {
+    env.DOOR = "closed" as Env["DOOR"];
+    env.PREVIEW_PASSWORD = PASSWORD;
+    const site = await ask("/preview-login", { method: "POST", body: PASSWORD });
+    const value = site.headers.get("set-cookie")?.split(";")[0]?.split("=")[1] ?? "";
+    expect(value).not.toBe("");
+    const cookie = `__Host-cellr-admin=${value}`;
+    expect((await ask("/admin/signups", { headers: { cookie } })).status).toBe(401);
+  });
+  it("shows everyone, with their answers and without their private links", async () => {
+    const { data } = await join("ann@example.com");
+    await post("/api/waitlist/answer", { key: data.key, question: "phone", answer: "android" });
+    const headers = { cookie: await enter() };
+    const page = await ask("/admin", { headers });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("x-robots-tag")).toContain("noindex");
+    const text = await (await ask("/admin/signups", { headers })).text();
+    expect(JSON.parse(text)).toMatchObject({
+      spots: 100,
+      signups: [{ email: "ann@example.com", founder: 1, answers: { phone: "android" } }],
+    });
+    expect(text).not.toContain(data.key);
+    expect(text).not.toContain(await link("ann@example.com"));
+  });
+  it("gives a file for Excel in which an address can never be a formula", async () => {
+    await join("=1+1@example.com");
+    const file = await ask("/admin/signups.csv", { headers: { cookie: await enter() } });
+    const text = await file.text();
+    expect(text).toContain(`"'=1+1@example.com","1"`);
+    expect(text.split("\r\n")).toHaveLength(2);
+  });
+  it("deletes someone, and sends the e-mail again only to who did not confirm", async () => {
+    await join("ann@example.com");
+    const cookie = await enter();
+    const ann = await row("ann@example.com");
+    expect((await change("/admin/mail", ann?.id, cookie)).status).toBe(409); // it just went out
+    await list.mailed(db, ann?.id ?? 0, Date.now() - HOUR);
+    expect((await change("/admin/mail", ann?.id, cookie)).status).toBe(200);
+    expect(mails).toHaveLength(2);
+    await post("/api/waitlist/confirm", { link: ann?.link });
+    expect((await change("/admin/mail", ann?.id, cookie)).status).toBe(409);
+    expect((await change("/admin/remove", ann?.id, cookie, "text/plain")).status).toBe(404);
+    expect((await change("/admin/remove", "1 or 1", cookie)).status).toBe(400);
+    expect((await change("/admin/remove", ann?.id, cookie)).status).toBe(200);
+    expect(await row("ann@example.com")).toBeNull();
+    expect((await change("/admin/remove", ann?.id, cookie)).status).toBe(404);
   });
 });
 

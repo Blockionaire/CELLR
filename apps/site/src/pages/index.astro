@@ -1,5 +1,7 @@
 ---
 import word from "../art/word.png";
+import firstPhone from "@labels/film/phone-first.webp?url";
+import firstWide from "@labels/film/wide-first.webp?url";
 import mark from "../art/mark.png";
 import Page from "../layouts/Page.astro";
 import SignupForm from "../layouts/SignupForm.astro";
@@ -13,6 +15,7 @@ import "../styles/waitlist.css";
   title="CELLR: the wine cellar app for iPhone"
   description="Know what you have, where it lies and when to open it. Join the waitlist: the first 100 are founding members."
 >
+<Fragment slot="head"><link rel="preload" as="image" type="image/webp" href={firstWide} media="(min-width: 860px)" fetchpriority="high"><link rel="preload" as="image" type="image/webp" href={firstPhone} media="(max-width: 859.9px)" fetchpriority="high"></Fragment>
 <div id="sky"></div><div id="cellar" aria-hidden="true"><i></i><i></i></div>
 <header><img src={word.src} alt="CELLR"></header>
 <a class="btn s" id="pill" href="#join">Claim your spot</a>
@@ -124,7 +127,8 @@ import "../styles/waitlist.css";
   <p class="note2">Based on published drinking windows. Critics don’t always agree.</p></div>
  <div class="view" id="welcome" hidden><h2 id="hi" tabindex="-1"></h2><div class="hundred" id="mineRack" role="img" hidden></div><p id="where"></p>
   <p id="todo"></p><a class="btn" id="try" hidden>Confirm (preview only)</a>
-  <div class="part" id="ask"><hr><h3>How many bottles do you have?</h3><div class="chips"><button type="button" data-size="under-25" aria-pressed="false">Under 25</button><button type="button" data-size="25-100" aria-pressed="false">25 to 100</button><button type="button" data-size="over-100" aria-pressed="false">Over 100</button></div><p class="note2" id="thanks" role="status"></p></div>
+  <div class="part" id="ask" hidden><hr><p class="steps" aria-hidden="true"></p><p class="note2" id="reply" role="status"></p><h3 id="question" tabindex="-1"></h3><div class="chips" role="group" aria-labelledby="question"></div><p id="type"></p><p class="err" id="askErr" role="alert"></p><button class="quiet" type="button" id="skip">Skip the questions</button></div>
+  <button class="quiet" type="button" id="resume" hidden>Help us build CELLR: a few quick questions</button>
   <div class="part" id="invite"><hr><h3>Who shares your wine?</h3><p>Bring them along and keep one cellar together.</p><button class="btn" type="button" id="bring">Share CELLR</button><p class="note2" id="shared" role="status"></p></div></div>
  <div class="view" id="leave" hidden><h2 tabindex="-1">Leave the list?</h2><p>We delete your email address. If you have a founder number, it goes to someone else.</p>
   <div class="pick"><button class="btn ghost" type="button" id="stay">Stay</button><button class="btn" type="button" id="go">Leave the list</button></div><p class="err" id="stuck" role="alert"></p></div>
@@ -132,7 +136,7 @@ import "../styles/waitlist.css";
 <footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p>{site.name && <p>CELLR is a product of {site.name}.</p>}</footer>
 
 <div id="scan" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
-<canvas id="gl" aria-hidden="true"></canvas>
+<div id="gl" aria-hidden="true"></div>
 <script>
   import "../scripts/main.js";
 </script>

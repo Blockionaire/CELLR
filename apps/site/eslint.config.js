@@ -15,8 +15,12 @@ export default tseslint.config(
   },
   js.configs.recommended,
   {
-    files: ["src/**/*.js", "public/**/*.js", "labels/**/*.js"],
+    files: ["src/**/*.js", "public/**/*.js", "labels/**/*.js", "studio/*.js"],
     languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ["studio/shoot.mjs"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   { files: ["*.config.*"], languageOptions: { globals: globals.node } },
   { files: ["**/*.ts"], extends: [tseslint.configs.strict] },

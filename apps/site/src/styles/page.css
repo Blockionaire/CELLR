@@ -49,7 +49,7 @@ a {
   outline-offset: 3px;
 }
 
-/* layers: background, phone, 3D canvas, words */
+/* layers: background, phone, the film, words */
 #sky {
   position: fixed;
   inset: 0;
@@ -63,7 +63,105 @@ a {
   height: 100%;
   height: 100lvh;
   z-index: 1;
+  overflow: hidden;
   pointer-events: none;
+}
+/* what the film is made of. Only their place, size and transparency change, which costs a computer next to nothing. */
+#gl > *,
+#gl img,
+.dust i {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+#gl > :not(.dust, .mirror) {
+  visibility: hidden;
+}
+#gl > .bottle {
+  visibility: visible;
+}
+.glow,
+.floor,
+.ring,
+.rack img,
+.champ,
+.champ img,
+.drops {
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+.glow {
+  width: 540px;
+  height: 640px;
+  margin: -320px 0 0 -270px;
+  transform-origin: 270px 320px;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 196 130/0.62),
+    rgb(178 66 74/0.34) 35%,
+    rgb(120 30 50/0)
+  );
+}
+.floor {
+  width: 190px;
+  height: 34px;
+  margin: -17px 0 0 -95px;
+  transform-origin: 95px 17px;
+  background: radial-gradient(closest-side, rgb(0 0 0/0.85), rgb(0 0 0/0.4) 45%, transparent);
+}
+.ring {
+  width: 104px;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  transform-origin: 52px 52px;
+  border: 4.4px solid #e9c67f;
+  border-radius: 50%;
+}
+.rack {
+  inset: 0;
+}
+.champ img {
+  max-width: none;
+}
+.on .bottle,
+.on .glow,
+.on .mirror {
+  animation: come 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes come {
+  from {
+    opacity: 0;
+    translate: 0 26px;
+  }
+}
+.dust {
+  inset: 0;
+}
+.dust i {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 189 107/0.6), transparent);
+  animation: float var(--t) var(--w) infinite linear;
+  will-change: transform, opacity;
+}
+.dust .big {
+  background: radial-gradient(closest-side, rgb(255 189 107/0.1) 75%, transparent);
+}
+@keyframes float {
+  from {
+    transform: translate(0, 90px);
+    opacity: 0;
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate(26px, 0);
+  }
+  to {
+    transform: translate(0, -90px);
+    opacity: 0;
+  }
 }
 .copy,
 header,
@@ -318,16 +416,16 @@ section.long {
   padding: 0 20px 40px;
   touch-action: auto;
 }
-.js3d .tonight {
+.film .tonight {
   display: grid;
   grid-template-columns: 100%;
 }
-.js3d .tonight::after {
+.film .tonight::after {
   content: "";
   height: 455svh;
 } /* how long the screen stands still: the bottle lands, the champagne opens and is poured */
-.js3d .tonight > *,
-.js3d .tonight::after {
+.film .tonight > *,
+.film .tonight::after {
   grid-area: 1/1;
   align-self: start;
 }
@@ -351,7 +449,7 @@ section.long {
   text-align: center;
   pointer-events: none;
 }
-.js3d .toast {
+.film .toast {
   visibility: hidden;
 }
 #stream path {
@@ -508,6 +606,7 @@ section.long {
   bottom: 16px;
   width: 68px;
   height: 246px;
+  container-type: size; /* its film picture is measured by it */
 }
 .card::after {
   content: "";
@@ -1060,9 +1159,6 @@ footer p {
     user-select: none;
     cursor: default;
   }
-  .hero .pin {
-    cursor: grab;
-  }
   h2 {
     font-size: clamp(56px, min(7.4vw, 14svh), 210px);
     line-height: 0.94;
@@ -1083,11 +1179,10 @@ footer p {
     text-shadow: 0 0 90px rgb(10 5 7/0.75);
   }
   h1 span {
-    translate: calc(var(--d, 0) * 26vw);
+    will-change: transform; /* drawn once, with its wide shadow */
   }
   h1 span:nth-child(odd) {
     text-align: right;
-    translate: calc(var(--d, 0) * -26vw);
   }
   section:first-of-type .pin {
     overflow-x: clip;
@@ -1290,7 +1385,7 @@ footer p {
   .tonight {
     padding: 0;
   }
-  .js3d .tonight::after {
+  .film .tonight::after {
     height: 470svh;
   }
   .stage {
