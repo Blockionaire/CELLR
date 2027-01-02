@@ -39,15 +39,15 @@ With time the colour goes from pale green to gold. The smell of lime and peach m
 
 ## What the German words on the label mean
 
-| On the label                        | Style                              | When to drink                            |
-| ----------------------------------- | ---------------------------------- | ---------------------------------------- |
-| Gutswein, trocken                   | Dry wine of the estate             | From the start, up to 10 years and more  |
-| Grosses Gewächs (GG)                | Dry wine from a top vineyard       | From 5 years, for decades                |
-| Kabinett                            | Light, often a little sweet        | Young or after 10 years, both work       |
-| Spätlese                            | Riper, often sweet                 | From about 5 years, the best for decades |
-| Auslese                             | Sweet, from selected bunches       | After about 10 years                     |
-| Beerenauslese, Trockenbeerenauslese | Very sweet, from shrivelled grapes | After at least 10 years                  |
-| Eiswein                             | Very sweet, from frozen grapes     | Any time                                 |
+| On the label                                  | Style                              | When to drink                            |
+| --------------------------------------------- | ---------------------------------- | ---------------------------------------- |
+| Gutswein, trocken                             | Dry wine of the estate             | From the start, up to 10 years and more  |
+| Grosses Gewächs (GG)                          | Dry wine from a top vineyard       | From 5 years, for decades                |
+| Kabinett                                      | Light, often a little sweet        | Young or after 10 years, both work       |
+| Spätlese                                      | Riper, often sweet                 | From about 5 years, the best for decades |
+| Auslese                                       | Sweet, from selected bunches       | After about 10 years                     |
+| Beerenauslese, Trocken&shy;beeren&shy;auslese | Very sweet, from shrivelled grapes | After at least 10 years                  |
+| Eiswein                                       | Very sweet, from frozen grapes     | Any time                                 |
 
 Trocken means dry. Without that word, a Kabinett or Spätlese usually has some sweetness.
 

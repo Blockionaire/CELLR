@@ -35,13 +35,15 @@ We are. CELLR is our app, so read this with that in mind. We only name things th
 
 ## Side by side
 
-| App           | Free                                                                      | Paid                                                                    | Works on              |
-| ------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------- |
-| CellarTracker | Unlimited bottles, places, label scan, community notes, import and export | From $40 a year: drinking windows, value of your cellar, alerts, charts | iPhone, Android, web  |
-| InVintory     | Unlimited bottles, drinking windows, market prices, import and export     | $149.99 a year: 3D cellar, assistant, critics’ reviews                  | iPhone, Android, web  |
-| Vivino        | Label scan, ratings, a simple cellar with drinking status                 | Vivino Premium, in the App Store from $4.99 to $57                      | iPhone, Android, web  |
-| Oeni          | Free to download                                                          | In the App Store from about $35 to $90 a year                           | iPhone, iPad, Android |
-| CELLR         | Not out yet                                                               | Not announced yet                                                       | iPhone                |
+| App           | Free                                                                      | Paid                                                                    |
+| ------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| CellarTracker | Unlimited bottles, places, label scan, community notes, import and export | From $40 a year: drinking windows, value of your cellar, alerts, charts |
+| InVintory     | Unlimited bottles, drinking windows, market prices, import and export     | $149.99 a year: 3D cellar, assistant, critics’ reviews                  |
+| Vivino        | Label scan, ratings, a simple cellar with drinking status                 | Vivino Premium, in the App Store from $4.99 to $57                      |
+| Oeni          | Free to download                                                          | In the App Store from about $35 to $90 a year                           |
+| CELLR         | Not out yet                                                               | Not announced yet                                                       |
+
+CellarTracker, InVintory and Vivino work on iPhone, Android and the web. Oeni works on iPhone, iPad and Android. CELLR is for iPhone only.
 
 ## CellarTracker: the biggest
 

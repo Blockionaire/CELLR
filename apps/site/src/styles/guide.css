@@ -140,14 +140,19 @@ ol {
 }
 .text th,
 .text td {
-  min-width: 118px;
-  padding: 12px 18px 12px 0;
+  min-width: 64px;
+  padding: 12px 14px 12px 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
+.text th:last-child,
+.text td:last-child {
+  padding-right: 0;
+}
 .text td {
   color: var(--ink2);
+  overflow-wrap: break-word;
 }
 .text td:first-child {
   color: var(--ink);
