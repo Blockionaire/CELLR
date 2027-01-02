@@ -1,61 +1,20 @@
 // The waitlist on the page. The count and the numbers come from the list itself (worker/).
+import { call as ask, keepKey, myKey, trouble } from "./api.js";
 import { $, EASE, all, calm } from "./dom.js";
 import { close, share, show } from "./sheet.js";
 import { survey } from "./survey.js";
 
 const ARROW =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
-const KEY = "cellr-key";
 let total = 100,
   taken = null,
   me = null; // taken: the numbers that are gone, null while we do not know; me: my own signup
-let key = null;
-try {
-  key = localStorage.getItem(KEY);
-} catch {
-  /* private browsing: the e-mail still leads back to the spot */
-}
+let key = myKey();
 function keep(value) {
   key = value;
-  try {
-    value ? localStorage.setItem(KEY, value) : localStorage.removeItem(KEY);
-  } catch {
-    /* as above */
-  }
+  keepKey(value);
 }
-
-/** Fetch that tries again: Safari on a phone loses the first POST after another app was in front (worker/send.ts). */
-async function send(path, init) {
-  for (let left = 2; ; left--) {
-    try {
-      return await fetch(path, { ...init, signal: AbortSignal.timeout(15_000) });
-    } catch (error) {
-      if (!left) throw error;
-      await new Promise((go) => setTimeout(go, left === 2 ? 250 : 1500));
-    }
-  }
-}
-async function call(path, body) {
-  const answer = await send(
-    "/api/waitlist" + path,
-    body
-      ? {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : { headers: key ? { "x-cellr-key": key } : {} },
-  );
-  const data = await answer.json();
-  if (!answer.ok) throw Object.assign(new Error("waitlist"), { reason: data.error });
-  return data;
-}
-const trouble = (e) =>
-  ({
-    email: "That email address doesn’t look complete.",
-    "slow-down": "That was a lot at once. Try again in a minute.",
-    link: "This link no longer works.",
-  })[e.reason] ?? "That didn’t work. Check your connection and try again.";
+const call = (path, body) => ask(path, body, key);
 
 const spotName = (n) => `Row ${Math.ceil(n / 20)}, spot ${((n - 1) % 20) + 1}`;
 function update(data) {

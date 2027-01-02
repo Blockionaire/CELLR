@@ -1,0 +1,33 @@
+---
+import { STYLES, guideAddress } from "../guides";
+
+const groups = [...new Set(STYLES.map((style) => style.group))];
+---
+
+<form class="calc" id="calc" novalidate>
+  <label>Wine
+    <select name="style">
+      {
+        groups.map((group) => (
+          <optgroup label={group}>
+            {STYLES.filter((style) => style.group === group).map((style) => (
+              <option value={style.id} selected={style.id === "barolo"} data-from={style.from} data-until={style.until} data-guide={guideAddress(style.guide)}>{style.name}</option>
+            ))}
+          </optgroup>
+        ))
+      }
+    </select>
+  </label>
+  <label>Year on the label
+    <input name="year" type="text" inputmode="numeric" maxlength="4" value="2016" autocomplete="off" />
+  </label>
+  <output for="calc">
+    <strong id="calc-say">At its best from 2024 to 2036</strong>
+    <span id="calc-why">A Barolo is usually at its best 8 to 20 years after the harvest.</span>
+    <i aria-hidden="true"><u></u><em></em></i>
+    <a id="calc-more" href={guideAddress("when-to-drink-barolo")}>Where this comes from</a>
+  </output>
+</form>
+<script>
+  import "../scripts/calculator.js";
+</script>

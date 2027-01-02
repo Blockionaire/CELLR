@@ -14,6 +14,17 @@ import "../styles/waitlist.css";
 <Page
   title="CELLR: the wine cellar app for iPhone"
   description="Know what you have, where it lies and when to open it. Join the waitlist: the first 100 are founding members."
+  data={(address) => [
+    { "@type": "WebSite", name: "CELLR", url: address },
+    {
+      "@type": "MobileApplication",
+      name: "CELLR",
+      url: address,
+      operatingSystem: "iOS",
+      applicationCategory: "LifestyleApplication",
+      description: "A wine cellar app for iPhone: what you have, where it lies and when to open it.",
+    },
+  ]}
 >
 <Fragment slot="head"><link rel="preload" as="image" type="image/webp" href={firstWide} media="(min-width: 860px)" fetchpriority="high"><link rel="preload" as="image" type="image/webp" href={firstPhone} media="(max-width: 859.9px)" fetchpriority="high"></Fragment>
 <div id="sky"></div><div id="cellar" aria-hidden="true"><i></i><i></i></div>
@@ -133,7 +144,7 @@ import "../styles/waitlist.css";
  <div class="view" id="leave" hidden><h2 tabindex="-1">Leave the list?</h2><p>We delete your email address. If you have a founder number, it goes to someone else.</p>
   <div class="pick"><button class="btn ghost" type="button" id="stay">Stay</button><button class="btn" type="button" id="go">Leave the list</button></div><p class="err" id="stuck" role="alert"></p></div>
 </dialog>
-<footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p>{site.name && <p>CELLR is a product of {site.name}.</p>}</footer>
+<footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/guides">Wine guides</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p>{site.name && <p>CELLR is a product of {site.name}.</p>}</footer>
 
 <div id="scan" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
 <div id="gl" aria-hidden="true"></div>

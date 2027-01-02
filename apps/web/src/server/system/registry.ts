@@ -119,7 +119,7 @@ const components = [
     summary:
       "The CELLR landing page (Astro) and its waitlist (one Cloudflare Worker); not public yet",
     responsibility:
-      "A workspace package of its own that shares nothing with the web app: no import, no table, no session, no key. Static pages built by Astro (the page that follows a bottle, played back from pictures that studio/ filmed in advance with three.js, which is not part of the site; the Open or wait? game, privacy, terms, support) and one Worker for /api/waitlist: it puts an address on the list, gives the lowest free of 100 founder numbers inside one database statement, sends one confirmation e-mail through Resend, confirms, deletes on request, and keeps the answers to five optional questions. The same Worker serves /admin, closed without a password of its own (ADMIN_PASSWORD): the owner sees the signups and their answers there, sends a confirmation again, deletes someone and downloads the list. An hourly round sends e-mails that failed, frees numbers nobody confirmed within 48 hours and deletes addresses that were never confirmed after 14 days. Two Workers with a database each: production, reached on its own domain only, and a private preview. A door (the variable DOOR, worker/gate.ts) puts everything behind a password page: always in the preview, and in production until the configuration says open. The labels on the bottles are a folder that can be swapped; CELLR's own designs are the default. Set-up: docs/WEBSITE.md.",
+      "A workspace package of its own that shares nothing with the web app: no import, no table, no session, no key. Static pages built by Astro (the page that follows a bottle, played back from pictures that studio/ filmed in advance with three.js, which is not part of the site; the Open or wait? game, privacy, terms, support, and the wine guides under /guides: Markdown files with their sources, a drinking window calculator that works in the browser alone, a spreadsheet to download and a sitemap, so that people find CELLR in search engines) and one Worker for /api/waitlist: it puts an address on the list, gives the lowest free of 100 founder numbers inside one database statement, sends one confirmation e-mail through Resend, confirms, deletes on request, and keeps the answers to five optional questions. The same Worker serves /admin, closed without a password of its own (ADMIN_PASSWORD): the owner sees the signups and their answers there, sends a confirmation again, deletes someone and downloads the list. An hourly round sends e-mails that failed, frees numbers nobody confirmed within 48 hours and deletes addresses that were never confirmed after 14 days. Two Workers with a database each: production, reached on its own domain only, and a private preview. A door (the variable DOOR, worker/gate.ts) puts everything behind a password page: always in the preview, and in production until the configuration says open. The labels on the bottles are a folder that can be swapped; CELLR's own designs are the default. Set-up: docs/WEBSITE.md.",
     inputs: [
       "E-mail addresses",
       "Links from the confirmation e-mail",
@@ -4647,8 +4647,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.192.0",
-  reviewedOn: "2027-01-01",
+  version: "1.193.0",
+  reviewedOn: "2027-01-02",
   repository: "Blockionaire/CELLR",
   components,
   edges,

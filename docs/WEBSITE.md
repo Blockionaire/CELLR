@@ -9,6 +9,7 @@ welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
 | Part                       | What it is                                                                                                                          |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `src/pages`, `src/layouts` | Astro pages, built to plain files: the page, privacy, terms, support, not found                                                     |
+| `src/content/guides`       | the wine guides, one Markdown file each (below)                                                                                     |
 | `src/scripts`              | the page's behaviour. `main.js` starts everything; `film.js` (the moving bottles) comes last and may be missing                     |
 | `src/survey.ts`            | the questions after signing up, for the page, the Worker and the owner's page together                                              |
 | `studio/`                  | the 3D scene, filmed in advance into `labels/<set>/film/`. Not part of the site ([labels/README.md](../apps/site/labels/README.md)) |
@@ -41,6 +42,32 @@ welcome page is something else: [PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).)
 with the door closed or open, and search engines are told to stay away. It shows who signed up, who confirmed and what they answered,
 with totals for each question. You can send the confirmation e-mail again, delete someone (the founder number is free again) and
 download the list for Excel. Every visitor's private link and key stay out of it.
+
+## The wine guides
+
+Pages that answer what wine lovers look up ("when to drink Barolo"), so that people find CELLR in a search engine. Each is a
+Markdown file in `src/content/guides`; its file name is its address: `/guides/when-to-drink-barolo`. The overview `/guides`
+and `/sitemap.xml` follow by themselves. The fields at the top of a file are explained and checked in `src/content.config.ts`.
+
+To add one:
+
+1. Start from a question people really ask that we can answer well. Search engines treat many thin or near-identical pages
+   as spam, and that hurts the whole site: no page for each vintage or village without something of its own to say.
+2. Copy a guide from the same group. `answer` comes first on the page and has to stand on its own.
+3. Every figure comes from a source that you opened yourself and that is listed in `sources`. Nothing found: leave it out, or call it
+   CELLR's own estimate. In your own words, never a source's sentences.
+4. Say of CELLR only what the iPhone app really does, and promise nothing about what founding members get.
+5. `related` names two to five other guides, and one or two of those should name the new one in return.
+
+`test/guides.test.ts` finds links and calculator entries that lead nowhere. The calculator's years are in `src/guides.ts`, each
+taken from the guide it names. The guides load no film and no 3D: a picture, the signup and, on one page, the calculator.
+
+The free spreadsheet (`public/downloads/cellr-wine-cellar.xlsx`) is an ordinary Excel file: change it in Excel, and keep its
+formulas to ones that Google Sheets and Numbers know too.
+
+**Search engines find the guides only when** the door is open and `CELLR_SITE_URL` is set; without the address the sitemap is
+empty and `robots.txt` keeps everyone out. After opening, add the site to Google Search Console and hand in `/sitemap.xml`
+there. It shows which searches lead to which guide: the best list of what to write next.
 
 ## On your own computer
 
@@ -134,4 +161,7 @@ the e-mails go out the next day, or the owner chooses a paid plan.
 - **"Over 100,000 wines"**: the catalogue held 100,646 on 2026-12-04.
 - **Drinking windows** (`src/scripts/wines.js`): published by critics, checked in December 2026.
 - **"Open or wait?"** (`src/scripts/game.js`): the answers are for today. Bottles that must wait "until 2028" need a new line in 2028.
+- **The guides** (`src/content/guides`): `checked` is the day a guide was last compared with its sources, and the page shows it. Each January:
+  the advice per vintage ("for 2027") and the years in titles. Every few months: the prices in `cellartracker-alternatives`, and what
+  it says CELLR cannot do yet.
 - **The story's years**: 2019 to 2030 for the red. "Today" on the curve moves by itself.
