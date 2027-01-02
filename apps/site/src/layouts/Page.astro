@@ -9,10 +9,17 @@ interface Props {
   description: string;
   /** Not in search engines: a draft, or a page that is not there. */
   hidden?: boolean;
+  article?: boolean;
+  /** What the page is, for search engines (schema.org). Made when the address is known. */
+  data?: (address: string, origin: string) => object[];
 }
-const { title, description, hidden = false } = Astro.props;
-const path = Astro.url.pathname.replace(/(index)?\.html$/, "");
+const { title, description, hidden = false, article = false, data } = Astro.props;
+const path = Astro.url.pathname.replace(/\/?(index)?\.html$/, "") || "/";
 const address = site.url && !hidden ? site.url + path : null;
+// Inside a script element only "<" can do harm, and JSON may write it as a code.
+const facts = (address && site.url ? (data?.(address, site.url) ?? []) : []).map((fact) =>
+  JSON.stringify({ "@context": "https://schema.org", ...fact }).replaceAll("<", "\\u003c"),
+);
 ---
 
 <!doctype html>
@@ -25,7 +32,7 @@ const address = site.url && !hidden ? site.url + path : null;
     <meta name="theme-color" content="#0e090b" />
     {hidden && <meta name="robots" content="noindex" />}
     {address && <link rel="canonical" href={address} />}
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? "article" : "website"} />
     <meta property="og:site_name" content="CELLR" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -36,6 +43,7 @@ const address = site.url && !hidden ? site.url + path : null;
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
+    {facts.map((fact) => <script is:inline type="application/ld+json" set:html={fact} />)}
     <slot name="head" />
     <script is:inline src="/boot.js"></script>
   </head>

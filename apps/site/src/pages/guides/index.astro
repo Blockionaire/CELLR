@@ -1,0 +1,53 @@
+---
+import { getCollection } from "astro:content";
+import word from "../../art/word.png";
+import { GROUPS, guideAddress } from "../../guides";
+import Page from "../../layouts/Page.astro";
+import { site } from "../../site";
+import "../../styles/guide.css";
+
+const guides = (await getCollection("guides")).sort((a, b) => a.data.order - b.data.order);
+---
+
+<Page
+  title="Wine guides: when to drink, store and open wine · CELLR"
+  description="Short, sourced answers about wine at home: when a bottle is ready, how to store it, how long it lasts once open, and how to keep track of it all."
+  data={(address, origin) => [
+    {
+      "@type": "CollectionPage",
+      name: "Wine guides",
+      url: address,
+      isPartOf: { "@type": "WebSite", name: "CELLR", url: origin },
+    },
+  ]}
+>
+  <header class="top">
+    <a class="logo" href="/"><img src={word.src} alt="CELLR" width="72" height="15" /></a>
+    <a class="pill" href="/#join">Join the waitlist</a>
+  </header>
+  <main class="hub">
+    <h1>Wine guides</h1>
+    <p class="answer">Short answers about the wine you have at home: when it is ready, how to keep it well, and what to do once it is open. Each guide says where its figures come from.</p>
+    {
+      GROUPS.map(([id, name]) => (
+        <section>
+          <h2>{name}</h2>
+          <ul>
+            {guides.filter((guide) => guide.data.group === id).map((guide) => (
+              <li><a href={guideAddress(guide.id)}><strong>{guide.data.title}</strong><span>{guide.data.description}</span></a></li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+    <section class="how">
+      <h2>How we make these guides</h2>
+      <p>We use producers’ associations, wine writers, critics and merchants who publish their figures, and link to them at the end of every guide. Where they disagree, we show the range. Where we found no published figure, we say that the estimate is our own.</p>
+      <p>A drinking window is an estimate. How a bottle was stored matters at least as much as what is on its label.</p>
+    </section>
+  </main>
+  <footer>
+    <nav><a href="/">CELLR</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
+    <p>For adults of legal drinking age.{site.name && ` CELLR is a product of ${site.name}.`}</p>
+  </footer>
+</Page>
