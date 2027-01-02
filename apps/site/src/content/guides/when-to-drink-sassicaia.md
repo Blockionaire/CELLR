@@ -59,7 +59,7 @@ Notice also that the later a critic tastes the wine again, the later the window 
 
 ## If you have one bottle
 
-Wait until the wine is about 12 years old. By then the tannin is soft, and there is still enough fruit. For the 2019, that is 2031.
+We would wait until the wine is 11 or 12 years old. By then the tannin should be soft, with plenty of fruit left. For the 2019, that is 2030 or 2031, well inside most of the windows above.
 
 ## If you have six
 

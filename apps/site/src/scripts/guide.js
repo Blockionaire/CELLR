@@ -54,7 +54,7 @@ form.addEventListener("submit", async (e) => {
     if (data.key) keepKey(data.key);
     left(data);
     const mail = data.mailed
-      ? "Tap the link in our email within 48 hours to confirm."
+      ? `Tap the link in our email ${data.me?.founder ? "within 48 hours " : ""}to confirm.`
       : "Your place is saved. The confirmation email follows later.";
     if (data.known)
       say("You’re already on the list", "Open the link in our email to see your spot.");
