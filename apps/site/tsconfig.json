@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"], "allowJs": false },
+  "include": [
+    "worker",
+    "test",
+    "src/**/*.ts",
+    "worker-configuration.d.ts",
+    ".astro/types.d.ts",
+    "*.config.ts"
+  ]
+}

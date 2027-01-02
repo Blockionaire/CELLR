@@ -1,0 +1,27 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import Guide from "../../layouts/Guide.astro";
+
+export async function getStaticPaths() {
+  const guides = await getCollection("guides");
+  return guides.map((guide) => ({
+    params: { id: guide.id },
+    props: {
+      guide,
+      related: guide.data.related.map((id) => {
+        const other = guides.find((one) => one.id === id);
+        if (!other || id === guide.id) throw new Error(`${guide.id}: there is no other guide "${id}"`);
+        return other;
+      }),
+    },
+  }));
+}
+interface Props {
+  guide: CollectionEntry<"guides">;
+  related: CollectionEntry<"guides">[];
+}
+const { guide, related } = Astro.props;
+const { Content } = await render(guide);
+---
+
+<Guide guide={guide} related={related}><Content /></Guide>

@@ -21,6 +21,7 @@ households. The look is being overhauled in two skins, light "Maison" and dark "
 
 ```
 apps/web/            Next.js app (routes, UI, server services, /api/v1)
+apps/site/           promo website and waitlist: Astro and one Cloudflare Worker (docs/WEBSITE.md)
 packages/domain/     pure TypeScript: contracts, rules — no I/O, reusable by a native client
 supabase/            migrations, seed, SQL permission suite, auth email template
 scripts/             db tests, type generation, local no-Docker backend, icon/offline-page generators

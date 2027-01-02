@@ -1,0 +1,9 @@
+.astro/
+.wrangler/
+.dev.vars*
+# Written by wrangler from wrangler.jsonc (pnpm typecheck)
+worker-configuration.d.ts
+# Copies of the producers' own labels: not in this public repository without their permission (labels/README.md)
+labels/*
+!labels/own/
+!labels/README.md

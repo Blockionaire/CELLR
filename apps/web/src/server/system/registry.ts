@@ -112,6 +112,52 @@ const components = [
     ],
   },
   {
+    id: "promo-website",
+    name: "Promo website and waitlist",
+    layer: "client",
+    status: "implemented",
+    summary:
+      "The CELLR landing page (Astro) and its waitlist (one Cloudflare Worker); not public yet",
+    responsibility:
+      "A workspace package of its own that shares nothing with the web app: no import, no table, no session, no key. Static pages built by Astro (the page that follows a bottle, played back from pictures that studio/ filmed in advance with three.js, which is not part of the site; the Open or wait? game, privacy, terms, support, and the wine guides under /guides: Markdown files with their sources, a drinking window calculator that works in the browser alone, a spreadsheet to download and a sitemap, so that people find CELLR in search engines) and one Worker for /api/waitlist: it puts an address on the list, gives the lowest free of 100 founder numbers inside one database statement, sends one confirmation e-mail through Resend, confirms, deletes on request, and keeps the answers to five optional questions. The same Worker serves /admin, closed without a password of its own (ADMIN_PASSWORD): the owner sees the signups and their answers there, sends a confirmation again, deletes someone and downloads the list. An hourly round sends e-mails that failed, frees numbers nobody confirmed within 48 hours and deletes addresses that were never confirmed after 14 days. Two Workers with a database each: production, reached on its own domain only, and a private preview. A door (the variable DOOR, worker/gate.ts) puts everything behind a password page: always in the preview, and in production until the configuration says open. The labels on the bottles are a folder that can be swapped; CELLR's own designs are the default. Set-up: docs/WEBSITE.md.",
+    inputs: [
+      "E-mail addresses",
+      "Links from the confirmation e-mail",
+      "Answers to five optional questions",
+      "The owner's password",
+    ],
+    outputs: [
+      "Pages",
+      "How many founding spots are left",
+      "Confirmation e-mails (Resend)",
+      "The list, for the owner only",
+    ],
+    sources: ["apps/site/"],
+    risks: [
+      {
+        id: "R-SITE-1",
+        severity: "medium",
+        title: "The waitlist has no robot check yet",
+        detail:
+          "A limit for each internet address, a hidden field and numbers that go back after 48 hours hold off simple scripts. A real robot check (Turnstile) is the next step, before paid advertising.",
+      },
+      {
+        id: "R-SITE-2",
+        severity: "low",
+        title: "Someone can find out whether an address is on the waitlist",
+        detail:
+          "Signing up again answers that the address is on the list already, so that people who lost the e-mail are helped. It gives no number and no key, and sends the e-mail again at most every ten minutes.",
+      },
+      {
+        id: "R-SITE-3",
+        severity: "medium",
+        title: "One password opens the whole list of signups",
+        detail:
+          "The owner's page has no accounts and no second step. A long random password, ten tries a minute for each internet address and a cookie only this site can send hold off guessing; Cloudflare Access in front of /admin would add a real sign-in.",
+      },
+    ],
+  },
+  {
     id: "app-expo-proof",
     name: "iPhone app (Expo)",
     layer: "client",
@@ -1838,6 +1884,18 @@ const components = [
     inputs: ["Search request from the model"],
     outputs: ["Cited sources"],
     sources: [W + "server/ai/openai.ts"],
+  },
+  {
+    id: "cloudflare-workers",
+    name: "Cloudflare Workers and D1 (website)",
+    layer: "platform",
+    status: "unverified",
+    summary: "Hosts the promo website, its Worker and the waitlist database",
+    responsibility:
+      "Serves the website's files, runs its Worker and holds the waitlist in D1. apps/site/wrangler.jsonc describes both environments without ids or addresses. The account, the domain, the variables, the secrets and the databases' location (European Union) are set in Cloudflare and cannot be read from here.",
+    inputs: ["Builds of the website"],
+    outputs: ["The running website", "The hourly round"],
+    sources: ["apps/site/wrangler.jsonc"],
   },
   {
     id: "web-push",
@@ -4462,7 +4520,28 @@ const edges: SystemEdge[] = [
     web("server/bottle-library/repository.ts", 'db.from("wines")'),
   ),
 
+  // The promo website: a package of its own
+  edge(
+    "promo-website",
+    "cloudflare-workers",
+    "ops",
+    "hosting, the waitlist database and the hourly round (configured in Cloudflare)",
+    ev("apps/site/wrangler.jsonc", '"database_name": "cellr-website"'),
+  ),
+  edge(
+    "github-actions",
+    "promo-website",
+    "verifies",
+    "builds the website",
+    ev(".github/workflows/ci.yml", "pnpm --filter @cellr/site build"),
+  ),
+
   // Planned
+  planned(
+    "promo-website",
+    "cloudflare-turnstile",
+    "a robot check on the waitlist, before advertising",
+  ),
   planned("app-pwa", "cloudflare-turnstile", "the check, in CELLR's own framed page"),
   planned("app-expo-proof", "cloudflare-turnstile", "the check, in the app's one web view"),
   planned("supabase-auth", "cloudflare-turnstile", "is this token good (secret key held by Auth)"),
@@ -4568,8 +4647,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.190.0",
-  reviewedOn: "2026-12-29",
+  version: "1.193.0",
+  reviewedOn: "2027-01-02",
   repository: "Blockionaire/CELLR",
   components,
   edges,

@@ -1,0 +1,125 @@
+:root {
+  color-scheme: dark;
+  --ink: #f4ece6;
+  --ink2: #ccbfb9;
+  --brass2: #e6c98e;
+  --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --sans: Geist, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+  color: var(--ink);
+  font: 17px/1.6 var(--sans);
+  background: #0e090b radial-gradient(90% 520px at 50% 0, #4a1422, #0e090b) no-repeat;
+}
+header,
+main,
+footer {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+header {
+  padding-top: 26px;
+}
+header img {
+  height: 15px;
+  display: block;
+}
+header a {
+  display: inline-block;
+  padding: 12px 0;
+}
+main {
+  padding-block: 44px 60px;
+}
+h1 {
+  margin: 0 0 8px;
+  font: 400 clamp(42px, 11vw, 60px)/1.03 var(--serif);
+}
+h2 {
+  margin: 40px 0 8px;
+  font: 400 28px/1.15 var(--serif);
+}
+p,
+ul {
+  margin: 0 0 14px;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+ul {
+  padding-left: 20px;
+}
+li {
+  margin: 5px 0;
+}
+a {
+  color: var(--brass2);
+  text-underline-offset: 4px;
+}
+:focus-visible {
+  outline: 2px solid var(--brass2);
+  outline-offset: 3px;
+}
+.changed {
+  font-size: 15px;
+}
+.draft {
+  margin: 22px 0;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #2a1a12;
+  color: var(--ink);
+}
+dl {
+  margin: 0;
+}
+dl div {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid rgb(255 255 255/0.1);
+}
+dt {
+  color: var(--ink2);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 50px;
+  margin-top: 14px;
+  padding: 0 24px;
+  border-radius: 99px;
+  background: #d9b873;
+  color: #1a1012;
+  font-weight: 600;
+  text-decoration: none;
+}
+footer nav {
+  display: flex;
+  gap: 22px;
+  padding: 10px 0 40px;
+}
+footer a {
+  padding: 10px 0;
+  color: var(--ink2);
+  font-size: 15px;
+}
+@media (max-width: 480px) {
+  dl div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

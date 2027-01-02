@@ -1,0 +1,154 @@
+---
+import word from "../art/word.png";
+import firstPhone from "@labels/film/phone-first.webp?url";
+import firstWide from "@labels/film/wide-first.webp?url";
+import mark from "../art/mark.png";
+import Page from "../layouts/Page.astro";
+import SignupForm from "../layouts/SignupForm.astro";
+import { site } from "../site";
+import { PICTURES } from "../scripts/wines.js";
+import "../styles/page.css";
+import "../styles/waitlist.css";
+---
+
+<Page
+  title="CELLR: the wine cellar app for iPhone"
+  description="Know what you have, where it lies and when to open it. Join the waitlist: the first 100 are founding members."
+  data={(address) => [
+    { "@type": "WebSite", name: "CELLR", url: address },
+    {
+      "@type": "MobileApplication",
+      name: "CELLR",
+      url: address,
+      operatingSystem: "iOS",
+      applicationCategory: "LifestyleApplication",
+      description: "A wine cellar app for iPhone: what you have, where it lies and when to open it.",
+    },
+  ]}
+>
+<Fragment slot="head"><link rel="preload" as="image" type="image/webp" href={firstWide} media="(min-width: 860px)" fetchpriority="high"><link rel="preload" as="image" type="image/webp" href={firstPhone} media="(max-width: 859.9px)" fetchpriority="high"></Fragment>
+<div id="sky"></div><div id="cellar" aria-hidden="true"><i></i><i></i></div>
+<header><img src={word.src} alt="CELLR"></header>
+<a class="btn s" id="pill" href="#join">Claim your spot</a>
+<div id="year" aria-hidden="true">2019<b></b></div>
+
+<main>
+<section class="hero" data-stop>
+ <div class="pin">
+  <svg id="mark" viewBox="0 0 320 580" aria-hidden="true"><defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="580">
+   <path pathLength="1" stroke-width="40" d="M131 196C150 188 164 200 160 215C155 235 125 240 100 222C72 200 58 160 74 118C92 72 162 60 157 32C152 8 106 14 66 60C20 112 8 200 30 262C52 320 95 352 135 350C205 345 215 255 285 222M182 270C205 266 222 258 238 250"/>
+   <path pathLength="1" stroke-width="40" d="M136 106L280 108C292 150 304 210 296 252C284 330 210 340 178 364C138 396 142 480 146 510C148 535 152 548 158 560"/></mask></defs>
+   <image href={mark.src} width="320" height="580" mask="url(#m)"/></svg>
+  <div class="copy">
+   <h1><span>Every</span> <span>bottle</span> <span>has its</span> <span>moment</span></h1>
+   <p>The wine cellar app for iPhone. Know what you have, where it lies and when to open it.</p>
+   <div class="go"><p class="left"></p><SignupForm id="top" /><span id="hint"></span></div><button class="link" type="button" data-play>Or play “Open or wait?”</button>
+  </div>
+ </div>
+</section>
+
+<section data-stop>
+ <div class="pin"><div class="copy">
+  <h2>Photograph the label</h2>
+  <p>CELLR reads it and suggests the wine.</p>
+  <dl class="facts" id="facts">
+   <div><dt>Wine</dt><dd>Sassicaia</dd></div>
+   <div><dt>Vintage</dt><dd>2019</dd></div>
+   <div><dt>Region</dt><dd>Bolgheri, Italy</dd></div>
+  </dl>
+ </div></div>
+</section>
+
+<section data-stop>
+ <div class="pin"><div class="copy">
+  <h2>See when it’s ready</h2>
+  <p>This one is at its best from 2030, so it goes to rest.</p>
+  <div class="win"><svg viewBox="0 0 440 158" role="img" id="window" aria-label="Drinking window of Sassicaia 2019: still opening up today, in 2026, at its best from 2030, to be drunk by 2045.">
+   <defs><linearGradient id="g" x1="0" x2="1"><stop offset=".1" stop-color="#6aa9bd"/><stop offset=".25" stop-color="#7cc08a"/><stop offset=".4" stop-color="#d9b873"/><stop offset=".67" stop-color="#d9b873"/><stop offset=".92" stop-color="#d9805a"/></linearGradient>
+   <linearGradient id="f" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="fm"><rect width="440" height="125" fill="url(#f)"/></mask>
+   <clipPath id="c"><rect id="cr" x="0" y="-30" width="440" height="160"/></clipPath></defs>
+   <path d="M4 118H436" stroke="#fff" stroke-opacity=".14"/>
+   <g clip-path="url(#c)"><path d="M4.0 105.8L12.6 104.1L21.3 102.4L29.9 100.8L38.6 99.1L47.2 97.4L55.8 95.7L64.5 94.0L73.1 92.0L81.8 89.5L90.4 86.2L99.0 82.0L107.7 76.9L116.3 71.3L125.0 65.5L133.6 59.6L142.2 53.9L150.9 48.3L159.5 43.3L168.2 38.9L176.8 35.4L185.4 32.6L194.1 30.3L202.7 28.7L211.4 27.5L220.0 26.8L228.6 26.7L237.3 27.0L245.9 27.8L254.6 29.2L263.2 31.0L271.8 33.3L280.5 36.2L289.1 39.5L297.8 43.1L306.4 47.1L315.0 51.2L323.7 55.4L332.3 59.6L341.0 63.8L349.6 68.0L358.2 72.1L366.9 75.9L375.5 79.4L384.2 82.3L392.8 84.7L401.4 86.8L410.1 88.7L418.7 90.6L427.4 92.4L436.0 94.2V118H4Z" fill="url(#g)" mask="url(#fm)"/>
+   <path id="curve" d="M4.0 105.8L12.6 104.1L21.3 102.4L29.9 100.8L38.6 99.1L47.2 97.4L55.8 95.7L64.5 94.0L73.1 92.0L81.8 89.5L90.4 86.2L99.0 82.0L107.7 76.9L116.3 71.3L125.0 65.5L133.6 59.6L142.2 53.9L150.9 48.3L159.5 43.3L168.2 38.9L176.8 35.4L185.4 32.6L194.1 30.3L202.7 28.7L211.4 27.5L220.0 26.8L228.6 26.7L237.3 27.0L245.9 27.8L254.6 29.2L263.2 31.0L271.8 33.3L280.5 36.2L289.1 39.5L297.8 43.1L306.4 47.1L315.0 51.2L323.7 55.4L332.3 59.6L341.0 63.8L349.6 68.0L358.2 72.1L366.9 75.9L375.5 79.4L384.2 82.3L392.8 84.7L401.4 86.8L410.1 88.7L418.7 90.6L427.4 92.4L436.0 94.2" fill="none" stroke="url(#g)" stroke-width="4" stroke-linecap="round"/></g>
+   <g id="now"><path d="M0 0V72" stroke="#f4ece6" stroke-opacity=".5" stroke-dasharray="2 5"/><circle r="8" fill="#d9b873" stroke="#0e090b" stroke-width="3"/><text x="10" y="-17" text-anchor="end" style="fill:#f4ece6;font-size:16px">At its best</text></g>
+   <path id="todayLine" d="M118.8 69.6V118" stroke="#f4ece6" stroke-opacity=".28"/><circle id="todayDot" cx="118.8" cy="69.6" r="4" fill="#f4ece6"/><text id="todayText" x="115" y="143" text-anchor="middle">Today</text><text x="4" y="143">2019</text><text x="166" y="143" text-anchor="middle">2030</text><text x="378" y="143" text-anchor="middle">2045</text></svg></div>
+ </div></div>
+</section>
+
+<section data-stop class="long">
+ <div class="pin"><div class="copy">
+  <h2>Know where it lies</h2>
+  <p>Every bottle gets its own spot in your rack or fridge.</p>
+  <div class="spot"><svg id="map" viewBox="0 0 104 74" aria-hidden="true"></svg><div><strong id="spot">Row 3, spot 4</strong><span id="state">Resting until 2030</span></div></div>
+ </div></div>
+</section>
+
+<section class="tonight" data-stop><div class="stage" id="stage">
+ <div class="copy"><h2>Open the right one tonight</h2><p>The red can wait. CELLR suggests a golden Sauternes for dessert, ready now.</p><p class="note">Try it: swipe the wines and tap one.</p></div>
+ <div class="phone" id="phone" role="group" aria-label="The CELLR app: tap a wine to open its card"><div class="screen">
+  <div class="bar" aria-hidden="true"><span>19:42</span><span>87%</span></div><div class="isle"></div>
+  <div class="home" id="home">
+   <h3>Good evening</h3><div class="fig">42 bottles · 27 wines</div>
+   <div class="card" id="card"><small>Tonight</small><h4>Château d’Yquem</h4><em>2021 · Ready</em><span class="pill" aria-hidden="true">View</span><div id="slot"><img src={PICTURES.yquem} alt=""></div><button class="over" data-wine="yquem" aria-label="Open Château d’Yquem 2021"></button></div>
+   <h5>Recently added</h5><div class="row" id="row"></div>
+  </div>
+  <div class="detail" id="detail" role="region" aria-labelledby="dname" hidden>
+   <div class="bg"></div>
+   <div class="stand"><div class="yr" id="dyear" aria-hidden="true"></div><img id="dpic" alt=""></div>
+   <div class="body">
+    <small id="dmaker"></small><h4 id="dname" tabindex="-1"></h4><div class="from"><b id="dvintage"></b> <span id="dplace"></span></div><p id="dgrapes"></p>
+    <div class="tags"><span id="dtype"></span><span id="dphase"></span></div>
+    <dl><div><dd id="dcount"></dd><dt id="dbottles"></dt></div><div><dd id="dspot"></dd><dt>Where</dt></div></dl>
+    <button class="btn" id="open">Open a bottle</button>
+    <div class="when"><span>When to drink it</span><span id="dwindow"></span></div>
+    <svg id="dchart" viewBox="0 0 320 118" role="img"></svg>
+   </div>
+   <button class="back" id="back" aria-label="Back to Home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  </div>
+  <nav class="tab" aria-hidden="true"><span class="on"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</span><span><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/></svg>Cellar</span><span class="big"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 12h8"/></svg></span><span><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM5 9h14M5 15h14"/></svg>Places</span><span><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4.500 20a7.500 7.500 0 0115 0"/></svg>Profile</span></nav>
+ </div></div>
+</div><div class="toast" id="toast">
+ <svg id="glass" viewBox="0 0 320 580" aria-hidden="true"><defs><clipPath id="bowl"><path d="M22 150C16 262 52 346 136 351C158 350 172 343 192 352C218 338 284 328 294 252C302 206 290 150 280 108H100Z"/></clipPath><linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="180" y2="365"><stop stop-color="#f0d27c"/><stop offset="1" stop-color="#b98a2c"/></linearGradient></defs><g clip-path="url(#bowl)"><path id="wine" fill="url(#w)" d="M0 380V196H320V380Z"/><path id="foam" fill="#fff6dd" d=""/><g id="fizz"><circle cx="36" cy="354" r="1.8" style="--r:-152px;--d:0.00s;--t:1.30s"/><circle cx="119" cy="325" r="2.9" style="--r:-123px;--d:0.37s;--t:1.60s"/><circle cx="202" cy="296" r="4.0" style="--r:-94px;--d:0.74s;--t:1.90s"/><circle cx="39" cy="337" r="2.4" style="--r:-135px;--d:1.11s;--t:2.20s"/><circle cx="122" cy="308" r="3.5" style="--r:-106px;--d:1.48s;--t:2.50s"/><circle cx="205" cy="349" r="1.8" style="--r:-147px;--d:1.85s;--t:1.30s"/><circle cx="42" cy="320" r="2.9" style="--r:-118px;--d:2.22s;--t:1.60s"/><circle cx="125" cy="291" r="4.0" style="--r:-89px;--d:0.29s;--t:1.90s"/><circle cx="208" cy="332" r="2.4" style="--r:-130px;--d:0.66s;--t:2.20s"/><circle cx="45" cy="303" r="3.5" style="--r:-101px;--d:1.03s;--t:2.50s"/><circle cx="128" cy="344" r="1.8" style="--r:-142px;--d:1.40s;--t:1.30s"/><circle cx="211" cy="315" r="2.9" style="--r:-113px;--d:1.77s;--t:1.60s"/><circle cx="48" cy="286" r="4.0" style="--r:-84px;--d:2.14s;--t:1.90s"/><circle cx="131" cy="327" r="2.4" style="--r:-125px;--d:0.21s;--t:2.20s"/><circle cx="214" cy="298" r="3.5" style="--r:-96px;--d:0.58s;--t:2.50s"/><circle cx="51" cy="339" r="1.8" style="--r:-137px;--d:0.95s;--t:1.30s"/><circle cx="134" cy="310" r="2.9" style="--r:-108px;--d:1.32s;--t:1.60s"/><circle cx="217" cy="351" r="4.0" style="--r:-149px;--d:1.69s;--t:1.90s"/><circle cx="54" cy="322" r="2.4" style="--r:-120px;--d:2.06s;--t:2.20s"/><circle cx="137" cy="293" r="3.5" style="--r:-91px;--d:0.13s;--t:2.50s"/><circle cx="220" cy="334" r="1.8" style="--r:-132px;--d:0.50s;--t:1.30s"/><circle cx="57" cy="305" r="2.9" style="--r:-103px;--d:0.87s;--t:1.60s"/><circle cx="140" cy="346" r="4.0" style="--r:-144px;--d:1.24s;--t:1.90s"/><circle cx="223" cy="317" r="2.4" style="--r:-115px;--d:1.61s;--t:2.20s"/><circle cx="60" cy="288" r="3.5" style="--r:-86px;--d:1.98s;--t:2.50s"/><circle cx="143" cy="329" r="1.8" style="--r:-127px;--d:0.05s;--t:1.30s"/><circle cx="226" cy="300" r="2.9" style="--r:-98px;--d:0.42s;--t:1.60s"/><circle cx="63" cy="341" r="4.0" style="--r:-139px;--d:0.79s;--t:1.90s"/><circle cx="146" cy="312" r="2.4" style="--r:-110px;--d:1.16s;--t:2.20s"/><circle cx="229" cy="353" r="3.5" style="--r:-151px;--d:1.53s;--t:2.50s"/><circle cx="66" cy="324" r="1.8" style="--r:-122px;--d:1.90s;--t:1.30s"/><circle cx="149" cy="295" r="2.9" style="--r:-93px;--d:2.27s;--t:1.60s"/><circle cx="232" cy="336" r="4.0" style="--r:-134px;--d:0.34s;--t:1.90s"/><circle cx="69" cy="307" r="2.4" style="--r:-105px;--d:0.71s;--t:2.20s"/><circle cx="152" cy="348" r="3.5" style="--r:-146px;--d:1.08s;--t:2.50s"/><circle cx="235" cy="319" r="1.8" style="--r:-117px;--d:1.45s;--t:1.30s"/></g></g><g id="stream" fill="none" stroke-linecap="round"><path pathLength="1" stroke="#eccf86" stroke-width="9"/><path pathLength="1" stroke="#fff7de" stroke-width="2.500" stroke-opacity=".8"/></g><image href={mark.src} width="320" height="580"/></svg>
+ <h2><span>This is its</span> <span>moment</span></h2>
+</div>
+</section>
+</main>
+
+<div class="guess"><div class="trio" aria-hidden="true"><img src={PICTURES.grange} alt="" loading="lazy"><img src={PICTURES.petrus} alt="" loading="lazy"><img src={PICTURES.lesclos} alt="" loading="lazy"></div>
+ <h2>Open or wait?</h2><p>Five famous bottles. Which ones would you open tonight?</p><button class="btn" type="button" data-play>Play</button></div>
+
+<div class="join" id="join">
+ <div class="lineup" aria-hidden="true"><img src={PICTURES.scharzhof} alt="" loading="lazy" style="--n:5"><img src={PICTURES.corton} alt="" loading="lazy" style="--n:4"><img src={PICTURES.margaux} alt="" loading="lazy" style="--n:3"><img src={PICTURES.romanee} alt="" loading="lazy" style="--n:2"><img src={PICTURES.yquem} alt="" loading="lazy" style="--n:1"><img src={PICTURES.sassicaia} alt="" loading="lazy" style="--n:0"><img src={PICTURES.perignon} alt="" loading="lazy" style="--n:1"><img src={PICTURES.petrus} alt="" loading="lazy" style="--n:2"><img src={PICTURES.montrachet} alt="" loading="lazy" style="--n:3"><img src={PICTURES.grange} alt="" loading="lazy" style="--n:4"><img src={PICTURES.lesclos} alt="" loading="lazy" style="--n:5"></div>
+ <h2 id="offer">Be one of the first 100</h2>
+ <p id="deal">CELLR is coming to iPhone. What the first 100 get is still a surprise.</p>
+ <ul class="perks"><li>Your own founder number</li><li>A surprise for founding members</li><li>The first to hear when CELLR is ready</li></ul>
+ <div class="hundred" role="img"></div>
+ <p class="left"></p>
+ <SignupForm id="bottom" />
+</div>
+<dialog class="sheet" id="sheet" aria-label="CELLR"><button class="x" id="shut" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+ <div class="view" id="play"><div><p class="step" id="step"></p><h2 tabindex="-1">Open or wait?</h2></div>
+  <div class="deal" id="deck"><img id="dealt" alt="" draggable="false"><span class="stamp w" aria-hidden="true">Wait</span><span class="stamp o" aria-hidden="true">Open</span></div>
+  <div class="wine"><h3 id="gname"></h3><p id="gfrom"></p></div>
+  <div class="foot"><div class="pick" id="choose"><button class="btn ghost" type="button" id="gwait">Wait</button><button class="btn" type="button" id="gopen">Open tonight</button></div>
+   <div class="said" id="verdict" hidden><strong id="told" tabindex="-1"></strong><p id="why"></p><div class="bar2" id="scale" role="img"></div><button class="btn" type="button" id="next"></button></div></div></div>
+ <div class="view" id="over" hidden><div class="score" id="score"></div><div class="dots" id="dots" aria-hidden="true"></div><h2 id="rank" tabindex="-1"></h2>
+  <p>CELLR shows which of your bottles are ready, so you don’t have to guess.</p><p class="left"></p><SignupForm id="after" />
+  <div class="pick"><button class="btn ghost" type="button" id="again">Play again</button><button class="btn ghost" type="button" id="brag">Share score</button></div><p class="note2" id="bragged" role="status"></p>
+  <p class="note2">Based on published drinking windows. Critics don’t always agree.</p></div>
+ <div class="view" id="welcome" hidden><h2 id="hi" tabindex="-1"></h2><div class="hundred" id="mineRack" role="img" hidden></div><p id="where"></p>
+  <p id="todo"></p><a class="btn" id="try" hidden>Confirm (preview only)</a>
+  <div class="part" id="ask" hidden><hr><p class="steps" aria-hidden="true"></p><p class="note2" id="reply" role="status"></p><h3 id="question" tabindex="-1"></h3><div class="chips" role="group" aria-labelledby="question"></div><p id="type"></p><p class="err" id="askErr" role="alert"></p><button class="quiet" type="button" id="skip">Skip the questions</button></div>
+  <button class="quiet" type="button" id="resume" hidden>Help us build CELLR: a few quick questions</button>
+  <div class="part" id="invite"><hr><h3>Who shares your wine?</h3><p>Bring them along and keep one cellar together.</p><button class="btn" type="button" id="bring">Share CELLR</button><p class="note2" id="shared" role="status"></p></div></div>
+ <div class="view" id="leave" hidden><h2 tabindex="-1">Leave the list?</h2><p>We delete your email address. If you have a founder number, it goes to someone else.</p>
+  <div class="pick"><button class="btn ghost" type="button" id="stay">Stay</button><button class="btn" type="button" id="go">Leave the list</button></div><p class="err" id="stuck" role="alert"></p></div>
+</dialog>
+<footer><div class="many"><h3>Over 100,000 wines ready to add</h3><p>Yours not in there? Easily scan &amp; add it</p></div><nav><a href="/guides">Wine guides</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav><p>For adults of legal drinking age. The cellar shown is an example. Drinking windows are estimates.</p>{site.name && <p>CELLR is a product of {site.name}.</p>}</footer>
+
+<div id="scan" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+<div id="gl" aria-hidden="true"></div>
+<script>
+  import "../scripts/main.js";
+</script>
+</Page>

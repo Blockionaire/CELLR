@@ -1,0 +1,41 @@
+---
+interface Props {
+  title: string;
+  unit: "years" | "calendar";
+  rows: [name: string, from: number, until: number][];
+  note?: string;
+}
+const { title, unit, rows, note } = Astro.props;
+const last = Math.max(...rows.map((row) => row[2]));
+const first = unit === "years" ? 0 : Math.min(...rows.map((row) => row[1])) - 2;
+const span = last - first;
+const at = (year: number) => `${(((year - first) / span) * 100).toFixed(1)}%`;
+const step = [1, 2, 5, 10, 20].find((size) => span / size <= 6) ?? 20;
+const ticks = Array.from({ length: Math.floor(last / step) + 1 }, (_, i) => i * step).filter(
+  (year) => year >= first,
+);
+const words = (from: number, until: number) =>
+  unit === "calendar" ? `${from}–${until}` : `${from}–${until} years`;
+---
+
+<figure class="bars">
+  <figcaption>{title}</figcaption>
+  <ul>
+    {
+      rows.map(([name, from, until]) => (
+        <li>
+          <span>{name}</span>
+          <b>{words(from, until)}</b>
+          <i>
+            <u style={`left:${at(from)};width:${(((until - from) / span) * 100).toFixed(1)}%`} />
+          </i>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="scale" aria-hidden="true">{ticks.map((year) => <span style={`left:${at(year)}`}>{year}</span>)}</p>
+  <p class="note">
+    {unit === "years" ? "Years after the harvest, for a bottle that was stored well." : "Published drinking windows, for a bottle that was stored well."}
+    {note}
+  </p>
+</figure>

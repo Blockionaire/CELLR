@@ -1,0 +1,92 @@
+---
+import type { CollectionEntry } from "astro:content";
+import mark from "../art/mark.png";
+import word from "../art/word.png";
+import { GROUPS, guideAddress, longDate } from "../guides";
+import { site } from "../site";
+import { PICTURES } from "../scripts/wines.js";
+import "../styles/guide.css";
+import Bars from "./Bars.astro";
+import Calculator from "./Calculator.astro";
+import Page from "./Page.astro";
+import SignupForm from "./SignupForm.astro";
+
+interface Props {
+  guide: CollectionEntry<"guides">;
+  related: CollectionEntry<"guides">[];
+}
+const { guide, related } = Astro.props;
+const { title, short, description, answer, bars, tool, sources, written, checked, picture, offer, group } = guide.data;
+const groupName = GROUPS.find(([id]) => id === group)?.[1];
+const bottle = picture && PICTURES[picture as keyof typeof PICTURES];
+if (picture && !bottle) throw new Error(`${guide.id}: there is no bottle called "${picture}"`);
+---
+
+<Page
+  title={`${short ?? title} · CELLR`}
+  description={description}
+  article
+  data={(address, origin) => [
+    {
+      "@type": "Article",
+      headline: title,
+      description,
+      url: address,
+      mainEntityOfPage: address,
+      image: `${origin}/share.jpg`,
+      datePublished: written,
+      dateModified: checked,
+      inLanguage: "en",
+      author: { "@type": "Organization", name: "CELLR", url: origin },
+      publisher: { "@type": "Organization", name: site.name ?? "CELLR", url: origin },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Wine guides", item: `${origin}/guides` },
+        { "@type": "ListItem", position: 2, name: title, item: address },
+      ],
+    },
+  ]}
+>
+  <header class="top">
+    <a class="logo" href="/"><img src={word.src} alt="CELLR" width="72" height="15" /></a>
+    <a class="pill" href="#join">Join the waitlist</a>
+  </header>
+  <main>
+    <article>
+      <p class="crumbs"><a href="/guides">Wine guides</a> <span aria-hidden="true">/</span> {groupName}</p>
+      <h1>{title}</h1>
+      <p class="answer">{answer}</p>
+      {tool && <Calculator />}
+      {bars && <Bars {...bars} />}
+      <div class="text"><slot /></div>
+      <section class="from">
+        <h2>Sources</h2>
+        <ul>{sources.map(({ name, url }) => <li><a href={url} rel="noopener">{name}</a></li>)}</ul>
+        <p>Written by CELLR, checked against these sources on <time datetime={checked}>{longDate(checked)}</time>. Every bottle is different, and drinking windows are estimates.</p>
+      </section>
+    </article>
+    <section class="join" id="join">
+      {bottle ? <img src={bottle} alt="" loading="lazy" width="504" height="900" /> : <img class="glass" src={mark.src} alt="" loading="lazy" width="320" height="580" />}
+      <div>
+        <h2>{offer}</h2>
+        <p>CELLR is a wine cellar app for iPhone, and it is on its way. The first 100 people on the list become founding members.</p>
+        <p class="left"></p>
+        <SignupForm id="guide" />
+        <div class="done" hidden tabindex="-1"><h3></h3><p></p><a href="/">See what CELLR does</a></div>
+      </div>
+    </section>
+    <nav class="more" aria-label="Related guides">
+      <h2>Read next</h2>
+      <ul>{related.map((other) => <li><a href={guideAddress(other.id)}><strong>{other.data.title}</strong><span>{other.data.description}</span></a></li>)}</ul>
+    </nav>
+  </main>
+  <footer>
+    <nav><a href="/">CELLR</a><a href="/guides">Wine guides</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
+    <p>For adults of legal drinking age.{site.name && ` CELLR is a product of ${site.name}.`}</p>
+  </footer>
+  <script>
+    import "../scripts/guide.js";
+  </script>
+</Page>

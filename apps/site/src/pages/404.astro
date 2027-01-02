@@ -1,0 +1,14 @@
+---
+import word from "../art/word.png";
+import Page from "../layouts/Page.astro";
+import "../styles/legal.css";
+---
+
+<Page title="Not found · CELLR" description="This page is not there." hidden>
+  <header><a href="/"><img src={word.src} alt="CELLR" /></a></header>
+  <main>
+    <h1>This page is not there</h1>
+    <p>It may have moved, or the address has a typo in it.</p>
+    <a class="btn" href="/">Go to CELLR</a>
+  </main>
+</Page>
